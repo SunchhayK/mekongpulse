@@ -2,6 +2,17 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.19.2] — 2026-11-26
+
+Basin map now draws Cambodia's national outline, frames the country instead of the commune point cloud, and hard-filters plotted communes through a point-in-polygon test, so markers can no longer read as spilling across the Vietnam border. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.13.1, `backend` — 0.8.0, `bot` — 0.7.0, `frontend` — 0.13.2.
+
+### Fixed
+
+- `frontend` — 0.13.2 (`BasinMap.tsx`, `geo.ts`, `cambodia-outline.json`, `build_map_outline.py`): added a national boundary polyline in a dedicated `cambodiaOutline` pane (z-index 450, above the canvas markers), replaced the point-cloud `fitBounds` with a country-extent fit (`padding: [24, 24]`, `maxZoom: 8`), added `maxBounds` clamping, and gated the plotted rows on `pointInRings` so a bad coordinate cannot render outside Cambodia.
+- `frontend` — 0.13.2 (`build_map_outline.py`): new deterministic generator that unions the 1,633 MEF/OCHA ADM3 polygons, simplifies to 0.005°, drops islets, and emits a 7-ring / 820-point outline (15,697 bytes).
+
 ## [0.19.1] — 2026-11-26
 
 Restored the Byte Lab ("river lab") navy/sky/mist color theme, `IBM Plex Sans` typography, and wave `BrandMark` while keeping the simplified 3-zone layout, Khmer typography fixes, native `<dialog>` and `<details>` disclosures, and plain-language copy. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

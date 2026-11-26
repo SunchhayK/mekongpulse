@@ -7,10 +7,13 @@ import type {
   CircleMarkerOptions,
   LayerGroup,
   Map as LeafletMap,
+  Polyline,
   TileLayer,
 } from "leaflet";
 import type { CommuneRiskRow, StationTelemetry } from "@/lib/api";
+import cambodiaOutline from "@/lib/cambodia-outline.json";
 import { formatMeters, KH_BBOX, TIER_META, TIER_ORDER } from "@/lib/design";
+import { pointInRings, ringsBBox, type LngLatRing } from "@/lib/geo";
 import "leaflet/dist/leaflet.css";
 import "./basin-map.css";
 
@@ -50,9 +53,24 @@ const BASEMAPS: Record<
 
 const BASEMAP_ORDER: BasemapStyle[] = ["light", "streets", "terrain"];
 
+const CAMBODIA_RINGS = cambodiaOutline.rings as LngLatRing[];
+
+// Country extent from the outline itself, so the initial view frames the
+// landmass rather than the commune point cloud. KH_BBOX is looser (it spans
+// empty Gulf) and only sets the pan bounds.
+const COUNTRY_BOUNDS = ringsBBox(CAMBODIA_RINGS);
+
 const KH_CENTER: [number, number] = [
   (KH_BBOX.minLat + KH_BBOX.maxLat) / 2,
   (KH_BBOX.minLng + KH_BBOX.maxLng) / 2,
+];
+
+// How far past the country edge the user may pan, in degrees.
+const PAN_MARGIN = 0.75;
+
+const MAX_BOUNDS: [[number, number], [number, number]] = [
+  [KH_BBOX.minLat - PAN_MARGIN, KH_BBOX.minLng - PAN_MARGIN],
+  [KH_BBOX.maxLat + PAN_MARGIN, KH_BBOX.maxLng + PAN_MARGIN],
 ];
 
 function cssColor(value: string): string {
@@ -75,6 +93,7 @@ export function BasinMap({
   const leafletRef = useRef<LeafletModule | null>(null);
   const tileRef = useRef<TileLayer | null>(null);
   const markerGroupRef = useRef<LayerGroup | null>(null);
+  const outlineRef = useRef<Polyline | null>(null);
   const rendererRef = useRef<Canvas | null>(null);
   const fittedRef = useRef(false);
   const handlersRef = useRef({ onSelectCommune, onSelectStation });
@@ -82,7 +101,11 @@ export function BasinMap({
   const [basemap, setBasemap] = useState<BasemapStyle>("light");
 
   const positioned = useMemo(
-    () => communes.filter((row): row is PositionedCommune => row.lat != null && row.lng != null),
+    () =>
+      communes.filter(
+        (row): row is PositionedCommune =>
+          row.lat != null && row.lng != null && pointInRings(row.lat, row.lng, CAMBODIA_RINGS),
+      ),
     [communes],
   );
 
@@ -106,10 +129,18 @@ export function BasinMap({
         zoom: 7,
         minZoom: 5,
         maxZoom: 17,
+        maxBounds: MAX_BOUNDS,
+        maxBoundsViscosity: 0.9,
         zoomControl: false,
         scrollWheelZoom: false,
         attributionControl: true,
       });
+      // Dedicated pane for the national outline: above overlayPane (400) where
+      // the canvas markers live, below markerPane (600) so station pins and
+      // tooltips stay on top.
+      map.createPane("cambodiaOutline");
+      const outlinePane = map.getPane("cambodiaOutline");
+      if (outlinePane) outlinePane.style.zIndex = "450";
       L.control.zoom({
         position: "bottomright",
         zoomInTitle: t("zoomIn"),
@@ -129,10 +160,39 @@ export function BasinMap({
       leafletRef.current = null;
       tileRef.current = null;
       markerGroupRef.current = null;
+      outlineRef.current = null;
       rendererRef.current = null;
       fittedRef.current = false;
     };
   }, [t]);
+
+  // National outline. Its own layer and its own effect: markerGroup.clearLayers()
+  // runs on every marker rebuild and would erase it.
+  useEffect(() => {
+    const L = leafletRef.current;
+    const map = mapRef.current;
+    if (!mapEpoch || !L || !map) return;
+
+    const outline = L.polyline(
+      CAMBODIA_RINGS.map((ring) => ring.map(([lng, lat]) => [lat, lng] as [number, number])),
+      {
+        pane: "cambodiaOutline",
+        interactive: false,
+        fill: false,
+        weight: 1.5,
+        opacity: 0.55,
+        color: cssColor("var(--navy)"),
+        lineJoin: "round",
+        lineCap: "round",
+      },
+    ).addTo(map);
+    outlineRef.current = outline;
+
+    return () => {
+      outline.remove();
+      if (outlineRef.current === outline) outlineRef.current = null;
+    };
+  }, [mapEpoch]);
 
   useEffect(() => {
     const L = leafletRef.current;
@@ -244,10 +304,13 @@ export function BasinMap({
       marker.addTo(group);
     });
 
-    if (!fittedRef.current && positioned.length > 0) {
+    if (!fittedRef.current) {
       map.fitBounds(
-        L.latLngBounds(positioned.map((row) => [row.lat, row.lng] as [number, number])),
-        { padding: [28, 28], maxZoom: 9 },
+        L.latLngBounds(
+          [COUNTRY_BOUNDS.minLat, COUNTRY_BOUNDS.minLng],
+          [COUNTRY_BOUNDS.maxLat, COUNTRY_BOUNDS.maxLng],
+        ),
+        { padding: [24, 24], maxZoom: 8 },
       );
       fittedRef.current = true;
     }
