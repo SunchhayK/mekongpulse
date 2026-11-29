@@ -281,7 +281,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <CommuneSearch onPick={setSelectedCommuneCode} />
+          <CommuneSearch onPick={setSelectedCommuneCode} fallbackRows={riskRows} />
 
           <div
             className="tier-filter-strip"

@@ -431,12 +431,94 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
-    cache: "no-store",
-  });
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+export const LONG_REQUEST_TIMEOUT_MS = 60_000;
+export const OFFLINE_CACHE_EVENT = "mekongpulse:offline-cache";
+export const ONLINE_LIVE_EVENT = "mekongpulse:online-live";
+
+let defaultRequestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS;
+
+export function getRequestTimeoutMs(): number {
+  return defaultRequestTimeoutMs;
+}
+
+export function setRequestTimeoutMs(timeoutMs: number): void {
+  defaultRequestTimeoutMs = timeoutMs;
+}
+
+export interface ApiRequestInit extends RequestInit {
+  timeoutMs?: number;
+}
+
+function buildRequestHeaders(init?: RequestInit): Record<string, string> | undefined {
+  const headers: Record<string, string> = {};
+  if (init?.headers) {
+    if (init.headers instanceof Headers) {
+      init.headers.forEach((value, key) => {
+        headers[key] = value;
+      });
+    } else if (Array.isArray(init.headers)) {
+      for (const [key, value] of init.headers) {
+        headers[key] = value;
+      }
+    } else {
+      Object.assign(headers, init.headers);
+    }
+  }
+  if (init?.body !== undefined) {
+    const hasContentType = Object.keys(headers).some(
+      (key) => key.toLowerCase() === "content-type",
+    );
+    if (!hasContentType) {
+      headers["content-type"] = "application/json";
+    }
+  }
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
+export async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
+  const { timeoutMs = defaultRequestTimeoutMs, signal: externalSignal, ...fetchInit } =
+    init ?? {};
+  const headers = buildRequestHeaders(fetchInit);
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
+    timer = setTimeout(() => {
+      controller.abort(
+        typeof DOMException !== "undefined"
+          ? new DOMException(`Request timed out after ${timeoutMs}ms`, "TimeoutError")
+          : new Error(`Request timed out after ${timeoutMs}ms`),
+      );
+    }, timeoutMs);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...fetchInit,
+      ...(headers ? { headers } : {}),
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+
   if (!response.ok) {
     let title: string | undefined;
     let detail: string | undefined;
@@ -451,11 +533,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, title, detail, problemType);
   }
-  if (
-    typeof window !== "undefined" &&
-    response.headers.get("X-MekongPulse-Offline-Cache") === "1"
-  ) {
-    window.dispatchEvent(new Event("mekongpulse:offline-cache"));
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    if (response.headers.get("X-MekongPulse-Offline-Cache") === "1") {
+      window.dispatchEvent(new Event(OFFLINE_CACHE_EVENT));
+    } else {
+      window.dispatchEvent(new Event(ONLINE_LIVE_EVENT));
+    }
   }
   return (await response.json()) as T;
 }
@@ -479,18 +562,21 @@ export const api = {
     communeCode: string,
     cropStage?: CropStage,
     options?: { withAudio?: boolean; force?: boolean; session?: string },
-  ) =>
-    request<Assessment>(`/api/v1/communes/${communeCode}/assess`, {
+  ) => {
+    const withAudio = options?.withAudio ?? true;
+    return request<Assessment>(`/api/v1/communes/${communeCode}/assess`, {
       method: "POST",
+      ...(withAudio ? { timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS) } : {}),
       body: JSON.stringify({
         ...(cropStage ? { crop_stage: cropStage } : {}),
-        with_audio: options?.withAudio ?? true,
+        with_audio: withAudio,
         ...(options?.force ? { force: true } : {}),
       }),
       ...(options?.force && options.session
         ? { headers: { authorization: `Bearer ${options.session}` } }
         : {}),
-    }),
+    });
+  },
   search: (query: string) =>
     request<SearchHit[]>(`/api/v1/communes/search?q=${encodeURIComponent(query)}`),
   resolve: (lat: number, lng: number) =>
@@ -500,12 +586,15 @@ export const api = {
   evidence: (communeCode: string) =>
     request<EvidencePayload>(`/api/v1/communes/${communeCode}/evidence`),
   satellite: (communeCode: string) =>
-    request<CommuneSatelliteState>(`/api/v1/communes/${communeCode}/satellite`),
+    request<CommuneSatelliteState>(`/api/v1/communes/${communeCode}/satellite`, {
+      timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
+    }),
   reports: (communeCode: string, limit = 20) =>
     request<FieldReportList>(`/api/v1/communes/${communeCode}/reports?limit=${limit}`),
   advisor: (body: AdvisorRequest, session?: string) =>
     request<AdvisorReply>("/api/v1/advisor", {
       method: "POST",
+      timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
       body: JSON.stringify(body),
       // Publishing actions require a signed-in officer session; asked
       // read-only, the advisor answers without one.
@@ -551,6 +640,7 @@ export const api = {
   transcribe: (body: TranscribeRequest) =>
     request<{ text: string }>("/api/v1/advisor/transcribe", {
       method: "POST",
+      timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
       body: JSON.stringify(body),
     }),
   watchRuns: (session: string, limit = 10) =>
@@ -560,6 +650,7 @@ export const api = {
   watchRun: (session: string, communeCode?: string | null) =>
     request<{ run: AgentRun }>("/api/v1/watch/runs", {
       method: "POST",
+      timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
       body: JSON.stringify(communeCode ? { commune_code: communeCode } : {}),
       headers: { authorization: `Bearer ${session}` },
     }),

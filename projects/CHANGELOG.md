@@ -4,7 +4,7 @@ All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https:
 
 ## [0.24.0] — 2026-11-29
 
-Expanded Cambodia's hydrological gauge network and watershed gating (FR-01), hardened multi-crop agronomic directives (FR-02), hardened Sentinel dispatch reliability (FR-06), hardened mobile GIS, hydrograph, nav, and CSV exports (FR-07), and hardened backend authentication, rate limits, and input bounds (NFR-01). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+Expanded Cambodia's hydrological gauge network and watershed gating (FR-01), hardened multi-crop agronomic directives (FR-02), hardened Sentinel dispatch reliability (FR-06), hardened mobile GIS, hydrograph, nav, and CSV exports (FR-07), hardened backend authentication, rate limits, and input bounds (NFR-01), and hardened the frontend PWA for rural 3G and offline resilience (NFR-02). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
 
 Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `frontend` — 0.18.0.
 
@@ -21,9 +21,9 @@ Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `
   - Added atomic `acquire_lock()` / `release_lock()` on `StateStore`, single-flight locking in `SentinelPatrol.run()`, optional `crop_type` and `crop_stage` on `SentinelAlert`, `update_patrol_run()` across all repository adapters, and int-compatible `DispatchResult`.
 - `backend` — 0.12.0 (`routers/communes.py`, `problems.py`): added per-IP rate limiting with `Retry-After` on `POST /api/v1/communes/{code}/assess` (general + tighter audio tier) and `GET /api/v1/communes/{code}/satellite`.
 - `bot` — 0.10.0 (`dispatcher.py`): added tag-aware Telegram HTML truncation with plain-text fallback on `BadRequest`, bounded async retry on `429 RetryAfter`, and automatic `Forbidden` dead-chat subscription pruning.
-- `frontend` — 0.18.0 (`basin-map-utils.ts`, `hydrograph-utils.ts`, `risk-list-utils.ts`, `BottomNav.tsx`, `src/lib/__tests__/*.test.ts`, `package.json`):
-  - Added `bun test` unit test suite (`csv.test.ts`, `risk-list.test.ts`, `basin-map.test.ts`, `hydrograph.test.ts`) and `"test": "bun test"`.
-  - Extracted shared mobile `BottomNav` rendered on `/`, `/commune`, and `/assistant`, added low-zoom (`<= 8`) elevated commune clustering on `BasinMap`, and added 1:1 EN/KH keys (`Map.clusterTooltip`, `RiskList.loadMore`, `RiskList.showingOf`).
+- `frontend` — 0.18.0 (`basin-map-utils.ts`, `hydrograph-utils.ts`, `risk-list-utils.ts`, `pwa-utils.ts`, `BottomNav.tsx`, `public/icon-{192,512}.png`, `src/lib/__tests__/*.test.ts`, `package.json`):
+  - Added zero-dependency `bun test` suite covering CSV exports, risk-list pagination/filtering, map clustering/hit-testing, hydrograph touch/fallback, API client headers/timeouts/events, service worker caching/eviction, PWA manifest/icons, Save-Data basemaps, and offline local commune search.
+  - Extracted shared mobile `BottomNav` rendered on `/`, `/commune`, and `/assistant`, added low-zoom (`<= 8`) elevated commune clustering on `BasinMap`, generated 192×192 and 512×512 PNG PWA icons wired into `manifest.webmanifest`, and added 1:1 EN/KH keys (`Map.clusterTooltip`, `RiskList.loadMore`, `RiskList.showingOf`).
 
 ### Changed
 
@@ -31,7 +31,11 @@ Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `
 - `shared` — 0.17.0 (`agronomy.py`, `sentinel.py`, `adk_tools.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`): extended `_multiday_prep_directive()` to 3–14 days, forwarded `rain_7d_mm` to `_evaluate_livestock()`, interpolated rainfall/lead-time figures into Khmer directives, persisted `PatrolRun` before dispatch, grouped by `(crop_type, crop_stage)`, restricted `touch_notified()` to confirmed deliveries, and added optional `crop_type` to `evaluate_crop_directive()`.
 - `backend` — 0.12.0 (`app.py`, `routers/communes.py`, `routers/alerts.py`, `routers/patrol.py`): added optional `crop_type` on `AssessRequest`, reused `find_stage_advances()` in `/digest/stage-advance`, shared `StateStore` across `Pipeline` and `SentinelPatrol`, and returned clean `skipped` responses for overlapping patrol runs.
 - `bot` — 0.10.0 (`service.py`, `dispatcher.py`): forwarded subscriber `crop_type` in `/risk`, included `crop_type`/`crop_stage` in Cloud Tasks dispatch `dedup_key`s, and returned `DispatchResult`.
-- `frontend` — 0.18.0 (`BasinMap.tsx`, `basin-map.css`, `page.tsx`, `RiskList.tsx`, `HydrographChart.tsx`, `csv.ts`): wired `tierFilter` into `BasinMap`, made `NORMAL` communes tappable with 22 px hit radius and 44x44 px station targets, added `RiskList` pagination beyond 100 rows and filtered CSV export with forecast/confidence/reason/drivers columns and UTF-8 BOM, and added responsive DPR sizing, pointer/touch scrub, and `drawRoundRect` fallback to `HydrographChart`.
+- `frontend` — 0.18.0 (`BasinMap.tsx`, `basin-map.css`, `page.tsx`, `layout.tsx`, `RiskList.tsx`, `HydrographChart.tsx`, `csv.ts`, `api.ts`, `public/sw.js`, `OfflineBanner.tsx`, `AlertLog.tsx`, `CommuneSatelliteMap.tsx`, `CommuneSearch.tsx`):
+  - Wired `tierFilter` into `BasinMap`, made `NORMAL` communes tappable with 22 px hit radius and 44x44 px station targets, added `RiskList` pagination beyond 100 rows and filtered CSV export with forecast/confidence/reason/drivers columns and UTF-8 BOM, and added responsive DPR sizing, pointer/touch scrub, and `drawRoundRect` fallback to `HydrographChart`.
+  - Omitted `content-type` header on `GET` requests in `api.ts` (eliminating CORS `OPTIONS` preflight round-trips on 3G), added `AbortController` timeouts (15s default, 60s for slow audio/AI/GEE endpoints), and dispatched `mekongpulse:online-live` on live responses to clear `OfflineBanner`.
+  - Upgraded `public/sw.js` to `CACHE_VERSION = "v3"`, precached `/km/assistant/` and `/en/assistant/`, cached `/api/v1/alerts/log` and `/api/v1/communes/search`, scoped `POST /assess` cache keys by `crop_stage`, `crop_type`, and `with_audio`, and added bounded cache eviction (`MAX_DATA_ENTRIES = 120`, `MAX_AUDIO_ENTRIES = 30`).
+  - Aligned `layout.tsx` `viewport.themeColor` (`#213a63`) with `manifest.webmanifest`, deferred `AlertLog` fetch until opened, defaulted `CommuneSatelliteMap` to `"light"` under `Save-Data`, and wired local `riskRows` search fallback into `CommuneSearch`.
 
 ### Security
 

@@ -14,6 +14,7 @@ import {
   loadGoogleMaps,
   subscribeGoogleMapsAuthFailure,
 } from "@/lib/google-maps";
+import { defaultBasemap, type SatelliteBasemapId } from "@/lib/pwa-utils";
 import "./commune-satellite-map.css";
 
 export interface CommuneSatelliteMapProps {
@@ -21,7 +22,7 @@ export interface CommuneSatelliteMapProps {
 }
 
 type ActiveLayer = SatelliteLayerId | "none";
-type BasemapId = "hybrid" | "satellite" | "terrain" | "light";
+type BasemapId = SatelliteBasemapId;
 type MapStatus = "loading" | "ready" | "missing-key" | "error";
 
 const LAYER_ORDER: SatelliteLayerId[] = ["flood_extent", "dynamic_world", "optical_true_color"];
@@ -60,7 +61,7 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
 
   const [activeLayer, setActiveLayer] = useState<ActiveLayer>("none");
   const [opacity, setOpacity] = useState(0.75);
-  const [basemap, setBasemap] = useState<BasemapId>("hybrid");
+  const [basemap, setBasemap] = useState<BasemapId>(() => defaultBasemap());
   const [mapStatus, setMapStatus] = useState<MapStatus>(() =>
     getGoogleMapsApiKey() ? "loading" : "missing-key",
   );
