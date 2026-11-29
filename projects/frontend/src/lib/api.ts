@@ -140,6 +140,7 @@ export interface Assessment {
   directives: Directive[];
   khmer_bulletin: string;
   english_bulletin: string;
+  voice_script_kh?: string | null;
   audio: AudioRef | null;
   estimated: boolean;
   forecast_tier?: FloodRiskTier | null;

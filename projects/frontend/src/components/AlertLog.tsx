@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { api, type AlertLogEntry } from "@/lib/api";
 import { formatDateTime, formatNumber, TIER_META } from "@/lib/design";
 
@@ -99,9 +101,11 @@ export function AlertLog({ refreshTick = 0 }: { refreshTick?: number }) {
                       {entry.bulletin_text ? (
                         <details className="body-small" style={{ marginTop: 4 }}>
                           <summary className="muted">{t("bulletin")}</summary>
-                          <p lang="km" className="muted" style={{ margin: "6px 0 0" }}>
-                            {entry.bulletin_text}
-                          </p>
+                          <div lang="km" className="muted assistant-md" style={{ margin: "6px 0 0" }}>
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                              {entry.bulletin_text}
+                            </ReactMarkdown>
+                          </div>
                         </details>
                       ) : null}
                     </td>

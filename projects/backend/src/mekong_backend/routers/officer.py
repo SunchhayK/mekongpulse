@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from mekong_shared.adk_agent import AdvisorCall, AdvisorUnavailable, answer_detailed
 from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT, AdvisorToolContext, AdvisorTools
+from mekong_shared.bulletin import format_bilingual_broadcast, markdown_to_telegram_html
 from mekong_shared.digest import build_digest
 from mekong_shared.logging_utils import log_event
 from mekong_shared.models import ConversationTurn
@@ -132,8 +133,14 @@ def _channel_publisher(request: Request):
         return None
 
     async def publish(text: str) -> dict:
+        html_text = markdown_to_telegram_html(text)
         try:
-            message = await telegram_app.bot.send_message(chat_id=channel, text=text)
+            message = await telegram_app.bot.send_message(
+                chat_id=channel,
+                text=html_text,
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            )
         except Exception as exc:  # noqa: BLE001 - action failures are values
             detail = _telegram_error_detail(exc)
             log_event(
@@ -380,7 +387,7 @@ async def send_digest(request: Request) -> dict:
     if publisher is None:
         return {"status": "unavailable", "digest_preview": preview}
 
-    message = f"{khmer}\n\n{english}"[:TELEGRAM_MESSAGE_LIMIT]
+    message = format_bilingual_broadcast(khmer, english, limit=TELEGRAM_MESSAGE_LIMIT)
     try:
         result = await publisher(message)
     except Exception as exc:  # noqa: BLE001 - cron-friendly: report, never fail the run

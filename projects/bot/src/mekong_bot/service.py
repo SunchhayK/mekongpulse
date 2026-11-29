@@ -18,6 +18,11 @@ from uuid import uuid4
 from mekong_shared.adk_agent import AdvisorUnavailable, StepLLM, answer
 from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT, AdvisorToolContext, AdvisorTools
 from mekong_shared.agronomy import stage_for_planting_date
+from mekong_shared.bulletin import (
+    BRAND_WRITTEN,
+    commune_deeplink,
+    format_bilingual_broadcast,
+)
 from mekong_shared.config import Settings
 from mekong_shared.models import (
     AgentRunStatus,
@@ -54,7 +59,7 @@ except ImportError:  # ponytail: local stand-ins until shared exports them, then
 log = logging.getLogger("mekongpulse.bot")
 
 WELCOME = (
-    "🌊 MekongPulse — ជំនួយការជំនន់ទឹក និងកសិកម្ម\n"
+    f"🌊 {BRAND_WRITTEN} — ជំនួយការជំនន់ទឹក និងកសិកម្ម\n"
     "Flood warning and crop advisor for the Mekong, Bassac, and Tonle Sap.\n"
     "\n"
     "/subscribe <ឈ្មោះឃុំ ឬកូដ> — តាមដានឃុំមួយ / track a commune\n"
@@ -585,10 +590,9 @@ class BotService:
                 return BotReply(f"This run is already {status_label}.", edit=True)
             run = claimed
 
-        text = run.draft_khmer
-        if run.draft_english:
-            text = f"{text}\n\n{run.draft_english}"
-        text = text[:TELEGRAM_MESSAGE_LIMIT]
+        text = format_bilingual_broadcast(
+            run.draft_khmer, run.draft_english, limit=TELEGRAM_MESSAGE_LIMIT
+        )
         result = await self.publisher(text)
         if not isinstance(result, dict) or result.get("status") == "error" or "error" in result:
             detail = str(
@@ -718,7 +722,7 @@ class BotService:
         if not subscribed:
             buttons = [[("🔔 ចុះឈ្មោះតាមដាន / Subscribe to alerts", f"sub:{code}")]]
         return BotReply(
-            self._risk_card(result),
+            self._risk_card(result, web_base_url=self.settings.web_base_url),
             buttons=buttons,
             audio_bytes=await self._voice_bytes(result),
         )
@@ -749,43 +753,89 @@ class BotService:
         )
 
     @staticmethod
-    def _risk_card(result: AssessmentResult) -> str:
+    def _risk_card(
+        result: AssessmentResult,
+        *,
+        web_base_url: str | None = None,
+    ) -> str:
+        # When the pipeline produced structured Markdown bulletins, reuse them directly
+        # (100% Khmer first, separator, 100% English below).
+        if (
+            result.khmer_bulletin
+            and result.english_bulletin
+            and ("commune?code=" in result.khmer_bulletin or "**" in result.khmer_bulletin)
+        ):
+            return format_bilingual_broadcast(
+                result.khmer_bulletin,
+                result.english_bulletin,
+                limit=TELEGRAM_MESSAGE_LIMIT,
+            )
+
         tier = result.risk_tier
-        lines = [
-            f"{tier.emoji} {tier.label_kh} / {tier.label_en} — "
-            f"{result.commune_name_kh} ({result.commune_name_en})"
-        ]
+        tier_en_title = tier.value.title()
+        conf_kh_map = {"high": "ខ្ពស់", "medium": "មធ្យម", "low": "ទាប"}
+        conf_en_map = {"high": "High", "medium": "Medium", "low": "Low"}
+        link_kh = commune_deeplink(web_base_url, result.commune_code, locale="km")
+        link_en = commune_deeplink(web_base_url, result.commune_code, locale="en")
+
+        kh_lines = [f"{tier.emoji} **{tier.label_kh} · ឃុំ{result.commune_name_kh}**"]
         if result.lead_time_hours is not None:
-            lines.append(
-                f"⏱ ប្រហែល {result.lead_time_hours} ម៉ោងទៀត / ~{result.lead_time_hours}h until flooding"
-            )
+            kh_lines.append(f"⏱ ទឹកអាចមកដល់ក្នុងប្រហែល {result.lead_time_hours} ម៉ោងទៀត")
+        if result.directives:
+            kh_lines.append("")
+            kh_lines.append("**អ្វីដែលត្រូវធ្វើឥឡូវនេះ**")
+            for directive in result.directives[:3]:
+                kh_lines.append(f"• **{directive.title_kh}**៖ {directive.instruction_kh}")
+        kh_sit: list[str] = []
         if result.forecast_tier is not None:
-            lead_kh = (
-                f" (ក្នុង {result.forecast_lead_days} ថ្ងៃ)"
-                if result.forecast_lead_days is not None
-                else ""
-            )
-            lead_en = (
-                f" in {result.forecast_lead_days}d"
-                if result.forecast_lead_days is not None
-                else ""
-            )
-            lines.append(
-                f"📅 ព្យាករណ៍ {result.forecast_horizon_days} ថ្ងៃ៖ "
-                f"{result.forecast_tier.emoji} {result.forecast_tier.label_kh}{lead_kh} / "
-                f"{result.forecast_horizon_days}-day forecast: "
-                f"{result.forecast_tier.label_en}{lead_en}"
+            days = result.forecast_lead_days or result.forecast_horizon_days
+            kh_sit.append(
+                f"• ទំនោរ {result.forecast_horizon_days} ថ្ងៃខាងមុខ៖ "
+                f"អាចឈានដល់កម្រិត{result.forecast_tier.label_kh} ក្នុងប្រហែល {days} ថ្ងៃទៀត"
             )
         if result.confidence_score is not None:
-            level_suffix = f" ({result.confidence_level})" if result.confidence_level else ""
-            lines.append(
-                f"🎯 ទំនុកចិត្ត / Confidence: {result.confidence_score}/100{level_suffix}"
-            )
+            lvl_kh = conf_kh_map.get(result.confidence_level or "", "មធ្យម")
+            kh_sit.append(f"• ភាពជឿជាក់នៃការព្យាករណ៍៖ {lvl_kh} ({result.confidence_score}%)")
         if result.estimated:
-            lines.append("⚠️ ទិន្នន័យប៉ាន់ស្មាន / estimated telemetry — act conservatively")
-        for directive in result.directives[:3]:
-            lines.append(f"• {directive.title_kh}: {directive.instruction_kh}")
+            kh_sit.append("• ⚠️ ទិន្នន័យប៉ាន់ស្មានពីស្ថានីយ៍ជិតខាង សូមប្រុងប្រយ័ត្នជាមុន")
+        if kh_sit:
+            kh_lines.append("")
+            kh_lines.append("**ស្ថានភាពទឹក និងភ្លៀង**")
+            kh_lines.extend(kh_sit)
+        kh_lines.append("")
+        kh_lines.append(f"🔗 [មើលផែនទីឃុំ និងស្តាប់សារសំឡេង]({link_kh})")
+        kh_lines.append(f"_{BRAND_WRITTEN}_")
+
+        en_lines = [f"{tier.emoji} **{tier_en_title} · {result.commune_name_en} Commune**"]
+        if result.lead_time_hours is not None:
+            en_lines.append(f"⏱ Water may arrive in ~{result.lead_time_hours} hours")
         if result.directives:
-            primary = result.directives[0]
-            lines.append(f"EN: {primary.title_en} — {primary.instruction_en}")
-        return "\n".join(lines)
+            en_lines.append("")
+            en_lines.append("**What to do now**")
+            for directive in result.directives[:3]:
+                en_lines.append(f"• **{directive.title_en}**: {directive.instruction_en}")
+        en_sit: list[str] = []
+        if result.forecast_tier is not None:
+            days = result.forecast_lead_days or result.forecast_horizon_days
+            en_sit.append(
+                f"• {result.forecast_horizon_days}-day outlook: "
+                f"May reach {result.forecast_tier.value.title()} in about {days} days"
+            )
+        if result.confidence_score is not None:
+            lvl_en = conf_en_map.get(result.confidence_level or "", "Medium")
+            en_sit.append(f"• Forecast reliability: {lvl_en} ({result.confidence_score}%)")
+        if result.estimated:
+            en_sit.append("• ⚠️ Estimated reading from a nearby station; take precautions early")
+        if en_sit:
+            en_lines.append("")
+            en_lines.append("**Water & rain situation**")
+            en_lines.extend(en_sit)
+        en_lines.append("")
+        en_lines.append(f"🔗 [Open commune map & voice alert]({link_en})")
+        en_lines.append(f"_{BRAND_WRITTEN}_")
+
+        return format_bilingual_broadcast(
+            "\n".join(kh_lines),
+            "\n".join(en_lines),
+            limit=TELEGRAM_MESSAGE_LIMIT,
+        )

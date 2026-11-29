@@ -15,7 +15,7 @@ class FakeBot:
     def __init__(self) -> None:
         self.sent: list[tuple[object, str]] = []
 
-    async def send_message(self, chat_id, text):
+    async def send_message(self, chat_id, text, **kwargs):
         self.sent.append((chat_id, text))
         return SimpleNamespace(message_id=42)
 
@@ -75,7 +75,9 @@ async def test_create_list_approve_and_publish(watch_client):
     assert published["status"] == "published"
     assert published["published_message_id"] == 42
     assert published["published_text"]
-    assert telegram.bot.sent and run["draft_khmer"] in telegram.bot.sent[0][1]
+    assert telegram.bot.sent and "កំពង់ចាម" in telegram.bot.sent[0][1]
+    assert "━━━━━━━━━━━━━━━" in telegram.bot.sent[0][1]
+    assert "/km/commune?code=030502" in telegram.bot.sent[0][1]
 
     again = await client.post(
         f"/api/v1/watch/runs/{run['id']}/approve", json={}, headers=AUTH
@@ -97,7 +99,7 @@ async def test_approve_with_edited_text(watch_client):
     assert approved.status_code == 200
     run = approved.json()["run"]
     assert run["draft_khmer"] == "សារដែលបានកែសម្រួល"
-    assert run["published_text"] == "សារដែលបានកែសម្រួល\n\nEdited update."
+    assert run["published_text"] == "សារដែលបានកែសម្រួល\n\n━━━━━━━━━━━━━━━\n\nEdited update."
     assert "Edited update." in telegram.bot.sent[-1][1]
 
 
@@ -133,7 +135,7 @@ async def test_concurrent_approve_posts_once_and_returns_409_to_loser(
         def __init__(self) -> None:
             self.sent: list[tuple[object, str]] = []
 
-        async def send_message(self, chat_id, text):
+        async def send_message(self, chat_id, text, **kwargs):
             await asyncio.sleep(0.05)
             self.sent.append((chat_id, text))
             return SimpleNamespace(message_id=99)
@@ -172,7 +174,7 @@ async def test_approve_failure_marks_run_failed_and_returns_502(
     )
 
     class FailingBot:
-        async def send_message(self, chat_id, text):
+        async def send_message(self, chat_id, text, **kwargs):
             raise RuntimeError("telegram timeout")
 
     app = make_app(

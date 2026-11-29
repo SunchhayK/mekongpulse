@@ -23,6 +23,8 @@ from telegram.ext import (
     filters,
 )
 
+from mekong_shared.bulletin import markdown_to_telegram_html
+
 from .service import BotReply, BotService
 
 log = logging.getLogger("mekongpulse.bot")
@@ -42,23 +44,46 @@ def _markup(reply: BotReply) -> InlineKeyboardMarkup | None:
 async def _respond(update: Update, reply: BotReply) -> None:
     chat = update.effective_chat
     text = reply.text[:4096]
+    html_text = markdown_to_telegram_html(text)
     query = update.callback_query
     if reply.edit and query is not None and query.message is not None:
         try:
-            await query.edit_message_text(text=text, reply_markup=_markup(reply))
+            await query.edit_message_text(
+                text=html_text[:4096],
+                reply_markup=_markup(reply),
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            )
             return
         except Exception as exc:  # noqa: BLE001 - stale callback, fall back to a fresh message
             log.warning("message edit failed, sending a new message: %s", exc)
     if reply.audio_bytes:
         try:
+            if len(html_text) <= 1024 and not reply.buttons:
+                await chat.send_voice(
+                    voice=InputFile(BytesIO(reply.audio_bytes), filename="bulletin.mp3"),
+                    caption=html_text,
+                    parse_mode="HTML",
+                )
+                return
+            short_caption = markdown_to_telegram_html(text.splitlines()[0])[:1024]
             await chat.send_voice(
                 voice=InputFile(BytesIO(reply.audio_bytes), filename="bulletin.mp3"),
-                caption=text[:1024],
+                caption=short_caption,
+                parse_mode="HTML",
             )
-            return
         except Exception as exc:  # noqa: BLE001 - fall back to text
             log.warning("voice send failed, falling back to text: %s", exc)
-    await chat.send_message(text=text, reply_markup=_markup(reply))
+    try:
+        await chat.send_message(
+            text=html_text[:4096],
+            reply_markup=_markup(reply),
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+        )
+    except Exception as exc:  # noqa: BLE001 - fall back to plain text on HTML parse error
+        log.warning("HTML message send failed, falling back to plain text: %s", exc)
+        await chat.send_message(text=text, reply_markup=_markup(reply))
 
 
 def _safe(handler):

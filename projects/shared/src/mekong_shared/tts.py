@@ -14,6 +14,7 @@ import logging
 import wave
 from dataclasses import dataclass
 
+from .bulletin import sanitize_khmer_tts
 from .cache import StateStore
 from .config import Settings
 from .model_rotation import create_genai_client, rotator_for
@@ -64,9 +65,9 @@ def wav_to_mp3(wav_bytes: bytes, bit_rate: int = 64) -> tuple[bytes, float]:
 
 
 def synth_tts_prompt(bulletin_text: str) -> str:
-    """Spoken payload for the TTS model: one short style line + the bulletin."""
+    """Spoken payload for the TTS model: one short Khmer style line + pure Khmer script."""
     return (
-        "Read this aloud in Khmer with a calm, reassuring tone, slowly and clearly:"
+        "សូមអានសារជូនដំណឹងខាងក្រោមជាភាសាខ្មែរតែមួយគត់ ដោយសំឡេងស្ងប់ស្ងាត់ ច្បាស់លាស់ និងយឺតៗ:"
         f"\n\n{bulletin_text}"
     )
 
@@ -118,7 +119,8 @@ class GeminiTTS:
                 "voice_config": {"prebuilt_voice_config": {"voice_name": self._voice}}
             },
         }
-        contents = [{"role": "user", "parts": [{"text": synth_tts_prompt(bulletin_text)}]}]
+        spoken_text = sanitize_khmer_tts(bulletin_text) or bulletin_text
+        contents = [{"role": "user", "parts": [{"text": synth_tts_prompt(spoken_text)}]}]
 
         wav_bytes: bytes | None = None
         last_error: BaseException | None = None

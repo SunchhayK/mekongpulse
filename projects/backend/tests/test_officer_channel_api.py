@@ -29,7 +29,7 @@ class FakeBot:
             raise self.get_chat_error
         return self.chat
 
-    async def send_message(self, chat_id, text):
+    async def send_message(self, chat_id, text, **kwargs):
         if self.send_error is not None:
             raise self.send_error
         self.sent.append((str(chat_id), text))

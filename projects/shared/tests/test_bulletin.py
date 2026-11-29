@@ -1,11 +1,21 @@
-"""Bilingual bulletin templates + Gemini polish fallback (FR-05)."""
+"""Bilingual bulletin templates, pure-Khmer voice scripts, and Telegram HTML helpers."""
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
-from mekong_shared.bulletin import BulletinBuilder, GeminiTextClient
 from mekong_shared.agronomy import AgriDecisionEngine
+from mekong_shared.bulletin import (
+    BILINGUAL_SEPARATOR,
+    BRAND_SPOKEN_KH,
+    BRAND_WRITTEN,
+    BulletinBuilder,
+    GeminiTextClient,
+    format_bilingual_broadcast,
+    markdown_to_telegram_html,
+    sanitize_khmer_tts,
+)
 from mekong_shared.models import (
     Commune,
     CommuneRisk,
@@ -22,7 +32,9 @@ def _commune() -> Commune:
         code="030502",
         name_kh="កំពង់ចាម",
         name_en="Kampong Cham",
+        district_kh="កំពង់ចាម",
         district_en="Kampong Cham",
+        province_kh="កំពង់ចាម",
         province_en="Kampong Cham",
         province_code="03",
         nearest_station_id="019802",
@@ -73,20 +85,47 @@ def _weather() -> WeatherSnapshot:
     )
 
 
-def test_templates_carry_names_numbers_and_directives():
+def test_templates_are_structured_language_pure_and_plain():
     engine = AgriDecisionEngine()
     directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING, lead_time_hours=35)
     builder = BulletinBuilder()
-    kh, en = builder.build_templates(_commune(), _risk(RiskTier.WARNING), directives, _station(), _weather())
+    kh, en = builder.build_templates(
+        _commune(),
+        _risk(RiskTier.WARNING),
+        directives,
+        _station(),
+        _weather(),
+        web_base_url="https://web.example",
+    )
 
+    # Khmer bulletin: pure Khmer (only brand + URL allowed in Latin), action-first, plain water meaning
     assert "កំពង់ចាម" in kh
-    assert "ព្រមាន" in kh  # WARNING label
-    assert "15.50" in kh and "15.20" in kh and "16.20" in kh
-    assert "35" in kh  # lead time
-    assert "ប្រមូលផល" in kh  # harvest directive
+    assert "ប្រកាសព្រមានទឹកជំនន់" in kh
+    assert "អ្វីដែលត្រូវធ្វើឥឡូវនេះ" in kh
+    assert "ប្រមូលផល" in kh
+    assert "15.50" in kh and "0.70" in kh  # level + margin to flood danger
+    assert "2 សង់ទីម៉ែត្រ" in kh  # cm/hr instead of opaque m/hr
+    assert "35" in kh
+    assert "https://web.example/km/commune?code=030502" in kh
+    assert BRAND_WRITTEN in kh
+    assert "(សម្រាប់មន្ត្រី)" not in kh
+    assert "UTC" not in kh
+    kh_no_brand_or_url = re.sub(r"https?://\S+", "", kh).replace(BRAND_WRITTEN, "")
+    assert not re.search(r"[A-Za-z]", kh_no_brand_or_url), f"Stray Latin in Khmer: {kh_no_brand_or_url}"
+
+    # English bulletin: pure English (only brand Khmer in parentheses), action-first, plain meaning
     assert "Kampong Cham" in en
-    assert "WARNING" in en
+    assert "Flood Warning" in en
+    assert "What to do now" in en
     assert "Harvest" in en
+    assert "0.70 m below flood danger" in en
+    assert "about 2 cm per hour" in en
+    assert "https://web.example/en/commune?code=030502" in en
+    assert BRAND_WRITTEN in en
+    assert "(Officers)" not in en
+    assert "ICT" in en
+    en_no_brand = en.replace(BRAND_WRITTEN, "")
+    assert not re.search(r"[\u1780-\u17FF]", en_no_brand), f"Stray Khmer in English: {en_no_brand}"
 
 
 def test_template_without_station_or_weather_still_renders():
@@ -95,7 +134,59 @@ def test_template_without_station_or_weather_still_renders():
     directives = engine.evaluate(RiskTier.NORMAL, CropStage.TILLERING)
     kh, en = builder.build_templates(_commune(), _risk(RiskTier.NORMAL), directives, None, None)
     assert "ធម្មតា" in kh
-    assert "NORMAL" in en
+    assert "Normal Water Status" in en
+
+
+def test_voice_script_is_100_percent_khmer_with_zero_latin():
+    engine = AgriDecisionEngine()
+    directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING, lead_time_hours=12)
+    builder = BulletinBuilder()
+    risk = _risk(RiskTier.WARNING).model_copy(
+        update={
+            "lead_time_hours": 12,
+            "forecast_tier": RiskTier.DANGER,
+            "forecast_lead_days": 3,
+            "confidence_score": 84,
+            "confidence_level": "high",
+        }
+    )
+    weather = _weather().model_copy(update={"precipitation_48h_mm": 65.0})
+    script = builder.build_voice_script_template(
+        _commune(), risk, directives, _station(), weather
+    )
+    assert BRAND_SPOKEN_KH in script
+    assert "Mekong" not in script
+    assert not re.search(r"[A-Za-z]", script), f"Found Latin in TTS script: {script}"
+    assert "ទីមួយ" in script and "ទីពីរ" in script
+    assert "84" not in script and "៨៤" not in script  # confidence omitted from spoken audio
+
+
+def test_sanitize_khmer_tts_strips_latin_urls_and_converts_digits():
+    raw = "Mekong Pulse (មេគង្គភលស៍) នៅ Koh Khel 15.50 m [link](https://example.com/a_b) **WARNING**"
+    cleaned = sanitize_khmer_tts(raw)
+    assert not re.search(r"[A-Za-z]", cleaned)
+    assert "មេគង្គភលស៍" in cleaned
+    assert "កោះខែល" in cleaned
+    assert "១៥ ក្បៀស ៥" in cleaned
+    assert "https://" not in cleaned
+
+
+def test_markdown_to_telegram_html_preserves_underscores_in_urls_and_escapes():
+    md = (
+        "🟠 **Flood Warning** <script> & alert\n"
+        "🔗 [Open map](https://example.com/km/commune_page?code=030502&foo=1)\n"
+        "_Mekong Pulse (មេគង្គភលស៍) · 29 Nov 2026_"
+    )
+    rendered = markdown_to_telegram_html(md)
+    assert "<b>Flood Warning</b>" in rendered
+    assert "&lt;script&gt; &amp; alert" in rendered
+    assert '<a href="https://example.com/km/commune_page?code=030502&amp;foo=1">Open map</a>' in rendered
+    assert "<i>Mekong Pulse (មេគង្គភលស៍) · 29 Nov 2026</i>" in rendered
+
+
+def test_format_bilingual_broadcast_puts_khmer_first_with_separator():
+    combined = format_bilingual_broadcast("សារខ្មែរ", "English alert")
+    assert combined == f"សារខ្មែរ\n\n{BILINGUAL_SEPARATOR}\n\nEnglish alert"
 
 
 class FakeTextClient:
@@ -109,20 +200,25 @@ class FakeTextClient:
         return self.reply or text
 
 
-async def test_polish_is_used_when_available():
+async def test_voice_script_polish_is_used_when_available():
     engine = AgriDecisionEngine()
     directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-    builder = BulletinBuilder(FakeTextClient(reply="សារខ្មែរថ្មី"))  # type: ignore[arg-type]
-    kh, _ = await builder.build(_commune(), _risk(RiskTier.WARNING), directives, _station(), _weather())
-    assert kh == "សារខ្មែរថ្មី"
+    builder = BulletinBuilder(FakeTextClient(reply="សារសំឡេងខ្មែរថ្មីពី មេគង្គភលស៍"))  # type: ignore[arg-type]
+    spoken = await builder.build_voice_script(
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
+    )
+    assert spoken == "សារសំឡេងខ្មែរថ្មីពី មេគង្គភលស៍"
 
 
-async def test_polish_failure_falls_back_to_template():
+async def test_voice_script_polish_failure_falls_back_to_template():
     engine = AgriDecisionEngine()
     directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
     builder = BulletinBuilder(FakeTextClient(boom=True))  # type: ignore[arg-type]
-    kh, _ = await builder.build(_commune(), _risk(RiskTier.WARNING), directives, _station(), _weather())
-    assert "សារព្រមានទឹកជំនន់ពី MekongPulse" in kh
+    spoken = await builder.build_voice_script(
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
+    )
+    assert BRAND_SPOKEN_KH in spoken
+    assert not re.search(r"[A-Za-z]", spoken)
 
 
 class CountingTextClient:
@@ -131,27 +227,29 @@ class CountingTextClient:
 
     async def polish_khmer(self, text: str) -> str:
         self.calls += 1
-        return f"{text}\n[polished]"
+        return f"{text} សូមអរគុណ។"
 
 
-async def test_polish_is_cached_for_identical_templates():
+async def test_voice_script_polish_is_cached_for_identical_templates():
     engine = AgriDecisionEngine()
     client = CountingTextClient()
     builder = BulletinBuilder(client)  # type: ignore[arg-type]
 
     warning = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-    first, _ = await builder.build(
+    first = await builder.build_voice_script(
         _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather()
     )
-    second, _ = await builder.build(
+    second = await builder.build_voice_script(
         _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather()
     )
-    assert client.calls == 1  # second view reuses the polished text
+    assert client.calls == 1
     assert second == first
 
     danger = engine.evaluate(RiskTier.DANGER, CropStage.RIPENING)
-    await builder.build(_commune(), _risk(RiskTier.DANGER), danger, _station(), _weather())
-    assert client.calls == 2  # a changed briefing still calls the model
+    await builder.build_voice_script(
+        _commune(), _risk(RiskTier.DANGER), danger, _station(), _weather()
+    )
+    assert client.calls == 2
 
 
 def test_gemini_text_client_has_polish_contract():
@@ -197,8 +295,8 @@ async def test_gemini_text_client_rotates_on_429_and_503(tmp_path):
     ]
 
 
-async def test_polish_cache_shares_via_state_store():
-    """IMP-01: BulletinBuilder shares polished text across instances via StateStore."""
+async def test_voice_polish_cache_shares_via_state_store():
+    """IMP-01: BulletinBuilder shares polished voice script across instances via StateStore."""
     from mekong_shared.cache import InMemoryStateStore
 
     store = InMemoryStateStore()
@@ -207,18 +305,22 @@ async def test_polish_cache_shares_via_state_store():
 
     client1 = CountingTextClient()
     builder1 = BulletinBuilder(client1, state_store=store)  # type: ignore[arg-type]
-    first, _ = await builder1.build(_commune(), _risk(RiskTier.WARNING), directives, _station(), _weather())
+    first = await builder1.build_voice_script(
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
+    )
 
     client2 = CountingTextClient()
     builder2 = BulletinBuilder(client2, state_store=store)  # type: ignore[arg-type]
-    second, _ = await builder2.build(_commune(), _risk(RiskTier.WARNING), directives, _station(), _weather())
+    second = await builder2.build_voice_script(
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
+    )
 
     assert client1.calls == 1
     assert client2.calls == 0  # served from shared StateStore
     assert second == first
 
 
-def test_templates_include_7day_rain_multiday_outlook_and_confidence():
+def test_templates_include_7day_rain_multiday_outlook_and_reliability():
     engine = AgriDecisionEngine()
     risk = _risk(RiskTier.WARNING).model_copy(
         update={
@@ -237,7 +339,8 @@ def test_templates_include_7day_rain_multiday_outlook_and_confidence():
         forecast_lead_days=5,
     )
     kh, en = BulletinBuilder().build_templates(_commune(), risk, directives, _station(), weather)
-    assert "195" in kh and "195 mm" in en
-    assert "84/100" in kh and "84/100" in en
-    assert "5 ថ្ងៃ" in kh and "~5 days" in en
-    assert "DANGER" in kh and "DANGER" in en
+    assert "195 ម.ម" in kh and "195 mm" in en
+    assert "ខ្ពស់ (84%)" in kh and "High (84%)" in en
+    assert "5 ថ្ងៃ" in kh and "about 5 days" in en
+    assert "គ្រោះថ្នាក់" in kh and "Danger" in en
+    assert "DANGER" not in kh

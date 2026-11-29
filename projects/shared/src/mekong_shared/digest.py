@@ -1,18 +1,19 @@
 """Deterministic bilingual daily digest and weekly stage-advance reminders (IMP-10).
 
 Renders today's persisted risk rows (the same `repo.risk_map()` source the
-risk-map endpoint serves): tier counts, the top elevated communes with lead
-times where present, a stale-telemetry line when any station is degraded, and
-the officer dashboard link from `settings.web_base_url`. Khmer first, English
-second, so the caller can post both to the public channel.
+risk-map endpoint serves): tier counts, the top elevated communes with direct
+commune deeplinks and plain-language timing/outlook, a stale-telemetry note when
+any station is degraded, Cambodia local time, and `Mekong Pulse (មេគង្គភលស៍)`
+branding. Khmer first (100% Khmer), English second (100% English).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date
 
 from .agronomy import stage_for_planting_date
+from .bulletin import BRAND_WRITTEN, commune_deeplink, format_cambodia_time
 from .config import Settings
 from .models import CommuneRisk, CropStage, CropType, RiskTier, Subscription
 from .repository import Repository
@@ -26,6 +27,14 @@ _STAGE_ORDER = (
     CropStage.FLOWERING,
     CropStage.RIPENING,
 )
+_TIER_EN_TITLE = {
+    RiskTier.NORMAL: "Normal",
+    RiskTier.ADVISORY: "Advisory",
+    RiskTier.WARNING: "Warning",
+    RiskTier.DANGER: "Danger",
+}
+_CONF_LEVEL_KH = {"high": "ខ្ពស់", "medium": "មធ្យម", "low": "ទាប"}
+_CONF_LEVEL_EN = {"high": "High", "medium": "Medium", "low": "Low"}
 
 
 @dataclass(frozen=True)
@@ -84,116 +93,106 @@ async def build_digest(repo: Repository, settings: Settings) -> tuple[str, str]:
         if snapshot is not None and (snapshot.is_stale_fallback or snapshot.source != "live"):
             stale += 1
 
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    time_kh, time_en = format_cambodia_time()
     return (
-        _khmer(stamp, counts, elevated, len(elevated_all), stale, settings.web_base_url),
-        _english(stamp, counts, elevated, len(elevated_all), stale, settings.web_base_url),
+        _khmer(time_kh, counts, elevated, len(elevated_all), stale, settings.web_base_url),
+        _english(time_en, counts, elevated, len(elevated_all), stale, settings.web_base_url),
     )
 
 
 def _counts_line(counts: dict[RiskTier, int], *, khmer: bool) -> str:
     parts = [
-        f"{tier.emoji} {tier.label_kh if khmer else tier.label_en} {counts[tier]}"
+        f"{tier.emoji} {tier.label_kh if khmer else _TIER_EN_TITLE[tier]} {counts[tier]}"
         for tier in RiskTier
     ]
     return " · ".join(parts)
 
 
 def _khmer(
-    stamp: str,
+    stamp_kh: str,
     counts: dict[RiskTier, int],
     elevated: list[CommuneRisk],
     total_elevated: int,
     stale: int,
     dashboard: str,
 ) -> str:
+    base = dashboard.rstrip("/")
     lines = [
-        f"📣 របាយការណ៍ប្រចាំថ្ងៃ MekongPulse — {stamp}",
-        f"កម្រិតហានិភ័យ: {_counts_line(counts, khmer=True)}",
+        "📣 **របាយការណ៍ប្រចាំថ្ងៃស្ថានភាពទឹកជំនន់**",
+        f"សង្ខេបកម្រិតហានិភ័យ៖ {_counts_line(counts, khmer=True)}",
     ]
     if elevated:
-        lines.append(f"⚠️ ឃុំកម្រិតប្រុងប្រយ័ត្នឡើង ({total_elevated}):")
+        lines.append("")
+        lines.append(f"**ឃុំដែលត្រូវតាមដាន ({total_elevated})**")
         for risk in elevated:
-            lead = (
-                f" — ប្រហែល {risk.lead_time_hours} ម៉ោងទៀត"
-                if risk.lead_time_hours is not None
-                else ""
-            )
-            forecast = ""
+            url = commune_deeplink(dashboard, risk.commune_code, locale="km")
+            details: list[str] = [f"{risk.tier.emoji} **{risk.tier.label_kh}**"]
+            if risk.lead_time_hours is not None:
+                details.append(f"ទឹកអាចមកដល់ក្នុងប្រហែល {risk.lead_time_hours} ម៉ោងទៀត")
             if risk.forecast_tier is not None:
-                lead_days = (
-                    f" ({risk.forecast_lead_days} ថ្ងៃ)"
-                    if risk.forecast_lead_days is not None
-                    else f" ({risk.forecast_horizon_days} ថ្ងៃ)"
+                days = risk.forecast_lead_days or risk.forecast_horizon_days
+                details.append(
+                    f"ទំនោរ {risk.forecast_horizon_days} ថ្ងៃ៖ "
+                    f"{risk.forecast_tier.emoji} {risk.forecast_tier.label_kh} (ក្នុងប្រហែល {days} ថ្ងៃ)"
                 )
-                forecast = (
-                    f" · ព្យាករណ៍ {risk.forecast_tier.emoji} "
-                    f"{risk.forecast_tier.label_kh}{lead_days}"
-                )
-            conf = (
-                f" · ទំនុកចិត្ត {risk.confidence_score}%"
-                if risk.confidence_score is not None
-                else ""
-            )
-            lines.append(
-                f"• {risk.commune_name_kh} ({risk.commune_code}): "
-                f"{risk.tier.emoji} {risk.tier.label_kh}{lead}{forecast}{conf}"
-            )
+            if risk.confidence_score is not None:
+                lvl = _CONF_LEVEL_KH.get(risk.confidence_level or "", "")
+                suffix = f" ({lvl})" if lvl else ""
+                details.append(f"ភាពជឿជាក់ {risk.confidence_score}%{suffix}")
+            lines.append(f"• [ឃុំ{risk.commune_name_kh}]({url})៖ {' · '.join(details)}")
         if total_elevated > len(elevated):
-            lines.append(f"• … និង {total_elevated - len(elevated)} ផ្សេងទៀត")
+            lines.append(f"• … និង {total_elevated - len(elevated)} ឃុំផ្សេងទៀត")
     else:
-        lines.append("គ្មានឃុំកម្រិតប្រុងប្រយ័ត្នឡើងទេ។")
+        lines.append("")
+        lines.append("• ស្ថានភាពទឹកទូទាំងប្រទេសមានសុវត្ថិភាព គ្មានឃុំកម្រិតប្រុងប្រយ័ត្នឡើងទេ។")
     if stale:
-        lines.append(f"📡 ស្ថានីយ: ទិន្នន័យប៉ាន់ស្មាន {stale} ស្ថានីយ")
-    lines.append(f"🗺 ផែនទី: {dashboard}")
+        lines.append(f"• ⚠️ ស្ថានីយ៍ចំនួន {stale} កំពុងប្រើទិន្នន័យប៉ាន់ស្មាន")
+    lines.append("")
+    lines.append(f"🗺 [មើលផែនទីទឹកជំនន់ទាំងមូល]({base}/km/)")
+    lines.append(f"_{BRAND_WRITTEN} · {stamp_kh}_")
     return "\n".join(lines)
 
 
 def _english(
-    stamp: str,
+    stamp_en: str,
     counts: dict[RiskTier, int],
     elevated: list[CommuneRisk],
     total_elevated: int,
     stale: int,
     dashboard: str,
 ) -> str:
+    base = dashboard.rstrip("/")
     lines = [
-        f"📣 MekongPulse daily digest — {stamp}",
-        f"Risk tiers: {_counts_line(counts, khmer=False)}",
+        "📣 **Daily Flood Status Digest**",
+        f"Risk summary: {_counts_line(counts, khmer=False)}",
     ]
     if elevated:
-        lines.append(f"⚠️ Elevated communes ({total_elevated}):")
+        lines.append("")
+        lines.append(f"**Communes to watch ({total_elevated})**")
         for risk in elevated:
-            lead = (
-                f" — ~{risk.lead_time_hours}h to flooding"
-                if risk.lead_time_hours is not None
-                else ""
-            )
-            forecast = ""
+            url = commune_deeplink(dashboard, risk.commune_code, locale="en")
+            details: list[str] = [f"{risk.tier.emoji} **{_TIER_EN_TITLE[risk.tier]}**"]
+            if risk.lead_time_hours is not None:
+                details.append(f"water may arrive in ~{risk.lead_time_hours}h")
             if risk.forecast_tier is not None:
-                lead_days = (
-                    f" in {risk.forecast_lead_days}d"
-                    if risk.forecast_lead_days is not None
-                    else f" ({risk.forecast_horizon_days}d)"
+                days = risk.forecast_lead_days or risk.forecast_horizon_days
+                details.append(
+                    f"{risk.forecast_horizon_days}-day outlook: "
+                    f"{risk.forecast_tier.emoji} {_TIER_EN_TITLE[risk.forecast_tier]} (in ~{days}d)"
                 )
-                forecast = (
-                    f" · {risk.forecast_horizon_days}d forecast: "
-                    f"{risk.forecast_tier.emoji} {risk.forecast_tier.label_en}{lead_days}"
-                )
-            conf = (
-                f" · confidence {risk.confidence_score}%"
-                if risk.confidence_score is not None
-                else ""
-            )
-            lines.append(
-                f"• {risk.commune_name_en} ({risk.commune_code}): "
-                f"{risk.tier.emoji} {risk.tier.label_en}{lead}{forecast}{conf}"
-            )
+            if risk.confidence_score is not None:
+                lvl = _CONF_LEVEL_EN.get(risk.confidence_level or "", "")
+                suffix = f" ({lvl})" if lvl else ""
+                details.append(f"reliability {risk.confidence_score}%{suffix}")
+            lines.append(f"• [{risk.commune_name_en} Commune]({url}): {' · '.join(details)}")
         if total_elevated > len(elevated):
-            lines.append(f"• … and {total_elevated - len(elevated)} more")
+            lines.append(f"• … and {total_elevated - len(elevated)} more communes")
     else:
-        lines.append("No communes at ADVISORY or above.")
+        lines.append("")
+        lines.append("• All monitored communes are normal with no active advisories.")
     if stale:
-        lines.append(f"📡 Stations: {stale} stale/fallback reading(s)")
-    lines.append(f"🗺 Dashboard: {dashboard}")
+        lines.append(f"• ⚠️ {stale} station(s) currently using estimated/fallback readings")
+    lines.append("")
+    lines.append(f"🗺 [Open full flood dashboard]({base}/en/)")
+    lines.append(f"_{BRAND_WRITTEN} · {stamp_en}_")
     return "\n".join(lines)

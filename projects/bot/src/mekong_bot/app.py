@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from telegram.ext import Application
 
+from mekong_shared.bulletin import markdown_to_telegram_html
 from mekong_shared.config import Settings
 from mekong_shared.pipeline import Pipeline
 from mekong_shared.repository import Repository
@@ -25,7 +26,12 @@ def build_application(
         if not channel:
             return {"status": "unavailable"}
         try:
-            message = await application.bot.send_message(chat_id=channel, text=text)
+            message = await application.bot.send_message(
+                chat_id=channel,
+                text=markdown_to_telegram_html(text),
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            )
         except Exception as exc:  # noqa: BLE001 - surfaced as a value to the officer
             return {"status": "error", "detail": str(exc)[:200]}
         return {"message_id": getattr(message, "message_id", None)}

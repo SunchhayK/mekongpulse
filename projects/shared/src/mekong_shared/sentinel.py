@@ -155,6 +155,7 @@ class SentinelPatrol:
                             assessment.directives[0].title_en if assessment.directives else ""
                         ),
                         bulletin_text=assessment.khmer_bulletin,
+                        english_bulletin=assessment.english_bulletin,
                         audio_url=assessment.audio.url if assessment.audio else None,
                         dispatched_at=datetime.now(timezone.utc),
                         recipients_count=0,

@@ -3,6 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { EvidencePanel } from "@/components/EvidencePanel";
 import { FieldReportsList } from "@/components/FieldReportsList";
 import { HydrographChart, type HydroObservation } from "@/components/HydrographChart";
@@ -403,13 +405,17 @@ function CommuneView() {
                   </div>
                 ) : (
                   <div className="commune-bulletin">
-                    <p className="body-medium transcript" lang="km">
-                      {assessment.khmer_bulletin}
-                    </p>
+                    <div className="body-medium transcript assistant-md" lang="km">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {assessment.khmer_bulletin}
+                      </ReactMarkdown>
+                    </div>
                     {assessment.english_bulletin && (
-                      <p className="body-small muted" lang="en">
-                        {assessment.english_bulletin}
-                      </p>
+                      <div className="body-small muted transcript assistant-md" lang="en">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {assessment.english_bulletin}
+                        </ReactMarkdown>
+                      </div>
                     )}
                     <p className="body-small muted" role="note">
                       {t("voiceUnavailable")}
