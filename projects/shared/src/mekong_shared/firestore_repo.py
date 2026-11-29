@@ -234,6 +234,13 @@ class FirestoreRepository:
         doc = await _run(self._col("station_failover_offsets").document(station_id).get)
         return doc.to_dict().get("offset_m") if doc.exists else None
 
+    async def get_failover_offset_updated_at(self, station_id: str) -> datetime | None:
+        doc = await _run(self._col("station_failover_offsets").document(station_id).get)
+        if not doc.exists:
+            return None
+        val = doc.to_dict().get("computed_at")
+        return val if isinstance(val, datetime) else None
+
     async def last_sync_age_minutes(self) -> int | None:
         station_ids = list(load_stations(str(self._data_dir)).keys())
         min_age_sec: float | None = None

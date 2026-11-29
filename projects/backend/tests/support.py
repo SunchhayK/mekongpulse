@@ -19,6 +19,9 @@ STATION_META: dict[str, dict] = {
     "020106": {"name": "Kampong Luong", "river": "Tonlesap", "alarm": 8.5, "flood": 9.5},
     "033401": {"name": "Chaktomuk", "river": "Bassac", "alarm": 10.5, "flood": 12.0},
     "033402": {"name": "Koh Khel", "river": "Bassac", "alarm": 7.9, "flood": 8.4},
+    "430102": {"name": "Siempang", "river": "Sekong", "alarm": 11.5, "flood": 12.5},
+    "550106": {"name": "Kamrieng", "river": "Stung Kamrieng", "alarm": 5.0, "flood": 6.0},
+    "550107": {"name": "Phnom Koy", "river": "Stung Koy", "alarm": 5.0, "flood": 6.0},
 }
 
 
@@ -102,6 +105,9 @@ def healthy_handlers(
         "020106": 5.5,
         "033401": 7.8,
         "033402": 5.2,
+        "430102": 7.0,
+        "550106": 2.5,
+        "550107": 2.5,
     }
     merged = {**default_levels, **(levels or {})}
     return {

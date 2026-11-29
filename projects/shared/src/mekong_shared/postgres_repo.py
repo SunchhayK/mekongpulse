@@ -382,6 +382,12 @@ class PostgresRepository:
                 "SELECT offset_m FROM station_failover_offsets WHERE station_id=$1", station_id
             )
 
+    async def get_failover_offset_updated_at(self, station_id: str) -> datetime | None:
+        async with self.pool.acquire() as conn:
+            return await conn.fetchval(
+                "SELECT computed_at FROM station_failover_offsets WHERE station_id=$1", station_id
+            )
+
     async def last_sync_age_minutes(self) -> int | None:
         async with self.pool.acquire() as conn:
             age = await conn.fetchval(

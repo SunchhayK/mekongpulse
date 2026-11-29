@@ -739,7 +739,11 @@ async def build_evidence(pipeline: Pipeline, commune_code: str) -> EvidencePaylo
         cfg = stations.get(commune.nearest_station_id)
         if cfg is None:
             raise AssessmentUnavailable(f"station {commune.nearest_station_id} not configured")
-        live = await pipeline.mrc.fetch_station(cfg.id)  # type: ignore[union-attr]
+        live = await pipeline.mrc.fetch_station(  # type: ignore[union-attr]
+            cfg.id,
+            fallback_alarm_stage_m=cfg.alarm_stage_m,
+            fallback_flood_stage_m=cfg.flood_stage_m,
+        )
         await pipeline.repo.save_observation(live)
         station = live
 

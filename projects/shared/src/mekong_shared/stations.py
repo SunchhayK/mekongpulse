@@ -1,7 +1,7 @@
 """Station roster loader (data/stations.json).
 
-Eight Cambodian MRC telemetry gauges across the Mekong mainstream, Tonle Sap,
-and Bassac rivers (expanded from the original four gauges in IMP-04).
+Eleven live Cambodian MRC telemetry gauges across the Mekong mainstream,
+Tonle Sap, Bassac, Sekong, and western Battambang/Pailin tributaries.
 """
 
 from __future__ import annotations

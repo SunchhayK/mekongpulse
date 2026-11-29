@@ -194,7 +194,8 @@ def test_elevation_rule_suppressed_far_from_station(classifier):
 
 
 def test_lead_time_ignores_ground_head_far_from_station(classifier):
-    commune = make_commune(elevation=9.5).model_copy(update={"distance_to_station_km": 180.0})
+    """Between 50 km (DEM proxy cutoff) and 80 km (corridor cutoff): stage lead time applies, not ground head."""
+    commune = make_commune(elevation=9.5).model_copy(update={"distance_to_station_km": 65.0})
     risk = classifier.classify(commune, make_station(10.0, rate=0.02), make_weather())
     assert risk.lead_time_hours == 100  # stage-based estimate, not head-based
 
@@ -334,3 +335,132 @@ def test_glofas_daily_outlook_manning_anchoring_and_confidence(classifier):
     assert day7.projected_level_low_m is not None and day7.projected_level_high_m is not None
     assert day7.projected_level_low_m < day7.projected_level_m < day7.projected_level_high_m
     assert risk.daily_outlook[0].confidence_score >= risk.daily_outlook[9].confidence_score
+
+
+# --- FR-01: DEM zero-gauge from stations.json & watershed/corridor gating ---
+
+
+@pytest.mark.parametrize(
+    ("station_id", "level", "alarm", "flood", "danger_ground", "warning_ground"),
+    [
+        # Neak Luong (019806): zero_gauge = -0.33 -> surface = 4.67
+        ("019806", 5.0, 7.5, 8.0, 4.5, 4.8),
+        # Stung Treng (014501): zero_gauge = 36.79 -> surface = 43.79
+        ("014501", 7.0, 10.7, 12.0, 43.5, 44.0),
+        # Kratie (014901): zero_gauge = -1.08 -> surface = 13.92
+        ("014901", 15.0, 22.0, 23.0, 13.5, 14.1),
+    ],
+)
+def test_dem_inundation_reads_zero_gauge_from_stations_json(
+    classifier, station_id, level, alarm, flood, danger_ground, warning_ground
+):
+    """DEM water-surface check must work for all stations with zero_gauge_elevation_m."""
+    st = make_station(level, alarm=alarm, flood=flood, station_id=station_id)
+    danger_risk = classifier.classify(make_commune(elevation=danger_ground), st, make_weather())
+    assert danger_risk.tier is RiskTier.DANGER
+    assert danger_risk.reason is FloodReason.RIVER_OVERFLOW
+    assert any("water surface" in d for d in danger_risk.drivers)
+
+    warning_risk = classifier.classify(make_commune(elevation=warning_ground), st, make_weather())
+    assert warning_risk.tier is RiskTier.WARNING
+    assert warning_risk.reason is FloodReason.RIVER_OVERFLOW
+    assert any("water surface" in d for d in warning_risk.drivers)
+
+
+def test_dem_inundation_skipped_when_station_zero_gauge_is_none(classifier):
+    """Edge case: Kompong Cham (019802) has zero_gauge_elevation_m=None -> stage-only."""
+    st = make_station(12.0, alarm=15.2, flood=16.2, station_id="019802")
+    risk = classifier.classify(make_commune(elevation=5.0), st, make_weather())
+    assert risk.tier is RiskTier.NORMAL
+    assert not any("water surface" in d for d in risk.drivers)
+
+
+@pytest.mark.parametrize(
+    ("province_en", "province_code"),
+    [
+        ("Kampot", "07"),
+        ("Kep", "23"),
+        ("Koh Kong", "09"),
+        ("Preah Sihanouk", "18"),
+        ("Sihanoukville", "18"),
+    ],
+)
+def test_coastal_provinces_ignore_river_and_hydro_forecasts_when_dry(
+    classifier, province_en, province_code
+):
+    """Coastal provinces outside the Mekong/Tonle Sap/Bassac basin stay NORMAL when dry."""
+    from datetime import timedelta
+    from mekong_shared.models import FloodForecast
+
+    coastal = make_commune(code="070101", elevation=4.0).model_copy(
+        update={
+            "province_en": province_en,
+            "province_code": province_code,
+            "distance_to_station_km": 60.0,
+        }
+    )
+    issued = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
+    fc = FloodForecast(
+        station_id="033401",
+        issued_at=issued,
+        forecast_days=5,
+        peak_severity=RiskTier.DANGER,
+        peak_time=issued + timedelta(days=3),
+        source="glofas_v4+google_flood_hub",
+        sources=["glofas_v4", "google_flood_hub"],
+    )
+    flooding_station = make_station(12.5, rate=0.12)
+    risk = classifier.classify(coastal, flooding_station, make_weather(), flood_forecast=fc)
+    assert risk.tier is RiskTier.NORMAL
+    assert risk.reason is FloodReason.NONE
+    assert risk.lead_time_hours is None
+    assert risk.forecast_tier is None
+    assert not any(
+        kw in d.lower() for d in risk.drivers for kw in ("flood stage", "alarm", "glofas", "flood hub", "water surface")
+    )
+
+
+def test_out_of_corridor_commune_beyond_80km_ignores_river_and_hydro_forecasts(classifier):
+    """Non-coastal commune >80 km from nearest river gauge ignores distant river alerts when dry."""
+    from datetime import timedelta
+    from mekong_shared.models import FloodForecast
+
+    far = make_commune(elevation=4.0).model_copy(update={"distance_to_station_km": 85.0})
+    issued = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
+    fc = FloodForecast(
+        station_id="033401",
+        issued_at=issued,
+        forecast_days=4,
+        peak_severity=RiskTier.WARNING,
+        peak_time=issued + timedelta(days=2),
+        source="glofas_v4",
+        sources=["glofas_v4"],
+    )
+    risk = classifier.classify(far, make_station(12.5, rate=0.12), make_weather(), flood_forecast=fc)
+    assert risk.tier is RiskTier.NORMAL
+    assert risk.reason is FloodReason.NONE
+    assert risk.lead_time_hours is None
+
+
+def test_coastal_and_far_communes_escalate_to_local_flash_flood_on_heavy_rain(classifier):
+    """Coastal and >80 km communes still escalate to LOCAL_FLASH_FLOOD on >=80mm 24h rain."""
+    coastal = make_commune(code="070101").model_copy(
+        update={"province_en": "Kampot", "province_code": "07", "distance_to_station_km": 60.0}
+    )
+    far = make_commune().model_copy(update={"distance_to_station_km": 95.0})
+    heavy_rain = make_weather(rain48=95.0, rain24=85.0)
+    flooding_station = make_station(12.5, rate=0.12)
+
+    for commune in (coastal, far):
+        risk = classifier.classify(commune, flooding_station, heavy_rain)
+        assert risk.tier.severity >= RiskTier.ADVISORY.severity
+        assert risk.reason is FloodReason.LOCAL_FLASH_FLOOD
+        assert not any("flood stage" in d for d in risk.drivers)
+
+
+def test_unknown_distance_remains_conservative_for_basin_commune(classifier):
+    """Edge case: distance_to_station_km=None on a basin commune still applies river rules."""
+    commune = make_commune().model_copy(update={"distance_to_station_km": None})
+    risk = classifier.classify(commune, make_station(12.2), make_weather())
+    assert risk.tier is RiskTier.DANGER
+    assert risk.reason is FloodReason.RIVER_OVERFLOW

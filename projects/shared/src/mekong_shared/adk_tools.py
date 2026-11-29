@@ -61,8 +61,12 @@ class AdvisorToolContext:
 TOOL_DESCRIPTIONS: dict[str, str] = {
     "get_station_telemetry": (
         "Get the latest water level, alarm/flood stages, and rate of rise for an MRC "
-        "river station. Station ids: 033401 Chaktomuk (Bassac), 033402 Koh Khel (Bassac), "
-        "019802 Kompong Cham (Mekong), 020102 Prek Kdam (Tonle Sap)."
+        "river station. Station ids: 014501 Stung Treng (Mekong), 014901 Kratie (Mekong), "
+        "019802 Kompong Cham (Mekong), 019806 Neak Luong (Mekong), "
+        "020102 Prek Kdam (Tonle Sap), 020106 Kampong Luong (Tonle Sap), "
+        "033401 Chaktomuk (Bassac), 033402 Koh Khel (Bassac), "
+        "430102 Siempang (Sekong), 550106 Kamrieng (Stung Kamrieng), "
+        "550107 Phnom Koy (Stung Koy)."
     ),
     "resolve_commune_by_location": (
         "Resolve a GPS latitude/longitude to the Cambodian commune (MEF gazetteer) that "
@@ -292,7 +296,11 @@ class AdvisorTools:
         snapshot = await self._ctx.repo.latest_observation(station_id)
         if snapshot is None:
             try:
-                snapshot = await self._ctx.pipeline.mrc.fetch_station(station_id)
+                snapshot = await self._ctx.pipeline.mrc.fetch_station(
+                    station_id,
+                    fallback_alarm_stage_m=cfg.alarm_stage_m,
+                    fallback_flood_stage_m=cfg.flood_stage_m,
+                )
                 await self._ctx.repo.save_observation(snapshot)
             except MRCTelemetryError as exc:
                 return {"error": f"telemetry unavailable: {exc}"}

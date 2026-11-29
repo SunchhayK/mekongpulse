@@ -83,8 +83,16 @@ async def test_assess_unknown_commune_is_404_problem(client):
 
 
 async def test_assess_stationless_commune_is_409(client, repo):
-    communes = await repo.list_communes()
-    orphan = next(c for c in communes if not c.nearest_station_id)
+    from mekong_shared.models import Commune
+
+    orphan = Commune(
+        code="999001",
+        name_kh="ឃុំសាកល្បង",
+        name_en="Orphan Test",
+        nearest_station_id=None,
+        distance_to_station_km=None,
+    )
+    await repo.seed_communes([orphan])
     response = await client.post(f"/api/v1/communes/{orphan.code}/assess", json={})
     assert response.status_code == 409
     assert response.json()["type"].endswith("assessment-unavailable")

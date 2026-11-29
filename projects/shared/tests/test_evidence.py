@@ -329,8 +329,17 @@ async def test_unknown_commune_raises_not_found(repo, make_pipeline):
 
 
 async def test_stationless_commune_raises_unavailable(repo, gazetteer, make_pipeline):
+    from mekong_shared.models import Commune
+
     pipeline = make_pipeline(repo, healthy_handlers())
-    orphan = next(c for c in gazetteer.all_communes() if not c.nearest_station_id)
+    orphan = Commune(
+        code="999001",
+        name_kh="ឃុំសាកល្បង",
+        name_en="Orphan Test",
+        nearest_station_id=None,
+        distance_to_station_km=None,
+    )
+    await repo.seed_communes([orphan])
     with pytest.raises(AssessmentUnavailable):
         await build_evidence(pipeline, orphan.code)
 
