@@ -8,24 +8,36 @@ Strings are stable so tests can assert exact Khmer tokens
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from .models import CropStage, CropType, Directive, RiskTier, Urgency
 
 RAIN_FERTILIZER_HOLD_48H_MM = 50.0
 RAIN_PREP_7D_MM = 180.0
+SATURATED_SOIL_MOISTURE_PCT = 42.0  # Open-Meteo volumetric m³/m³ × 100
+_CAMBODIA_TZ = timezone(timedelta(hours=7))
 
 
-def stage_for_planting_date(planting_date: date, today: date | None = None) -> CropStage:
+def cambodia_today() -> date:
+    """Current calendar date in Cambodia local time (ICT, UTC+7)."""
+    return datetime.now(_CAMBODIA_TZ).date()
+
+
+def stage_for_planting_date(
+    planting_date: date, today: date | None = None
+) -> CropStage | None:
     """Map rice planting date to the current growth stage over a 90-120 day cycle.
 
-    - <= 30 days: TILLERING
+    - < 0 days (future planting date): None
+    - 0-30 days: TILLERING
     - 31-60 days: VEGETATIVE
     - 61-90 days: FLOWERING
     - > 90 days: RIPENING
     """
-    ref = today or date.today()
+    ref = today or cambodia_today()
     days = (ref - planting_date).days
+    if days < 0:
+        return None
     if days <= 30:
         return CropStage.TILLERING
     if days <= 60:
@@ -62,15 +74,22 @@ class AgriDecisionEngine:
             return self._evaluate_livestock(
                 tier,
                 lead_time_hours=lead_time_hours,
+                rain_7d_mm=rain_7d_mm,
                 forecast_tier=forecast_tier,
                 forecast_lead_days=forecast_lead_days,
             )
 
         directives: list[Directive] = []
+        saturated = (
+            soil_moisture_pct is not None and soil_moisture_pct >= SATURATED_SOIL_MOISTURE_PCT
+        )
 
         # 1) Ripening rice under real flood threat: harvest now (FR-04 / JRN-03).
         if crop_stage is CropStage.RIPENING and tier.at_least(RiskTier.WARNING):
             lead = f" within about {lead_time_hours} hours" if lead_time_hours else ""
+            lead_kh = (
+                f" ក្នុងរយៈពេលប្រហែល {lead_time_hours} ម៉ោងទៀត" if lead_time_hours else ""
+            )
             directives.append(
                 Directive(
                     action_code="EMERGENCY_HARVEST_ACCELERATION",
@@ -82,11 +101,71 @@ class AgriDecisionEngine:
                         "fields. Mobilize combine harvesters and hire extra labor now."
                     ),
                     instruction_kh=(
-                        "សូមប្រមូលផលស្រូវទុំជាបន្ទាន់ មុនពេលទឹកជំនន់មកដល់ស្រែ។ "
+                        f"សូមប្រមូលផលស្រូវទុំជាបន្ទាន់{lead_kh} មុនពេលទឹកជំនន់មកដល់ស្រែ។ "
                         "រៀបចំគ្រឿងចក្រច្រូតកាត់ និងជួលកម្លាំងពលកម្មបន្ថែមឥឡូវនេះ។"
                     ),
                     urgency=Urgency.HIGH,
                     priority=10,
+                )
+            )
+
+        # 1b) Flowering rice is highly submergence-sensitive (FR-02).
+        if crop_stage is CropStage.FLOWERING and tier.at_least(RiskTier.WARNING):
+            lead = f" within about {lead_time_hours} hours" if lead_time_hours else ""
+            lead_kh = (
+                f" ក្នុងរយៈពេលប្រហែល {lead_time_hours} ម៉ោងទៀត" if lead_time_hours else ""
+            )
+            directives.append(
+                Directive(
+                    action_code="FLOWERING_SUBMERGENCE_PROTECTION",
+                    family="SLUICE_OPEN",
+                    title_en="Protect flowering rice from submergence",
+                    title_kh="ការពារស្រូវកំពុងចេញផ្កាពីការលិចទឹក",
+                    instruction_en=(
+                        f"Flowering rice panicles are highly vulnerable to submergence{lead}. "
+                        "Reinforce bunds, keep drainage outlets clear so water stays below panicle "
+                        "height, and hold all chemical fertilizer or foliar sprays."
+                    ),
+                    instruction_kh=(
+                        f"ស្រូវកំពុងចេញផ្កាងាយរងគ្រោះខ្លាំងពីការលិចទឹក{lead_kh}។ "
+                        "សូមពិនិត្យភ្លឺស្រែ បើកផ្លូវបង្ហូរទឹកកុំឱ្យទឹកដក់លិចកួរស្រូវ "
+                        "និងផ្អាកការបាចជី ឬបាញ់ថ្នាំបំប៉នទាំងអស់។"
+                    ),
+                    urgency=Urgency.HIGH,
+                    priority=15,
+                )
+            )
+        elif crop_stage is CropStage.FLOWERING and tier is RiskTier.ADVISORY:
+            rain_clause_en = (
+                f" ({rain_48h_mm:.0f}mm rain forecast in 48h"
+                + ("; soil is near saturation" if saturated else "")
+                + ")"
+                if rain_48h_mm >= RAIN_FERTILIZER_HOLD_48H_MM
+                else ""
+            )
+            rain_clause_kh = (
+                f" ដោយព្យាករណ៍មានភ្លៀង {rain_48h_mm:.0f} ម.ម ក្នុង 48 ម៉ោង"
+                + (" ហើយដីជិតឆ្អែតទឹក" if saturated else "")
+                if rain_48h_mm >= RAIN_FERTILIZER_HOLD_48H_MM
+                else ""
+            )
+            directives.append(
+                Directive(
+                    action_code="FLOWERING_ADVISORY_INPUT_HOLD",
+                    family="FERTILIZER_HOLD",
+                    title_en="Hold inputs and protect flowering rice",
+                    title_kh="ផ្អាកការបាចជី និងតាមដានស្រូវកំពុងចេញផ្កា",
+                    instruction_en=(
+                        f"Flood advisory is active during rice flowering{rain_clause_en}. "
+                        "Hold top-dress fertilizer and foliar sprays, inspect paddy bunds, "
+                        "and keep field drainage channels clear."
+                    ),
+                    instruction_kh=(
+                        f"មានសារប្រុងប្រយ័ត្នទឹកជំនន់ខណៈស្រូវកំពុងចេញផ្កា{rain_clause_kh}។ "
+                        "សូមផ្អាកការបាចជី និងបាញ់ថ្នាំបំប៉ន ពិនិត្យភ្លឺស្រែ និងសម្អាតប្រឡាយបង្ហូរទឹក។"
+                    ),
+                    urgency=Urgency.MEDIUM,
+                    priority=20,
                 )
             )
 
@@ -95,7 +174,7 @@ class AgriDecisionEngine:
             CropStage.TILLERING,
             CropStage.VEGETATIVE,
         ):
-            saturated = soil_moisture_pct is not None and soil_moisture_pct > 85.0
+            sat_kh = " ហើយដីជិតឆ្អែតទឹករួចហើយ" if saturated else ""
             directives.append(
                 Directive(
                     action_code="HOLD_CHEMICAL_FERTILIZER",
@@ -108,8 +187,8 @@ class AgriDecisionEngine:
                         + (" (soil is already near saturation)." if saturated else ".")
                     ),
                     instruction_kh=(
-                        "សូមផ្អាកការបាចជីគីមីទាំងអស់ ព្រោះភ្លៀងធ្ងន់ក្នុងរយៈពេល ៤៨ ម៉ោង "
-                        "នឹងលាងជីទៅអស់ ហើយអ្នកនឹងខាតបង់លុយដោយឥតប្រយោជន៍។"
+                        f"សូមផ្អាកការបាចជីគីមីទាំងអស់ ព្រោះព្យាករណ៍មានភ្លៀងធ្ងន់ {rain_48h_mm:.0f} ម.ម "
+                        f"ក្នុងរយៈពេល 48 ម៉ោង{sat_kh} ដែលនឹងលាងជីទៅអស់ ហើយអ្នកនឹងខាតបង់លុយដោយឥតប្រយោជន៍។"
                     ),
                     urgency=Urgency.HIGH if tier.at_least(RiskTier.WARNING) else Urgency.MEDIUM,
                     priority=20,
@@ -137,7 +216,7 @@ class AgriDecisionEngine:
                 )
             )
 
-        # 3b) Proactive 3-7 day early preparation when multi-day flood/rain is forecast.
+        # 3b) Proactive 3-14 day early preparation when multi-day flood/rain is forecast.
         prep = self._multiday_prep_directive(
             forecast_tier=forecast_tier,
             forecast_lead_days=forecast_lead_days,
@@ -147,11 +226,53 @@ class AgriDecisionEngine:
         if prep is not None:
             directives.append(prep)
 
+        # 3c) Advisory watch directives: ADVISORY never falls back to MONITOR_NORMAL_OPERATIONS.
+        if tier is RiskTier.ADVISORY:
+            if crop_stage is CropStage.RIPENING:
+                directives.append(
+                    Directive(
+                        action_code="ADVISORY_PREPARE_HARVEST",
+                        family="HARVEST",
+                        title_en="Prepare harvesters and monitor rising water",
+                        title_kh="ត្រៀមគ្រឿងចក្រច្រូតកាត់ និងតាមដានកម្រិតទឹក",
+                        instruction_en=(
+                            "Flood advisory is active: line up combine harvesters and labor, "
+                            "check field drainage outlets, and watch daily water updates in case "
+                            "early harvest is needed."
+                        ),
+                        instruction_kh=(
+                            "មានសារប្រុងប្រយ័ត្នទឹកជំនន់៖ សូមត្រៀមគ្រឿងចក្រច្រូតកាត់ និងកម្លាំងពលកម្មទុកជាមុន "
+                            "ពិនិត្យប្រឡាយបង្ហូរទឹក និងតាមដានព័ត៌មានទឹកប្រចាំថ្ងៃ។"
+                        ),
+                        urgency=Urgency.LOW,
+                        priority=50,
+                    )
+                )
+            elif crop_stage in (CropStage.TILLERING, CropStage.VEGETATIVE):
+                directives.append(
+                    Directive(
+                        action_code="ADVISORY_WATCH_FIELD_DRAINS",
+                        family="MONITOR",
+                        title_en="Inspect field drains and monitor rising water",
+                        title_kh="ពិនិត្យប្រឡាយបង្ហូរទឹក និងតាមដានកម្រិតទឹក",
+                        instruction_en=(
+                            "Flood advisory is active: clear field drainage channels, check paddy "
+                            "bunds, and follow daily river and rain updates before scheduling field inputs."
+                        ),
+                        instruction_kh=(
+                            "មានសារប្រុងប្រយ័ត្នទឹកជំនន់៖ សូមសម្អាតប្រឡាយបង្ហូរទឹក ពិនិត្យភ្លឺស្រែ "
+                            "និងតាមដានព័ត៌មានទឹក និងភ្លៀងប្រចាំថ្ងៃមុនពេលដាក់ជី ឬថ្នាំ។"
+                        ),
+                        urgency=Urgency.LOW,
+                        priority=50,
+                    )
+                )
+
         # 4) Danger: protect movable assets and livestock.
         if tier is RiskTier.DANGER:
             directives.append(self._protect_assets_directive())
 
-        # 5) Nothing urgent: confirm normal operations are safe (AC-02).
+        # 5) Nothing urgent (NORMAL tier): confirm normal operations are safe (AC-02).
         if not directives:
             directives.append(self._normal_operations_directive())
 
@@ -170,6 +291,9 @@ class AgriDecisionEngine:
         directives: list[Directive] = []
         if tier.at_least(RiskTier.WARNING):
             lead = f" within about {lead_time_hours} hours" if lead_time_hours else ""
+            lead_kh = (
+                f" ក្នុងរយៈពេលប្រហែល {lead_time_hours} ម៉ោងទៀត" if lead_time_hours else ""
+            )
             directives.append(
                 Directive(
                     action_code="VEGETABLE_EARLY_HARVEST",
@@ -181,7 +305,7 @@ class AgriDecisionEngine:
                         "submerge. Store produce above flood level and prepare for early market sale."
                     ),
                     instruction_kh=(
-                        "សូមប្រមូលផលបន្លែដែលគ្រប់អាយុនៅតាមមាត់ទន្លេជាបន្ទាន់ មុនពេលទឹកលិចរង។ "
+                        f"សូមប្រមូលផលបន្លែដែលគ្រប់អាយុនៅតាមមាត់ទន្លេជាបន្ទាន់{lead_kh} មុនពេលទឹកលិចរង។ "
                         "រក្សាទុកផលិតផលនៅទីខ្ពស់ និងរៀបចំលក់ឱ្យទាន់ពេល។"
                     ),
                     urgency=Urgency.HIGH,
@@ -218,11 +342,30 @@ class AgriDecisionEngine:
                         "in 48h) and secure plastic mulch or shade netting over fragile seedlings."
                     ),
                     instruction_kh=(
-                        "សូមផ្អាកការបាចជី និងការបាញ់ថ្នាំបំប៉ន ព្រោះភ្លៀងធ្ងន់ក្នុង ៤៨ ម៉ោងខាងមុខ "
-                        "ហើយគ្របការពារកូនបន្លែឱ្យបានល្អ។"
+                        f"សូមផ្អាកការបាចជី និងការបាញ់ថ្នាំបំប៉ន ព្រោះព្យាករណ៍មានភ្លៀងធ្ងន់ {rain_48h_mm:.0f} ម.ម "
+                        "ក្នុង 48 ម៉ោងខាងមុខ ហើយគ្របការពារកូនបន្លែឱ្យបានល្អ។"
                     ),
                     urgency=Urgency.MEDIUM,
                     priority=20,
+                )
+            )
+        if tier is RiskTier.ADVISORY:
+            directives.append(
+                Directive(
+                    action_code="VEGETABLE_ADVISORY_WATCH",
+                    family="MONITOR",
+                    title_en="Inspect vegetable bed drainage and watch river levels",
+                    title_kh="ពិនិត្យប្រឡាយរងបន្លែ និងតាមដានកម្រិតទឹក",
+                    instruction_en=(
+                        "Flood advisory is active: clear furrows between raised beds, prepare "
+                        "high-ground space for seedlings and pumps, and monitor updates closely."
+                    ),
+                    instruction_kh=(
+                        "មានសារប្រុងប្រយ័ត្នទឹកជំនន់៖ សូមសម្អាតចន្លោះរងបន្លែ ត្រៀមទីខ្ពស់សម្រាប់ទុកកូនបន្លែ "
+                        "និងម៉ាស៊ីនបូមទឹក ព្រមទាំងតាមដានព័ត៌មានទឹកជាប្រចាំ។"
+                    ),
+                    urgency=Urgency.LOW,
+                    priority=50,
                 )
             )
         prep = self._multiday_prep_directive(
@@ -244,12 +387,14 @@ class AgriDecisionEngine:
         tier: RiskTier,
         *,
         lead_time_hours: int | None = None,
+        rain_7d_mm: float | None = None,
         forecast_tier: RiskTier | None = None,
         forecast_lead_days: int | None = None,
     ) -> list[Directive]:
         directives: list[Directive] = []
         if tier is RiskTier.DANGER:
             lead = f" within {lead_time_hours} hours" if lead_time_hours else ""
+            lead_kh = f" ក្នុងរយៈពេល {lead_time_hours} ម៉ោងទៀត" if lead_time_hours else ""
             directives.append(
                 Directive(
                     action_code="LIVESTOCK_EVACUATE_HIGH_GROUND",
@@ -261,7 +406,7 @@ class AgriDecisionEngine:
                         f"mounds immediately{lead}. Keep veterinary kits and clean drinking water ready."
                     ),
                     instruction_kh=(
-                        "សូមជម្លៀសគោ ក្របី ជ្រូក និងបសុបក្សីទៅទីទួលសុវត្ថិភាពជាបន្ទាន់។ "
+                        f"សូមជម្លៀសគោ ក្របី ជ្រូក និងបសុបក្សីទៅទីទួលសុវត្ថិភាពជាបន្ទាន់{lead_kh}។ "
                         "ត្រៀមថ្នាំសត្វ និងទឹកស្អាតសម្រាប់សត្វផឹកឱ្យបានគ្រប់គ្រាន់។"
                     ),
                     urgency=Urgency.HIGH,
@@ -287,6 +432,25 @@ class AgriDecisionEngine:
                     priority=15,
                 )
             )
+        elif tier is RiskTier.ADVISORY:
+            directives.append(
+                Directive(
+                    action_code="LIVESTOCK_ADVISORY_WATCH",
+                    family="MONITOR",
+                    title_en="Check livestock shelter routes and dry fodder stock",
+                    title_kh="ពិនិត្យផ្លូវផ្លាស់ទីសត្វ និងត្រៀមចំណីស្ងួត",
+                    instruction_en=(
+                        "Flood advisory is active: inspect high-ground relocation routes, verify "
+                        "dry fodder and clean water reserves, and monitor river alerts daily."
+                    ),
+                    instruction_kh=(
+                        "មានសារប្រុងប្រយ័ត្នទឹកជំនន់៖ សូមពិនិត្យផ្លូវផ្លាស់ទីសត្វទៅទីទួលខ្ពស់ "
+                        "ត្រួតពិនិត្យចំណីស្ងួត និងទឹកស្អាតបម្រុង ព្រមទាំងតាមដានការជូនដំណឹងប្រចាំថ្ងៃ។"
+                    ),
+                    urgency=Urgency.LOW,
+                    priority=50,
+                )
+            )
         if tier.at_least(RiskTier.WARNING):
             directives.append(
                 Directive(
@@ -309,7 +473,7 @@ class AgriDecisionEngine:
         prep = self._multiday_prep_directive(
             forecast_tier=forecast_tier,
             forecast_lead_days=forecast_lead_days,
-            rain_7d_mm=None,
+            rain_7d_mm=rain_7d_mm,
             crop_type=CropType.LIVESTOCK,
         )
         if prep is not None:
@@ -330,13 +494,13 @@ class AgriDecisionEngine:
             forecast_tier is not None
             and forecast_tier.at_least(RiskTier.WARNING)
             and forecast_lead_days is not None
-            and 3 <= forecast_lead_days <= 7
+            and 3 <= forecast_lead_days <= 14
         )
         has_heavy_7d_rain = rain_7d_mm is not None and rain_7d_mm >= RAIN_PREP_7D_MM
         if not has_multiday_alert and not has_heavy_7d_rain:
             return None
 
-        days_txt = f"{forecast_lead_days}" if forecast_lead_days is not None else "3-7"
+        days_txt = f"{forecast_lead_days}" if forecast_lead_days is not None else "3-14"
         if has_multiday_alert and forecast_tier is not None:
             reason_en = f"{forecast_tier.value} flood conditions are forecast in {days_txt} days"
             reason_kh = f"ព្យាករណ៍ថានឹងមានកម្រិត {forecast_tier.label_kh} ក្នុងរយៈពេល {days_txt} ថ្ងៃខាងមុខ"
@@ -362,8 +526,8 @@ class AgriDecisionEngine:
         return Directive(
             action_code="MULTIDAY_FLOOD_PREPARATION",
             family="MONITOR",
-            title_en="Start 3-7 day early flood preparation",
-            title_kh="រៀបចំទប់ទល់ទឹកជំនន់ជាមុន (៣-៧ ថ្ងៃ)",
+            title_en="Start early multi-day flood preparation",
+            title_kh="រៀបចំទប់ទល់ទឹកជំនន់ជាមុន",
             instruction_en=f"Early outlook: {reason_en}. {action_en}",
             instruction_kh=f"ការព្យាករណ៍ជាមុន៖ {reason_kh}។ {action_kh}",
             urgency=urgency,

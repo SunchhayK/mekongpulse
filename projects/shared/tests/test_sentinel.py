@@ -219,3 +219,38 @@ async def test_patrol_presynthesizes_audio_for_warning_communes(
     assert any(a.commune_id == COMMUNE for a in summary.alerts)
     assert synth_calls["count"] == MAX_PREWARM_COMMUNES
     assert len(list((tmp_path / "audio").rglob("*.mp3"))) == MAX_PREWARM_COMMUNES
+
+
+async def test_escalation_propagates_crop_type_vegetables_and_livestock(
+    repo, settings, make_pipeline
+):
+    """FR-02: SentinelPatrol groups by (crop_type, crop_stage) and forwards crop_type."""
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    await repo.upsert_subscription("1001", COMMUNE, "RIPENING", crop_type="RICE")
+    await repo.upsert_subscription("1002", COMMUNE, None, crop_type="VEGETABLES")
+    await repo.upsert_subscription("1003", COMMUNE, None, crop_type="LIVESTOCK")
+    dispatcher = RecordingDispatcher()
+
+    await _patrol(
+        repo, settings, make_pipeline, healthy_handlers(levels={STATION: 12.5}), dispatcher
+    )
+    summary = await _patrol(
+        repo,
+        settings,
+        make_pipeline,
+        healthy_handlers(levels={STATION: 15.5}, rates={STATION: 0.02}),
+        dispatcher,
+    )
+
+    escalated = [a for a in summary.alerts if a.commune_id == COMMUNE]
+    assert [a.directive_title for a in escalated] == [
+        "Emergency harvest acceleration",
+        "Harvest market-ready vegetables early",
+        "Prepare livestock relocation and stockpile fodder",
+    ]
+    assert [a.recipients_count for a in escalated] == [1, 1, 1]
+    commune_calls = [c for c in dispatcher.calls if c[0] == COMMUNE]
+    assert [(c[2], c[4]) for c in commune_calls] == [(1, True), (1, False), (1, False)]
+    for chat_id in ("1001", "1002", "1003"):
+        assert repo.subscriptions[(chat_id, COMMUNE)].last_notified_risk_tier is RiskTier.WARNING

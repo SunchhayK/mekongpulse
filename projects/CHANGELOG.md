@@ -2,6 +2,36 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.24.0] — 2026-11-29
+
+Hardened the agronomic decision engine and multi-crop (`RICE`, `VEGETABLES`, `LIVESTOCK`) propagation end-to-end across Sentinel patrol alerts, Telegram `/risk`, FastAPI `/assess`, ADK advisor tools, subscription repositories, and weekly stage-advance reminders (FR-02). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `frontend` — 0.17.0.
+
+### Added
+
+- `shared` — 0.17.0 (`agronomy.py`, `bulletin.py`):
+  - Added dedicated `FLOWERING` rice directives (`FLOWERING_SUBMERGENCE_PROTECTION` on `WARNING`/`DANGER`, `FLOWERING_ADVISORY_INPUT_HOLD` on `ADVISORY`).
+  - Added `ADVISORY` watch directives across all rice stages (`ADVISORY_PREPARE_HARVEST`, `ADVISORY_WATCH_FIELD_DRAINS`), `VEGETABLES` (`VEGETABLE_ADVISORY_WATCH`), and `LIVESTOCK` (`LIVESTOCK_ADVISORY_WATCH`) so `ADVISORY` never falls back to `MONITOR_NORMAL_OPERATIONS`.
+  - Added `cambodia_today()` (ICT, UTC+7) and spoken Khmer TTS templates for all new directives.
+
+### Changed
+
+- `shared` — 0.17.0 (`agronomy.py`, `sentinel.py`, `adk_tools.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`):
+  - Extended `_multiday_prep_directive()` horizon from 3–7 days to 3–14 days and forwarded `rain_7d_mm` to `_evaluate_livestock()`.
+  - Interpolated forecast rainfall (`mm`) and water-arrival lead time (`hours`) into Khmer directive instructions alongside English.
+  - Grouped `SentinelPatrol.run()` subscriber dispatches by `(crop_type, crop_stage)` and forwarded `crop_type` into `Pipeline.assess_commune()`.
+  - Added optional `crop_type` parameter to `AdvisorTools.evaluate_crop_directive()` and its function declaration schema.
+- `backend` — 0.12.0 (`routers/communes.py`, `routers/alerts.py`):
+  - Added optional `crop_type: CropType = CropType.RICE` on `AssessRequest` for `POST /api/v1/communes/{commune_code}/assess`.
+  - Switched `POST /api/v1/digest/stage-advance` to reuse `find_stage_advances()`.
+- `bot` — 0.10.0 (`service.py`): forwarded subscriber `crop_type` in `BotService._risk_for()` (`/risk`).
+
+### Fixed
+
+- `shared` — 0.17.0 (`agronomy.py`, `digest.py`): lowered `HOLD_CHEMICAL_FERTILIZER` volumetric soil saturation threshold from `> 85.0` to `>= 42.0` (matching Open-Meteo `m³/m³ × 100` units), and returned `None` from `stage_for_planting_date()` for future planting dates (`days < 0`) so `find_stage_advances()` skips future dates and never downgrades stages.
+- `shared` — 0.17.0 (`memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`): cleared `crop_stage` to `None` when `upsert_subscription()` sets `crop_type != RICE`, and preserved `subscribed_at` on Firestore subscription updates.
+
 ## [0.23.0] — 2026-11-29
 
 Added an interactive commune geographic state & satellite flood-extent view powered by Google Earth Engine (Sentinel-1 SAR all-weather flood detection, Google Dynamic World 10m surface water/flooded vegetation, and Sentinel-2 Harmonized recent optical imagery) clipped to each commune's official boundary polygon over a Google Maps satellite/hybrid basemap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

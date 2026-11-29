@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from .agronomy import stage_for_planting_date
+from .agronomy import cambodia_today, stage_for_planting_date
 from .bulletin import BRAND_WRITTEN, commune_deeplink, format_cambodia_time
 from .config import Settings
 from .models import CommuneRisk, CropStage, CropType, RiskTier, Subscription
@@ -52,12 +52,17 @@ def find_stage_advances(
     today: date | None = None,
 ) -> list[StageAdvance]:
     """Return rice subscriptions whose stage advanced from their stored `crop_stage`."""
-    ref = today or date.today()
+    ref = today or cambodia_today()
     advances: list[StageAdvance] = []
     for sub in subscriptions:
         if sub.crop_type is not CropType.RICE or sub.planting_date is None:
             continue
+        days = (ref - sub.planting_date).days
+        if days < 0:
+            continue
         suggested = stage_for_planting_date(sub.planting_date, ref)
+        if suggested is None:
+            continue
         if sub.crop_stage is not None and _STAGE_ORDER.index(suggested) <= _STAGE_ORDER.index(
             sub.crop_stage
         ):
@@ -67,7 +72,7 @@ def find_stage_advances(
                 subscription=sub,
                 previous_stage=sub.crop_stage,
                 suggested_stage=suggested,
-                days_since_planting=(ref - sub.planting_date).days,
+                days_since_planting=days,
             )
         )
     return advances

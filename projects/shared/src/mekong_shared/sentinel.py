@@ -22,6 +22,7 @@ from .logging_utils import log_event
 from .models import (
     AssessmentResult,
     CropStage,
+    CropType,
     PatrolRun,
     RiskTier,
     SentinelAlert,
@@ -119,32 +120,46 @@ class SentinelPatrol:
             local_pending: list[tuple[SentinelAlert, AssessmentResult]] = []
             async with dispatch_sem:
                 subscribers = await self._pipeline.repo.subscriptions_for_commune(commune_code)
-                by_stage: dict[CropStage, list[Subscription]] = {}
+                by_profile: dict[tuple[CropType, CropStage], list[Subscription]] = {}
                 for sub in subscribers:
-                    effective = sub.crop_stage or CropStage.RIPENING  # INV-03 protective default
-                    by_stage.setdefault(effective, []).append(sub)
+                    ctype = sub.crop_type
+                    # Non-rice profiles do not branch on rice growth stage; batch them together.
+                    effective_stage = (
+                        (sub.crop_stage or CropStage.RIPENING)  # INV-03 protective default
+                        if ctype is CropType.RICE
+                        else CropStage.RIPENING
+                    )
+                    by_profile.setdefault((ctype, effective_stage), []).append(sub)
 
-                plan: list[tuple[CropStage, list[Subscription]]] = []
-                for stage in (
-                    CropStage.RIPENING,
-                    CropStage.TILLERING,
-                    CropStage.VEGETATIVE,
-                    CropStage.FLOWERING,
-                ):
-                    group = by_stage.get(stage)
+                plan: list[tuple[CropType, CropStage, list[Subscription]]] = []
+                ordered_profiles = (
+                    (CropType.RICE, CropStage.RIPENING),
+                    (CropType.RICE, CropStage.TILLERING),
+                    (CropType.RICE, CropStage.VEGETATIVE),
+                    (CropType.RICE, CropStage.FLOWERING),
+                    (CropType.VEGETABLES, CropStage.RIPENING),
+                    (CropType.LIVESTOCK, CropStage.RIPENING),
+                )
+                for ctype, stage in ordered_profiles:
+                    group = by_profile.get((ctype, stage))
                     if group is not None:
-                        plan.append((stage, group))
-                if not plan or plan[0][0] is not CropStage.RIPENING:
-                    # No ripening subscribers: still post the conservative version publicly.
-                    plan.insert(0, (CropStage.RIPENING, []))
+                        plan.append((ctype, stage, group))
+                if not plan or (plan[0][0], plan[0][1]) != (CropType.RICE, CropStage.RIPENING):
+                    # No ripening rice subscribers: still post the conservative version publicly.
+                    plan.insert(0, (CropType.RICE, CropStage.RIPENING, []))
 
                 ripening_synthesized = False
-                for index, (stage, group) in enumerate(plan):
+                for index, (ctype, stage, group) in enumerate(plan):
                     want_audio = bool(group)
                     assessment = await self._pipeline.assess_commune(
-                        commune_code, stage, with_audio=want_audio
+                        commune_code, stage, with_audio=want_audio, crop_type=ctype
                     )
-                    if stage is CropStage.RIPENING and want_audio and assessment.audio is not None:
+                    if (
+                        ctype is CropType.RICE
+                        and stage is CropStage.RIPENING
+                        and want_audio
+                        and assessment.audio is not None
+                    ):
                         ripening_synthesized = True
                     alert = SentinelAlert(
                         commune_id=commune_code,
@@ -172,6 +187,7 @@ class SentinelPatrol:
                         "SENTINEL_ALERT_DISPATCHED",
                         commune_code=commune_code,
                         risk_tier=assessment.risk_tier.value,
+                        crop_type=ctype.value,
                         crop_stage=stage.value,
                         recipients=delivered,
                         audio=bool(assessment.audio),

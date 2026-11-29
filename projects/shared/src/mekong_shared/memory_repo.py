@@ -148,6 +148,7 @@ class MemoryRepository:
         key = (chat_id, commune_id)
         existing = self.subscriptions.get(key)
         ct = CropType(crop_type)
+        effective_stage = None if ct is not CropType.RICE else crop_stage
         if existing is None:
             self._sub_seq += 1
             sub = Subscription(
@@ -155,14 +156,15 @@ class MemoryRepository:
                 telegram_chat_id=chat_id,
                 commune_id=commune_id,
                 crop_type=ct,
-                crop_stage=crop_stage,
+                crop_stage=effective_stage,
                 planting_date=planting_date,
                 subscribed_at=datetime.now(timezone.utc),
             )
         else:
+            new_stage = None if ct is not CropType.RICE else (crop_stage or existing.crop_stage)
             sub = existing.model_copy(
                 update={
-                    "crop_stage": crop_stage or existing.crop_stage,
+                    "crop_stage": new_stage,
                     "crop_type": ct,
                     "planting_date": planting_date if planting_date is not None else existing.planting_date,
                 }

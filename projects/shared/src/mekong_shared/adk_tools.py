@@ -20,7 +20,7 @@ from .bulletin import (
     format_bilingual_broadcast,
     format_cambodia_time,
 )
-from .models import Commune, CommuneRisk, CropStage, RiskTier
+from .models import Commune, CommuneRisk, CropStage, CropType, RiskTier
 from .mrc import MRCTelemetryError
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 from .spatial import OutsideBasinError
@@ -74,8 +74,9 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Returns the best matches with commune codes."
     ),
     "evaluate_crop_directive": (
-        "Evaluate the flood risk and agronomic directives for a commune given the rice "
-        "crop stage (TILLERING, VEGETATIVE, FLOWERING, RIPENING). Returns the risk tier, "
+        "Evaluate the flood risk and agronomic directives for a commune given the crop "
+        "type (RICE, VEGETABLES, LIVESTOCK; default RICE) and rice crop stage "
+        "(TILLERING, VEGETATIVE, FLOWERING, RIPENING). Returns the risk tier, "
         "estimated time until water arrival in hours, and ordered field actions."
     ),
     "synthesize_voice_bulletin": (
@@ -150,6 +151,11 @@ FUNCTION_DECLARATIONS: list[dict] = [
                     "type": "string",
                     "enum": [s.value for s in CropStage],
                     "description": "Rice growth stage",
+                },
+                "crop_type": {
+                    "type": "string",
+                    "enum": [t.value for t in CropType],
+                    "description": "Crop profile (RICE, VEGETABLES, LIVESTOCK); defaults to RICE",
                 },
             },
             "required": ["commune_id", "crop_stage"],
@@ -347,8 +353,10 @@ class AdvisorTools:
             ]
         }
 
-    async def evaluate_crop_directive(self, commune_id: str, crop_stage: str) -> dict:
-        """Risk tier + ordered agronomic directives for a commune and crop stage."""
+    async def evaluate_crop_directive(
+        self, commune_id: str, crop_stage: str = "RIPENING", crop_type: str = "RICE"
+    ) -> dict:
+        """Risk tier + ordered agronomic directives for a commune, crop type, and crop stage."""
         try:
             stage = CropStage(str(crop_stage).strip().upper())
         except ValueError:
@@ -357,7 +365,16 @@ class AdvisorTools:
                 "valid_stages": [s.value for s in CropStage],
             }
         try:
-            assessment = await self._ctx.pipeline.assess_commune(commune_id, stage)
+            ctype = CropType(str(crop_type).strip().upper()) if crop_type else CropType.RICE
+        except ValueError:
+            return {
+                "error": f"invalid crop_type {crop_type!r}",
+                "valid_crop_types": [t.value for t in CropType],
+            }
+        try:
+            assessment = await self._ctx.pipeline.assess_commune(
+                commune_id, stage, crop_type=ctype
+            )
         except (CommuneNotFound, AssessmentUnavailable) as exc:
             return {"error": str(exc)}
         primary = primary_directive(assessment.directives)
@@ -365,6 +382,7 @@ class AdvisorTools:
             "commune_code": assessment.commune_code,
             "commune_name_kh": assessment.commune_name_kh,
             "commune_name_en": assessment.commune_name_en,
+            "crop_type": ctype.value,
             "risk_tier": assessment.risk_tier.value,
             "risk_score": assessment.score,
             "estimated": assessment.estimated,

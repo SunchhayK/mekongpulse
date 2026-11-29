@@ -177,7 +177,7 @@ class BotService:
                 chat_id, commune.code, crop_type.value, planting_date=planting_date
             )
         if planting_date is not None:
-            inferred_stage = stage_for_planting_date(planting_date)
+            inferred_stage = stage_for_planting_date(planting_date) or CropStage.TILLERING
             return await self.subscribe_stage(
                 chat_id,
                 commune.code,
@@ -705,14 +705,18 @@ class BotService:
     async def _risk_for(self, chat_id: str | int, code: str) -> BotReply:
         subs = await self.repo.subscriptions_for_chat(str(chat_id))
         stage = CropStage.RIPENING
+        crop_type = CropType.RICE
         subscribed = False
         for sub in subs:
             if sub.commune_id == code:
                 subscribed = True
+                crop_type = sub.crop_type
                 if sub.crop_stage:
                     stage = sub.crop_stage
         try:
-            result = await self.pipeline.assess_commune(code, stage, with_audio=True)
+            result = await self.pipeline.assess_commune(
+                code, stage, with_audio=True, crop_type=crop_type
+            )
         except (CommuneNotFound, AssessmentUnavailable):
             return BotReply(
                 f"⚠️ មិនទាន់អាចវាយតម្លៃឃុំ {code} បានទេ (មិនមានទិន្នន័យស្ថានីយ)\n"

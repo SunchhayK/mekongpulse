@@ -352,13 +352,17 @@ class FirestoreRepository:
         doc_id = f"{chat_id}_{commune_id}"
         ref = self._col("commune_subscriptions").document(doc_id)
         existing = await _run(ref.get)
+        ct = CropType(crop_type)
         payload: dict[str, Any] = {
             "telegram_chat_id": chat_id,
             "commune_id": commune_id,
-            "crop_type": CropType(crop_type).value,
-            "subscribed_at": self._fs.SERVER_TIMESTAMP,
+            "crop_type": ct.value,
         }
-        if crop_stage or not existing.exists:
+        if not existing.exists:
+            payload["subscribed_at"] = self._fs.SERVER_TIMESTAMP
+        if ct is not CropType.RICE:
+            payload["crop_stage"] = None
+        elif crop_stage or not existing.exists:
             payload["crop_stage"] = crop_stage
         if planting_date is not None:
             payload["planting_date"] = planting_date.isoformat()
