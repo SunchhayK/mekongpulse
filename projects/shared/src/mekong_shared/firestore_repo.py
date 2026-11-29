@@ -422,6 +422,17 @@ class FirestoreRepository:
         _, ref = await _run(self._col("sentinel_patrol_runs").add, payload)
         return run.model_copy(update={"id": ref.id})
 
+    async def update_patrol_run(self, run: PatrolRun) -> PatrolRun:
+        if run.id is None:
+            return await self.save_patrol_run(run)
+        payload = run.model_dump(mode="json", exclude={"id"})
+        await _run(
+            self._col("sentinel_patrol_runs").document(str(run.id)).set,
+            payload,
+            merge=True,
+        )
+        return run
+
     async def save_sentinel_alert(self, alert: SentinelAlert) -> None:
         await _run(
             self._col("sentinel_alerts").add,

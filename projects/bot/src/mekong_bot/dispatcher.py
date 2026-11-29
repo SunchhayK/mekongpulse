@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
+from datetime import timedelta
 from io import BytesIO
-from typing import Sequence
+from typing import Awaitable, Callable, Sequence, TypeVar
 
 from mekong_shared.bulletin import (
     DEFAULT_WEB_BASE_URL,
@@ -16,7 +18,9 @@ from mekong_shared.bulletin import (
 )
 from mekong_shared.models import SentinelAlert, Subscription
 from mekong_shared.pipeline import Pipeline
+from mekong_shared.sentinel import DispatchResult
 from mekong_shared.tasks import CloudTasksQueue, TaskQueue
+from telegram.error import BadRequest, Forbidden, RetryAfter
 
 log = logging.getLogger("mekongpulse.bot")
 
@@ -25,6 +29,18 @@ MESSAGE_LIMIT = 4096
 DEFAULT_BATCH_SIZE = 25
 DEFAULT_MAX_PER_SECOND = 25.0  # stay safely under Telegram's 30 msg/sec cap
 DEFAULT_CONCURRENCY = 8
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_MAX_RETRY_DELAY_SECONDS = 30.0
+
+_T = TypeVar("_T")
+
+_HTML_TOKEN_RE = re.compile(
+    r"<(?P<close>/)?(?P<tag>b|i|a)(?:\s+[^>]*)?>|&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);|.",
+    re.DOTALL,
+)
+_PLAIN_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
+_PLAIN_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_PLAIN_ITALIC_RE = re.compile(r"(^|[\s(>])_([^_\n]+)_(?=$|[\s).,!?:;<])", re.MULTILINE)
 
 
 def _chat_id(value: str | int):
@@ -32,6 +48,199 @@ def _chat_id(value: str | int):
         return int(value)
     except (TypeError, ValueError):
         return value
+
+
+def _render_safe_telegram_html(markdown_text: str, limit: int) -> str:
+    """Convert Markdown to Telegram HTML and truncate without breaking tags or entities."""
+    if not markdown_text or limit <= 0:
+        return ""
+    rendered = markdown_to_telegram_html(markdown_text)
+    if len(rendered) <= limit:
+        return rendered
+
+    ellipsis = "…" if limit >= 1 else ""
+    out: list[str] = []
+    out_len = 0
+    stack: list[str] = []
+
+    for match in _HTML_TOKEN_RE.finditer(rendered):
+        token = match.group(0)
+        tag = match.group("tag")
+        is_close = bool(match.group("close"))
+
+        if tag and not is_close:
+            # Reserve space for the open tag, at least 1 char of content, ellipsis, and all closers.
+            future_closing_len = sum(len(t) + 3 for t in stack) + len(tag) + 3
+            if out_len + len(token) + 1 + len(ellipsis) + future_closing_len > limit:
+                break
+            out.append(token)
+            out_len += len(token)
+            stack.append(tag)
+        elif tag and is_close:
+            out.append(token)
+            out_len += len(token)
+            if stack and stack[-1] == tag:
+                stack.pop()
+        else:
+            closing_len = sum(len(t) + 3 for t in stack)
+            if out_len + len(token) + len(ellipsis) + closing_len > limit:
+                break
+            out.append(token)
+            out_len += len(token)
+
+    # Drop any trailing open tag that ended up with no body (e.g. next token was a multi-char entity).
+    while out and stack and out[-1].startswith("<") and not out[-1].startswith("</"):
+        removed = out.pop()
+        out_len -= len(removed)
+        stack.pop()
+
+    closing_len = sum(len(t) + 3 for t in stack)
+    if ellipsis and out_len + len(ellipsis) + closing_len <= limit:
+        out.append(ellipsis)
+    for tag in reversed(stack):
+        out.append(f"</{tag}>")
+    return "".join(out)
+
+
+def _markdown_to_plain_text(markdown_text: str, limit: int) -> str:
+    """Strip Markdown into clean plain text bounded to `limit` for Telegram fallback sends."""
+    if not markdown_text or limit <= 0:
+        return ""
+    plain = _PLAIN_LINK_RE.sub(r"\1 (\2)", markdown_text)
+    plain = _PLAIN_BOLD_RE.sub(r"\1", plain)
+    plain = _PLAIN_ITALIC_RE.sub(r"\1\2", plain)
+    if len(plain) <= limit:
+        return plain
+    if limit == 1:
+        return plain[:1]
+    return plain[: limit - 1] + "…"
+
+
+def _retry_delay_seconds(exc: RetryAfter, max_retry_delay: float) -> float:
+    raw = exc.retry_after
+    seconds = raw.total_seconds() if isinstance(raw, timedelta) else float(raw)
+    return min(max(0.0, seconds), max_retry_delay)
+
+
+def _is_html_parse_error(exc: BadRequest) -> bool:
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "can't parse entities",
+            "parse entities",
+            "unsupported start tag",
+            "unclosed",
+            "entity",
+        )
+    )
+
+
+async def _call_with_retry(
+    factory: Callable[[], Awaitable[_T]],
+    *,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY_SECONDS,
+) -> _T:
+    """Invoke a Telegram Bot API call with bounded async retry on 429 RetryAfter."""
+    attempt = 0
+    while True:
+        try:
+            return await factory()
+        except RetryAfter as exc:
+            if attempt >= max_retries:
+                raise
+            attempt += 1
+            delay = _retry_delay_seconds(exc, max_retry_delay)
+            log.warning(
+                "Telegram 429 RetryAfter (%.2fs); retrying attempt %d/%d",
+                delay,
+                attempt,
+                max_retries,
+            )
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+
+async def _send_message_safe(
+    bot,
+    resolved_chat,
+    html_text: str,
+    plain_text: str,
+    *,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY_SECONDS,
+) -> None:
+    """Send HTML message with bounded RetryAfter retry and plain-text fallback on BadRequest."""
+    try:
+        await _call_with_retry(
+            lambda: bot.send_message(
+                chat_id=resolved_chat,
+                text=html_text,
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            ),
+            max_retries=max_retries,
+            max_retry_delay=max_retry_delay,
+        )
+    except BadRequest as exc:
+        if not _is_html_parse_error(exc):
+            raise
+        log.warning(
+            "Telegram HTML parse failed for chat %s (%s); falling back to plain text",
+            resolved_chat,
+            exc,
+        )
+        await _call_with_retry(
+            lambda: bot.send_message(
+                chat_id=resolved_chat,
+                text=plain_text,
+                disable_web_page_preview=True,
+            ),
+            max_retries=max_retries,
+            max_retry_delay=max_retry_delay,
+        )
+
+
+async def _send_voice_safe(
+    bot,
+    resolved_chat,
+    voice_factory: Callable[[], object],
+    html_caption: str,
+    plain_caption: str,
+    *,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY_SECONDS,
+) -> None:
+    """Send voice note with bounded RetryAfter retry and plain-text caption fallback."""
+    try:
+        await _call_with_retry(
+            lambda: bot.send_voice(
+                chat_id=resolved_chat,
+                voice=voice_factory(),
+                caption=html_caption,
+                parse_mode="HTML",
+            ),
+            max_retries=max_retries,
+            max_retry_delay=max_retry_delay,
+        )
+    except BadRequest as exc:
+        if not _is_html_parse_error(exc):
+            raise
+        log.warning(
+            "Telegram voice HTML caption parse failed for chat %s (%s); falling back to plain text",
+            resolved_chat,
+            exc,
+        )
+        await _call_with_retry(
+            lambda: bot.send_voice(
+                chat_id=resolved_chat,
+                voice=voice_factory(),
+                caption=plain_caption,
+            ),
+            max_retries=max_retries,
+            max_retry_delay=max_retry_delay,
+        )
 
 
 async def _audio_bytes(pipeline: Pipeline, url: str) -> bytes | None:
@@ -75,51 +284,75 @@ async def send_alert_to_chat(
     alert: SentinelAlert,
     *,
     cached_audio: bytes | None = None,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY_SECONDS,
 ) -> None:
     """Deliver a single alert (voice note if available, otherwise HTML message) to one chat."""
-    raw_text = alert.bulletin_text[:MESSAGE_LIMIT]
-    html_text = markdown_to_telegram_html(raw_text)
-    if len(html_text) > MESSAGE_LIMIT:
-        html_text = html_text[:MESSAGE_LIMIT]
+    html_text = _render_safe_telegram_html(alert.bulletin_text, MESSAGE_LIMIT)
+    plain_text = _markdown_to_plain_text(alert.bulletin_text, MESSAGE_LIMIT)
     resolved_chat = _chat_id(chat_id)
 
-    async def _send_voice_with_text(voice_payload) -> None:
+    async def _send_voice_with_text(voice_factory: Callable[[], object]) -> None:
         if len(html_text) <= CAPTION_LIMIT:
-            await bot.send_voice(
-                chat_id=resolved_chat,
-                voice=voice_payload,
-                caption=html_text,
-                parse_mode="HTML",
+            await _send_voice_safe(
+                bot,
+                resolved_chat,
+                voice_factory,
+                html_text,
+                _markdown_to_plain_text(alert.bulletin_text, CAPTION_LIMIT),
+                max_retries=max_retries,
+                max_retry_delay=max_retry_delay,
             )
             return
-        short_caption = raw_text.splitlines()[0][:CAPTION_LIMIT]
-        await bot.send_voice(
-            chat_id=resolved_chat,
-            voice=voice_payload,
-            caption=markdown_to_telegram_html(short_caption)[:CAPTION_LIMIT],
-            parse_mode="HTML",
+        first_line = (alert.bulletin_text.splitlines() or [""])[0]
+        short_html = _render_safe_telegram_html(first_line, CAPTION_LIMIT)
+        short_plain = _markdown_to_plain_text(first_line, CAPTION_LIMIT)
+        await _send_voice_safe(
+            bot,
+            resolved_chat,
+            voice_factory,
+            short_html,
+            short_plain,
+            max_retries=max_retries,
+            max_retry_delay=max_retry_delay,
         )
-        await bot.send_message(
-            chat_id=resolved_chat,
-            text=html_text,
-            parse_mode="HTML",
-            disable_web_page_preview=True,
+        await _send_message_safe(
+            bot,
+            resolved_chat,
+            html_text,
+            plain_text,
+            max_retries=max_retries,
+            max_retry_delay=max_retry_delay,
         )
 
     if alert.audio_url:
         if alert.audio_url.startswith("https://"):
-            await _send_voice_with_text(alert.audio_url)
+            url = alert.audio_url
+            await _send_voice_with_text(lambda: url)
             return
         data = cached_audio if cached_audio is not None else await _audio_bytes(pipeline, alert.audio_url)
         if data:
-            await _send_voice_with_text(BytesIO(data))
+            await _send_voice_with_text(lambda: BytesIO(data))
             return
-    await bot.send_message(
-        chat_id=resolved_chat,
-        text=html_text,
-        parse_mode="HTML",
-        disable_web_page_preview=True,
+    await _send_message_safe(
+        bot,
+        resolved_chat,
+        html_text,
+        plain_text,
+        max_retries=max_retries,
+        max_retry_delay=max_retry_delay,
     )
+
+
+async def _prune_dead_chat(pipeline: Pipeline, chat_id: str, commune_id: str) -> None:
+    """Unsubscribe a chat that blocked/deactivated the bot without breaking the batch."""
+    try:
+        await pipeline.repo.remove_subscription(chat_id, commune_id)
+        if hasattr(pipeline.repo, "subscriptions_for_chat"):
+            for remaining in await pipeline.repo.subscriptions_for_chat(chat_id):
+                await pipeline.repo.remove_subscription(chat_id, remaining.commune_id)
+    except Exception as exc:  # noqa: BLE001 - pruning must never abort the batch
+        log.warning("failed to prune forbidden chat %s: %s", chat_id, exc)
 
 
 async def dispatch_alert_batch(
@@ -130,10 +363,13 @@ async def dispatch_alert_batch(
     *,
     max_per_second: float = DEFAULT_MAX_PER_SECOND,
     concurrency: int = DEFAULT_CONCURRENCY,
-) -> int:
-    """Deliver one batch of alerts with bounded concurrency and <=25 msg/sec rate limit."""
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY_SECONDS,
+) -> DispatchResult:
+    """Deliver one batch of alerts with bounded concurrency, <=25 msg/sec rate limit,
+    bounded RetryAfter retry, and Forbidden subscription pruning."""
     if not chat_ids:
-        return 0
+        return DispatchResult()
 
     cached_audio: bytes | None = None
     if alert.audio_url and not alert.audio_url.startswith("https://"):
@@ -142,20 +378,38 @@ async def dispatch_alert_batch(
     bucket = _TokenBucket(max_per_second)
     semaphore = asyncio.Semaphore(max(1, concurrency))
 
-    async def _deliver_one(raw_chat_id: str | int) -> int:
+    async def _deliver_one(raw_chat_id: str | int) -> tuple[str, str]:
+        chat_str = str(raw_chat_id)
         async with semaphore:
             await bucket.acquire()
             try:
                 await send_alert_to_chat(
-                    pipeline, bot, raw_chat_id, alert, cached_audio=cached_audio
+                    pipeline,
+                    bot,
+                    raw_chat_id,
+                    alert,
+                    cached_audio=cached_audio,
+                    max_retries=max_retries,
+                    max_retry_delay=max_retry_delay,
                 )
-                return 1
+                return (chat_str, "delivered")
+            except Forbidden as exc:
+                log.warning("chat %s blocked/deactivated bot (%s); pruning subscription", chat_str, exc)
+                await _prune_dead_chat(pipeline, chat_str, alert.commune_id)
+                return (chat_str, "pruned")
             except Exception as exc:  # noqa: BLE001 - one bad chat must not stop the batch
                 log.warning("alert delivery failed for chat %s: %s", raw_chat_id, exc)
-                return 0
+                return (chat_str, "failed")
 
-    results = await asyncio.gather(*(_deliver_one(cid) for cid in chat_ids))
-    return sum(results)
+    outcomes = await asyncio.gather(*(_deliver_one(cid) for cid in chat_ids))
+    delivered_ids = [cid for cid, status in outcomes if status == "delivered"]
+    pruned_ids = [cid for cid, status in outcomes if status == "pruned"]
+    failed_ids = [cid for cid, status in outcomes if status != "delivered"]
+    return DispatchResult(
+        delivered_ids,
+        failed_chat_ids=failed_ids,
+        pruned_chat_ids=pruned_ids,
+    )
 
 
 def make_telegram_dispatcher(
@@ -166,6 +420,8 @@ def make_telegram_dispatcher(
     batch_size: int = DEFAULT_BATCH_SIZE,
     max_per_second: float = DEFAULT_MAX_PER_SECOND,
     concurrency: int = DEFAULT_CONCURRENCY,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY_SECONDS,
 ):
     """Returns the Sentinel dispatcher callable bound to a PTB Bot.
 
@@ -180,56 +436,76 @@ def make_telegram_dispatcher(
         alert: SentinelAlert,
         subscribers: list[Subscription],
         post_to_channel: bool = True,
-    ) -> int:
+    ) -> DispatchResult:
         chat_ids = [sub.telegram_chat_id for sub in subscribers]
-        delivered = 0
+        delivered_ids: list[str] = []
+        failed_ids: list[str] = []
+        pruned_ids: list[str] = []
 
         if isinstance(task_queue, CloudTasksQueue) and chat_ids:
             alert_payload = alert.model_dump(mode="json")
+            crop_type_key = alert.crop_type.value if alert.crop_type is not None else "default"
+            crop_stage_key = alert.crop_stage.value if alert.crop_stage is not None else "default"
             for idx in range(0, len(chat_ids), chunk_size):
                 batch = chat_ids[idx : idx + chunk_size]
                 dedup_key = (
                     f"dispatch:{alert.patrol_run_id or 'ad-hoc'}:"
-                    f"{alert.commune_id}:{alert.risk_tier.value}:b{idx // chunk_size}"
+                    f"{alert.commune_id}:{alert.risk_tier.value}:"
+                    f"{crop_type_key}:{crop_stage_key}:b{idx // chunk_size}"
                 )
                 try:
-                    await task_queue.enqueue_dispatch_batch(
+                    task = await task_queue.enqueue_dispatch_batch(
                         alert_payload=alert_payload,
                         chat_ids=batch,
                         dedup_key=dedup_key,
                     )
-                    delivered += len(batch)
+                    if not task.deduplicated:
+                        delivered_ids.extend(batch)
+                    else:
+                        log.warning("cloud tasks dispatch batch deduplicated: %s", dedup_key)
                 except Exception as exc:  # noqa: BLE001 - fall back to direct send on enqueue error
                     log.warning("cloud tasks dispatch enqueue failed, falling back: %s", exc)
-                    delivered += await dispatch_alert_batch(
+                    batch_result = await dispatch_alert_batch(
                         pipeline,
                         bot,
                         alert,
                         batch,
                         max_per_second=max_per_second,
                         concurrency=concurrency,
+                        max_retries=max_retries,
+                        max_retry_delay=max_retry_delay,
                     )
+                    delivered_ids.extend(batch_result.delivered_chat_ids)
+                    failed_ids.extend(batch_result.failed_chat_ids)
+                    pruned_ids.extend(batch_result.pruned_chat_ids)
         else:
             for idx in range(0, len(chat_ids), chunk_size):
                 batch = chat_ids[idx : idx + chunk_size]
-                delivered += await dispatch_alert_batch(
+                batch_result = await dispatch_alert_batch(
                     pipeline,
                     bot,
                     alert,
                     batch,
                     max_per_second=max_per_second,
                     concurrency=concurrency,
+                    max_retries=max_retries,
+                    max_retry_delay=max_retry_delay,
                 )
+                delivered_ids.extend(batch_result.delivered_chat_ids)
+                failed_ids.extend(batch_result.failed_chat_ids)
+                pruned_ids.extend(batch_result.pruned_chat_ids)
 
         channel = settings.telegram_broadcast_channel_id if post_to_channel else None
         if channel:
             base = getattr(settings, "web_base_url", None) or DEFAULT_WEB_BASE_URL
             kh_url = commune_deeplink(base, alert.commune_id, locale="km")
             kh_part = alert.bulletin_text.strip()
+            kh_footer = ""
             if f"commune?code={alert.commune_id}" not in kh_part:
                 kh_footer = f"\n\n🔗 [មើលផែនទីឃុំ និងស្តាប់សារសំឡេង]({kh_url})"
                 html_footer_len = len(markdown_to_telegram_html(kh_footer))
-                kh_part = kh_part[: max(0, MESSAGE_LIMIT - html_footer_len - 32)] + kh_footer
+                kh_body_budget = max(0, MESSAGE_LIMIT - html_footer_len - 32)
+                kh_part = kh_part[:kh_body_budget] + kh_footer
 
             en_part = (alert.english_bulletin or "").strip()
             if en_part and f"commune?code={alert.commune_id}" not in en_part:
@@ -237,19 +513,37 @@ def make_telegram_dispatcher(
                 en_part = f"{en_part}\n\n🔗 [Open commune map & voice alert]({en_url})"
 
             broadcast = format_bilingual_broadcast(kh_part, en_part or None, limit=MESSAGE_LIMIT)
-            html_broadcast = markdown_to_telegram_html(broadcast)
-            if len(html_broadcast) > MESSAGE_LIMIT:
-                # Never cut inside an HTML tag: fall back to Khmer-only HTML bounded cleanly.
-                html_broadcast = markdown_to_telegram_html(kh_part)
+            raw_html_broadcast = markdown_to_telegram_html(broadcast)
+            if len(raw_html_broadcast) <= MESSAGE_LIMIT:
+                html_broadcast = raw_html_broadcast
+                plain_broadcast = _markdown_to_plain_text(broadcast, MESSAGE_LIMIT)
+            else:
+                # Never cut inside an HTML tag: fall back to Khmer-only bounded cleanly.
+                if kh_footer:
+                    kh_html_footer = markdown_to_telegram_html(kh_footer)
+                    kh_body_html = _render_safe_telegram_html(
+                        alert.bulletin_text.strip(),
+                        max(0, MESSAGE_LIMIT - len(kh_html_footer)),
+                    )
+                    html_broadcast = kh_body_html + kh_html_footer
+                else:
+                    html_broadcast = _render_safe_telegram_html(kh_part, MESSAGE_LIMIT)
+                plain_broadcast = _markdown_to_plain_text(kh_part, MESSAGE_LIMIT)
             try:
-                await bot.send_message(
-                    chat_id=_chat_id(channel),
-                    text=html_broadcast[:MESSAGE_LIMIT],
-                    parse_mode="HTML",
-                    disable_web_page_preview=True,
+                await _send_message_safe(
+                    bot,
+                    _chat_id(channel),
+                    html_broadcast,
+                    plain_broadcast,
+                    max_retries=max_retries,
+                    max_retry_delay=max_retry_delay,
                 )
             except Exception as exc:  # noqa: BLE001 - channel post is best-effort
                 log.warning("broadcast channel post failed: %s", exc)
-        return delivered
+        return DispatchResult(
+            delivered_ids,
+            failed_chat_ids=failed_ids,
+            pruned_chat_ids=pruned_ids,
+        )
 
     return dispatch

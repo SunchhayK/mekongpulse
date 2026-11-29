@@ -296,11 +296,17 @@ async def test_bug02_string_patrol_run_id_roundtrips_through_sentinel_alerts():
             run_at=now,
             stations_polled=9,
             communes_evaluated=1661,
-            alerts_dispatched_count=1,
-            execution_duration_ms=420,
+            alerts_dispatched_count=0,
+            execution_duration_ms=0,
         )
     )
     assert isinstance(saved_run.id, str)
+    updated_run = await repo.update_patrol_run(
+        saved_run.model_copy(update={"alerts_dispatched_count": 1, "execution_duration_ms": 420})
+    )
+    assert updated_run.id == saved_run.id
+    assert updated_run.alerts_dispatched_count == 1
+    assert updated_run.execution_duration_ms == 420
 
     await repo.save_sentinel_alert(
         SentinelAlert(

@@ -13,10 +13,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Sequence
 
+from .cache import InMemoryStateStore, StateStore
 from .config import Settings
 from .logging_utils import log_event
 from .models import (
@@ -34,8 +36,38 @@ log = logging.getLogger("mekongpulse.sentinel")
 
 PATROL_DISPATCH_CONCURRENCY = 5
 MAX_PREWARM_COMMUNES = 15
+PATROL_LOCK_KEY = "sentinel:patrol:lock"
+PATROL_LOCK_TTL_SECONDS = 300.0
 
-Dispatcher = Callable[[SentinelAlert, list[Subscription], bool], Awaitable[int]]
+
+class DispatchResult(int):
+    """Int-compatible dispatch outcome carrying per-chat delivery details.
+
+    Subclasses `int` so callers expecting a delivered count (`== 2`, JSON
+    serialization, arithmetic) remain backward-compatible while `SentinelPatrol`
+    can inspect exact confirmed `delivered_chat_ids` before calling `touch_notified`.
+    """
+
+    delivered_chat_ids: tuple[str, ...]
+    failed_chat_ids: tuple[str, ...]
+    pruned_chat_ids: tuple[str, ...]
+
+    def __new__(
+        cls,
+        delivered_chat_ids: Sequence[str | int] = (),
+        *,
+        failed_chat_ids: Sequence[str | int] = (),
+        pruned_chat_ids: Sequence[str | int] = (),
+    ) -> "DispatchResult":
+        delivered = tuple(str(cid) for cid in delivered_chat_ids)
+        obj = super().__new__(cls, len(delivered))
+        obj.delivered_chat_ids = delivered
+        obj.failed_chat_ids = tuple(str(cid) for cid in failed_chat_ids)
+        obj.pruned_chat_ids = tuple(str(cid) for cid in pruned_chat_ids)
+        return obj
+
+
+Dispatcher = Callable[[SentinelAlert, list[Subscription], bool], Awaitable[int | DispatchResult]]
 
 
 async def _noop_dispatcher(
@@ -47,10 +79,12 @@ async def _noop_dispatcher(
 
 @dataclass
 class PatrolSummary:
-    run: PatrolRun
+    run: PatrolRun | None
     alerts: list[SentinelAlert]
     debounced: list[str]
     transitions: list[RiskTransition] = field(default_factory=list)
+    skipped: bool = False
+    skip_reason: str | None = None
 
 
 class SentinelPatrol:
@@ -61,11 +95,43 @@ class SentinelPatrol:
         settings: Settings | None = None,
         dispatcher: Dispatcher | None = None,
         escalate_from: RiskTier = RiskTier.WARNING,
+        state_store: StateStore | None = None,
+        lock_key: str = PATROL_LOCK_KEY,
+        lock_ttl_seconds: float = PATROL_LOCK_TTL_SECONDS,
     ) -> None:
         self._pipeline = pipeline
         self._settings = settings or pipeline.settings
         self._dispatcher = dispatcher or _noop_dispatcher
         self._escalate_from = escalate_from
+        self._state_store = (
+            state_store
+            if state_store is not None
+            else (pipeline.state_store if pipeline.state_store is not None else InMemoryStateStore())
+        )
+        self._lock_key = lock_key
+        self._lock_ttl_seconds = max(1.0, float(lock_ttl_seconds))
+
+    async def _acquire_patrol_lock(self, token: str) -> bool:
+        store = self._state_store
+        if hasattr(store, "acquire_lock"):
+            return bool(await store.acquire_lock(self._lock_key, token, self._lock_ttl_seconds))
+        existing = await store.get_json(self._lock_key)
+        if existing is not None:
+            return False
+        await store.set_json(self._lock_key, token, ttl_seconds=self._lock_ttl_seconds)
+        return True
+
+    async def _release_patrol_lock(self, token: str) -> None:
+        store = self._state_store
+        try:
+            if hasattr(store, "release_lock"):
+                await store.release_lock(self._lock_key, token)
+            else:
+                current = await store.get_json(self._lock_key)
+                if current == token:
+                    await store.delete(self._lock_key)
+        except Exception as exc:  # noqa: BLE001 - lock release must not mask patrol result
+            log_event(log, "SENTINEL_LOCK_RELEASE_FAILED", error=str(exc))
 
     async def _presynthesize_commune_audio(self, commune_code: str) -> None:
         """Pre-warm default RIPENING Khmer MP3 audio for instant /commune playback (IMP-06)."""
@@ -82,6 +148,24 @@ class SentinelPatrol:
             )
 
     async def run(self) -> PatrolSummary:
+        lock_token = uuid.uuid4().hex
+        if not await self._acquire_patrol_lock(lock_token):
+            log_event(log, "SENTINEL_PATROL_SKIPPED", reason="already_running")
+            return PatrolSummary(
+                run=None,
+                alerts=[],
+                debounced=[],
+                transitions=[],
+                skipped=True,
+                skip_reason="already_running",
+            )
+
+        try:
+            return await self._run_locked()
+        finally:
+            await self._release_patrol_lock(lock_token)
+
+    async def _run_locked(self) -> PatrolSummary:
         started = time.monotonic()
         summary, transitions = await self._pipeline.sync()
 
@@ -90,6 +174,18 @@ class SentinelPatrol:
         eligible: list[RiskTransition] = []
         now = datetime.now(timezone.utc)
         debounce = timedelta(hours=self._settings.sentinel_debounce_hours)
+
+        # Persist PatrolRun before dispatch so every SentinelAlert carries a real patrol_run_id
+        # for idempotent Cloud Tasks dedup keys and foreign-key integrity.
+        run = await self._pipeline.repo.save_patrol_run(
+            PatrolRun(
+                run_at=now,
+                stations_polled=summary.stations_polled,
+                communes_evaluated=summary.communes_evaluated,
+                alerts_dispatched_count=0,
+                execution_duration_ms=0,
+            )
+        )
 
         for transition in transitions:
             current = transition.current.tier
@@ -120,52 +216,59 @@ class SentinelPatrol:
             local_pending: list[tuple[SentinelAlert, AssessmentResult]] = []
             async with dispatch_sem:
                 subscribers = await self._pipeline.repo.subscriptions_for_commune(commune_code)
-                by_profile: dict[tuple[CropType, CropStage], list[Subscription]] = {}
+                by_profile: dict[tuple[CropType, CropStage | None], list[Subscription]] = {}
                 for sub in subscribers:
-                    ctype = sub.crop_type
-                    # Non-rice profiles do not branch on rice growth stage; batch them together.
-                    effective_stage = (
-                        (sub.crop_stage or CropStage.RIPENING)  # INV-03 protective default
-                        if ctype is CropType.RICE
-                        else CropStage.RIPENING
-                    )
-                    by_profile.setdefault((ctype, effective_stage), []).append(sub)
+                    if sub.crop_type is CropType.RICE:
+                        effective_stage: CropStage | None = (
+                            sub.crop_stage or CropStage.RIPENING  # INV-03 protective default
+                        )
+                    else:
+                        effective_stage = None
+                    by_profile.setdefault((sub.crop_type, effective_stage), []).append(sub)
 
-                plan: list[tuple[CropType, CropStage, list[Subscription]]] = []
-                ordered_profiles = (
-                    (CropType.RICE, CropStage.RIPENING),
-                    (CropType.RICE, CropStage.TILLERING),
-                    (CropType.RICE, CropStage.VEGETATIVE),
-                    (CropType.RICE, CropStage.FLOWERING),
-                    (CropType.VEGETABLES, CropStage.RIPENING),
-                    (CropType.LIVESTOCK, CropStage.RIPENING),
-                )
-                for ctype, stage in ordered_profiles:
-                    group = by_profile.get((ctype, stage))
+                plan: list[tuple[CropType, CropStage | None, list[Subscription]]] = []
+                for stage in (
+                    CropStage.RIPENING,
+                    CropStage.TILLERING,
+                    CropStage.VEGETATIVE,
+                    CropStage.FLOWERING,
+                ):
+                    group = by_profile.get((CropType.RICE, stage))
                     if group is not None:
-                        plan.append((ctype, stage, group))
-                if not plan or (plan[0][0], plan[0][1]) != (CropType.RICE, CropStage.RIPENING):
+                        plan.append((CropType.RICE, stage, group))
+                for crop_type in (CropType.VEGETABLES, CropType.LIVESTOCK):
+                    group = by_profile.get((crop_type, None))
+                    if group is not None:
+                        plan.append((crop_type, None, group))
+                if not plan or plan[0][:2] != (CropType.RICE, CropStage.RIPENING):
                     # No ripening rice subscribers: still post the conservative version publicly.
                     plan.insert(0, (CropType.RICE, CropStage.RIPENING, []))
 
                 ripening_synthesized = False
-                for index, (ctype, stage, group) in enumerate(plan):
+                for index, (crop_type, crop_stage, group) in enumerate(plan):
+                    assess_stage = crop_stage or CropStage.RIPENING
                     want_audio = bool(group)
                     assessment = await self._pipeline.assess_commune(
-                        commune_code, stage, with_audio=want_audio, crop_type=ctype
+                        commune_code,
+                        assess_stage,
+                        with_audio=want_audio,
+                        crop_type=crop_type,
                     )
                     if (
-                        ctype is CropType.RICE
-                        and stage is CropStage.RIPENING
+                        crop_type is CropType.RICE
+                        and assess_stage is CropStage.RIPENING
                         and want_audio
                         and assessment.audio is not None
                     ):
                         ripening_synthesized = True
                     alert = SentinelAlert(
+                        patrol_run_id=run.id,
                         commune_id=commune_code,
                         station_id=transition.current.station_id,
                         risk_tier=assessment.risk_tier,
                         lead_time_hours=assessment.lead_time_hours,
+                        crop_type=crop_type,
+                        crop_stage=crop_stage,
                         directive_title=(
                             assessment.directives[0].title_en if assessment.directives else ""
                         ),
@@ -175,20 +278,33 @@ class SentinelPatrol:
                         dispatched_at=datetime.now(timezone.utc),
                         recipients_count=0,
                     )
-                    delivered = await self._dispatcher(alert, group, index == 0)
+                    dispatch_result = await self._dispatcher(alert, group, index == 0)
+                    if isinstance(dispatch_result, DispatchResult):
+                        delivered = int(dispatch_result)
+                        delivered_ids = set(dispatch_result.delivered_chat_ids)
+                    else:
+                        delivered = int(dispatch_result)
+                        if delivered >= len(group):
+                            delivered_ids = {sub.telegram_chat_id for sub in group}
+                        elif delivered <= 0:
+                            delivered_ids = set()
+                        else:
+                            delivered_ids = {sub.telegram_chat_id for sub in group[:delivered]}
+
                     alert = alert.model_copy(update={"recipients_count": delivered})
                     for sub in group:
-                        await self._pipeline.repo.touch_notified(
-                            sub.telegram_chat_id, commune_code, assessment.risk_tier, now
-                        )
+                        if sub.telegram_chat_id in delivered_ids:
+                            await self._pipeline.repo.touch_notified(
+                                sub.telegram_chat_id, commune_code, assessment.risk_tier, now
+                            )
                     local_pending.append((alert, assessment))
                     log_event(
                         log,
                         "SENTINEL_ALERT_DISPATCHED",
                         commune_code=commune_code,
                         risk_tier=assessment.risk_tier.value,
-                        crop_type=ctype.value,
-                        crop_stage=stage.value,
+                        crop_type=crop_type.value,
+                        crop_stage=crop_stage.value if crop_stage is not None else None,
                         recipients=delivered,
                         audio=bool(assessment.audio),
                     )
@@ -229,15 +345,16 @@ class SentinelPatrol:
                 return_exceptions=True,
             )
 
-        run = await self._pipeline.repo.save_patrol_run(
-            PatrolRun(
-                run_at=now,
-                stations_polled=summary.stations_polled,
-                communes_evaluated=summary.communes_evaluated,
-                alerts_dispatched_count=len(pending),
-                execution_duration_ms=int((time.monotonic() - started) * 1000),
-            )
+        final_run = run.model_copy(
+            update={
+                "alerts_dispatched_count": len(pending),
+                "execution_duration_ms": int((time.monotonic() - started) * 1000),
+            }
         )
+        if hasattr(self._pipeline.repo, "update_patrol_run"):
+            run = await self._pipeline.repo.update_patrol_run(final_run)
+        else:
+            run = final_run
 
         alerts: list[SentinelAlert] = []
         for alert, assessment in pending:

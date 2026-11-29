@@ -28,6 +28,8 @@ class StateStore(Protocol):
     async def set_timestamp(
         self, key: str, value: float, ttl_seconds: float | None = None
     ) -> None: ...
+    async def acquire_lock(self, key: str, token: str, ttl_seconds: float) -> bool: ...
+    async def release_lock(self, key: str, token: str) -> bool: ...
     async def close(self) -> None: ...
 
 
@@ -79,6 +81,28 @@ class InMemoryStateStore:
         self, key: str, value: float, ttl_seconds: float | None = None
     ) -> None:
         await self.set_json(key, float(value), ttl_seconds=ttl_seconds)
+
+    async def acquire_lock(self, key: str, token: str, ttl_seconds: float) -> bool:
+        entry = self._values.get(key)
+        if entry is not None:
+            _, expires_at = entry
+            if not self._is_expired(expires_at):
+                return False
+        self._values[key] = (token, self._clock() + ttl_seconds)
+        return True
+
+    async def release_lock(self, key: str, token: str) -> bool:
+        entry = self._values.get(key)
+        if entry is None:
+            return False
+        value, expires_at = entry
+        if self._is_expired(expires_at):
+            self._values.pop(key, None)
+            return False
+        if value != token:
+            return False
+        self._values.pop(key, None)
+        return True
 
     async def close(self) -> None:
         self._values.clear()
@@ -142,6 +166,36 @@ class RedisStateStore:
         self, key: str, value: float, ttl_seconds: float | None = None
     ) -> None:
         await self.set_json(key, float(value), ttl_seconds=ttl_seconds)
+
+    async def acquire_lock(self, key: str, token: str, ttl_seconds: float) -> bool:
+        ex = max(1, int(math.ceil(ttl_seconds)))
+        try:
+            acquired = await self._client.set(key, json.dumps(token), ex=ex, nx=True)
+            return bool(acquired)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("redis acquire_lock failed, using in-memory fallback: %s", exc)
+            return await self._fallback.acquire_lock(key, token, ttl_seconds)
+
+    async def release_lock(self, key: str, token: str) -> bool:
+        try:
+            raw = await self._client.get(key)
+            if raw is None:
+                await self._fallback.release_lock(key, token)
+                return False
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8")
+            try:
+                current = json.loads(raw)
+            except Exception:  # noqa: BLE001
+                current = raw
+            if current != token:
+                return False
+            await self._client.delete(key)
+            await self._fallback.release_lock(key, token)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("redis release_lock failed, using in-memory fallback: %s", exc)
+            return await self._fallback.release_lock(key, token)
 
     async def close(self) -> None:
         try:

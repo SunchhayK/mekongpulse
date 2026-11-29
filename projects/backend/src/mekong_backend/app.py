@@ -80,6 +80,7 @@ def create_app(
                 settings=app_settings,
                 repo=repository,
                 audio_store=create_audio_store(app_settings),
+                state_store=store,
             )
         app.state.pipeline = pl
         await pl.ensure_seeded()
@@ -132,7 +133,12 @@ def create_app(
                 dispatcher = make_telegram_dispatcher(pl, tg.bot, task_queue=queue)
             except Exception as exc:  # noqa: BLE001
                 log_event(logger, "DISPATCHER_INIT_FAILED", error=str(exc))
-        app.state.sentinel = SentinelPatrol(pl, settings=app_settings, dispatcher=dispatcher)
+        app.state.sentinel = SentinelPatrol(
+            pl,
+            settings=app_settings,
+            dispatcher=dispatcher,
+            state_store=pl.state_store or store,
+        )
 
         log_event(
             logger,

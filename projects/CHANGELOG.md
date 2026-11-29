@@ -4,7 +4,7 @@ All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https:
 
 ## [0.24.0] — 2026-11-29
 
-Expanded Cambodia's hydrological gauge network and watershed gating (FR-01) and hardened multi-crop agronomic directives and propagation (FR-02). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+Expanded Cambodia's hydrological gauge network and watershed gating (FR-01), hardened multi-crop agronomic directives and propagation (FR-02), and hardened Sentinel patrol orchestration and Telegram alert fan-out (FR-06). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
 
 Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `frontend` — 0.17.0.
 
@@ -15,22 +15,21 @@ Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `
   - Backfilled all 117 post-2018 polygonless communes with district/province representative centroids (`has_boundary: false`), nearest-station assignments across all 11 stations, and Copernicus DEM GLO-90 ground elevations (`1,661/1,661` scorable communes).
   - Added `get_failover_offset_updated_at()` across `Repository`, `MemoryRepository`, `PostgresRepository`, and `FirestoreRepository`.
 - `shared` — 0.17.0 (`agronomy.py`, `bulletin.py`):
-  - Added dedicated `FLOWERING` rice directives (`FLOWERING_SUBMERGENCE_PROTECTION` on `WARNING`/`DANGER`, `FLOWERING_ADVISORY_INPUT_HOLD` on `ADVISORY`).
-  - Added `ADVISORY` watch directives across all rice stages, `VEGETABLES`, and `LIVESTOCK` so `ADVISORY` never falls back to `MONITOR_NORMAL_OPERATIONS`.
-  - Added `cambodia_today()` (ICT, UTC+7) and spoken Khmer TTS templates for all new directives.
+  - Added dedicated `FLOWERING` rice directives, `ADVISORY` watch directives across all rice stages, `VEGETABLES`, and `LIVESTOCK` (never falling back to `MONITOR_NORMAL_OPERATIONS`), `cambodia_today()` (ICT, UTC+7), and spoken Khmer TTS templates.
+- `shared` — 0.17.0 (`cache.py`, `models.py`, `repository.py`, `memory_repo.py`, `postgres_repo.py`, `firestore_repo.py`, `sentinel.py`):
+  - Added atomic `acquire_lock()` / `release_lock()` on `StateStore`, single-flight locking in `SentinelPatrol.run()`, optional `crop_type` and `crop_stage` on `SentinelAlert`, `update_patrol_run()` across all repository adapters, and int-compatible `DispatchResult`.
+- `bot` — 0.10.0 (`dispatcher.py`): added tag-aware Telegram HTML truncation with plain-text fallback on `BadRequest`, bounded async retry on `429 RetryAfter`, and automatic `Forbidden` dead-chat subscription pruning.
 
 ### Changed
 
-- `shared` — 0.17.0 (`risk.py`, `pipeline.py`, `evidence.py`, `adk_tools.py`, `bulletin.py`, `stations.py`):
-  - Replaced hardcoded 3-station `_ZERO_GAUGE` dict in `risk.py` with live lookup from `stations.json`, added watershed/corridor gating (`COASTAL_PROVINCES` + `RIVER_INFLUENCE_MAX_KM = 80.0`), added 7-day rolling failover offset refresh and 72-hour cache cap, and passed roster fallback stages on on-demand `mrc.fetch_station()` calls.
-- `shared` — 0.17.0 (`agronomy.py`, `sentinel.py`, `adk_tools.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`):
-  - Extended `_multiday_prep_directive()` to 3–14 days, forwarded `rain_7d_mm` to `_evaluate_livestock()`, interpolated rainfall and lead-time figures into Khmer directives, grouped `SentinelPatrol.run()` by `(crop_type, crop_stage)`, and added optional `crop_type` to `evaluate_crop_directive()`.
-- `backend` — 0.12.0 (`routers/communes.py`, `routers/alerts.py`): added optional `crop_type` on `AssessRequest` and reused `find_stage_advances()` in `POST /api/v1/digest/stage-advance`.
-- `bot` — 0.10.0 (`service.py`): forwarded subscriber `crop_type` in `BotService._risk_for()` (`/risk`).
+- `shared` — 0.17.0 (`risk.py`, `pipeline.py`, `evidence.py`, `adk_tools.py`, `bulletin.py`, `stations.py`): replaced hardcoded `_ZERO_GAUGE` with `stations.json` lookup, added watershed/corridor gating (`COASTAL_PROVINCES` + `RIVER_INFLUENCE_MAX_KM = 80.0`), added 7-day rolling failover offset refresh and 72-hour cache cap, and passed roster fallback stages on on-demand `mrc.fetch_station()` calls.
+- `shared` — 0.17.0 (`agronomy.py`, `sentinel.py`, `adk_tools.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`): extended `_multiday_prep_directive()` to 3–14 days, forwarded `rain_7d_mm` to `_evaluate_livestock()`, interpolated rainfall/lead-time figures into Khmer directives, persisted `PatrolRun` before dispatch, grouped by `(crop_type, crop_stage)`, restricted `touch_notified()` to confirmed deliveries, and added optional `crop_type` to `evaluate_crop_directive()`.
+- `backend` — 0.12.0 (`app.py`, `routers/communes.py`, `routers/alerts.py`, `routers/patrol.py`): added optional `crop_type` on `AssessRequest`, reused `find_stage_advances()` in `/digest/stage-advance`, shared `StateStore` across `Pipeline` and `SentinelPatrol`, and returned clean `skipped` responses for overlapping patrol runs.
+- `bot` — 0.10.0 (`service.py`, `dispatcher.py`): forwarded subscriber `crop_type` in `/risk`, included `crop_type`/`crop_stage` in Cloud Tasks dispatch `dedup_key`s, and returned `DispatchResult`.
 
 ### Fixed
 
-- `shared` — 0.17.0 (`agronomy.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`): lowered `HOLD_CHEMICAL_FERTILIZER` volumetric soil saturation threshold to `>= 42.0`, skipped future planting dates (`days < 0`) in `stage_for_planting_date()` / `find_stage_advances()`, cleared `crop_stage` when switching off `RICE`, and preserved `subscribed_at` on Firestore updates.
+- `shared` — 0.17.0 (`agronomy.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`): lowered `HOLD_CHEMICAL_FERTILIZER` volumetric soil saturation threshold to `>= 42.0`, skipped future planting dates (`days < 0`), cleared `crop_stage` when switching off `RICE`, and preserved `subscribed_at` on Firestore updates.
 
 ## [0.23.0] — 2026-11-29
 

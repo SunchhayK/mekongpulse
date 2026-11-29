@@ -36,6 +36,16 @@ async def _auto_watch(pipeline, commune_code: str, previous_tier: RiskTier | Non
 async def run_patrol(request: Request) -> dict:
     sentinel = request.app.state.sentinel
     summary = await sentinel.run()
+    if summary.skipped:
+        return {
+            "status": "skipped",
+            "skipped": True,
+            "reason": summary.skip_reason or "already_running",
+            "run": None,
+            "alerts": [],
+            "debounced": [],
+            "watch_runs_queued": 0,
+        }
 
     settings = request.app.state.settings
     pipeline = request.app.state.pipeline
@@ -47,6 +57,7 @@ async def run_patrol(request: Request) -> dict:
 
         task_queue = LocalTaskQueue(watch_handler=_local_watch)
 
+    run_id = summary.run.id if summary.run is not None else "unknown"
     queued = 0
     if settings.watch_auto_max_runs > 0:
         for transition in summary.transitions:
@@ -58,7 +69,7 @@ async def run_patrol(request: Request) -> dict:
                 continue
             if queued >= settings.watch_auto_max_runs:
                 break
-            dedup_key = f"patrol:{summary.run.id}:{transition.commune.code}:{current.value}"
+            dedup_key = f"patrol:{run_id}:{transition.commune.code}:{current.value}"
             try:
                 task = await task_queue.enqueue_watch_run(
                     commune_code=transition.commune.code,
@@ -74,7 +85,9 @@ async def run_patrol(request: Request) -> dict:
                 )
 
     return {
-        "run": summary.run.model_dump(mode="json"),
+        "status": "completed",
+        "skipped": False,
+        "run": summary.run.model_dump(mode="json") if summary.run is not None else None,
         "alerts": [a.model_dump(mode="json") for a in summary.alerts],
         "debounced": summary.debounced,
         "watch_runs_queued": queued,

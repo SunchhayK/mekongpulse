@@ -8,7 +8,9 @@ elevation rule is inert and tiers are fully deterministic).
 
 from __future__ import annotations
 
-from mekong_shared.models import RiskTier
+import asyncio
+
+from mekong_shared.models import CropStage, CropType, RiskTier
 from mekong_shared.sentinel import SentinelPatrol
 from mekong_shared.stations import load_stations
 
@@ -254,3 +256,158 @@ async def test_escalation_propagates_crop_type_vegetables_and_livestock(
     assert [(c[2], c[4]) for c in commune_calls] == [(1, True), (1, False), (1, False)]
     for chat_id in ("1001", "1002", "1003"):
         assert repo.subscriptions[(chat_id, COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
+
+
+async def test_patrol_assigns_real_run_id_before_dispatch_and_groups_by_crop_profile(
+    repo, settings, make_pipeline
+):
+    """FR-06: patrol_run_id is populated before dispatch and alerts carry (crop_type, crop_stage)."""
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    await repo.upsert_subscription("111", COMMUNE, "RIPENING", crop_type="RICE")
+    await repo.upsert_subscription("222", COMMUNE, "TILLERING", crop_type="RICE")
+    await repo.upsert_subscription("333", COMMUNE, None, crop_type="VEGETABLES")
+
+    seen_during_dispatch = []
+
+    async def capturing_dispatcher(alert, subscribers, post_to_channel=True) -> int:
+        if alert.commune_id == COMMUNE:
+            seen_during_dispatch.append(
+                (alert.patrol_run_id, alert.crop_type, alert.crop_stage, len(subscribers), post_to_channel)
+            )
+        return len(subscribers)
+
+    await _patrol(
+        repo, settings, make_pipeline, healthy_handlers(levels={STATION: 12.5}), capturing_dispatcher
+    )
+    seen_during_dispatch.clear()
+
+    summary = await _patrol(
+        repo,
+        settings,
+        make_pipeline,
+        healthy_handlers(levels={STATION: 15.5}, rates={STATION: 0.02}),
+        capturing_dispatcher,
+    )
+
+    assert summary.run is not None
+    assert len(seen_during_dispatch) == 3
+    for run_id, _, _, _, _ in seen_during_dispatch:
+        assert run_id is not None
+        assert run_id == summary.run.id
+
+    profiles = [(ct, cs, count, chan) for _, ct, cs, count, chan in seen_during_dispatch]
+    assert profiles == [
+        (CropType.RICE, CropStage.RIPENING, 1, True),
+        (CropType.RICE, CropStage.TILLERING, 1, False),
+        (CropType.VEGETABLES, None, 1, False),
+    ]
+    escalated = [a for a in summary.alerts if a.commune_id == COMMUNE]
+    assert [a.directive_title for a in escalated] == [
+        "Emergency harvest acceleration",
+        "Prepare sluice gates and field drainage",
+        "Harvest market-ready vegetables early",
+    ]
+
+
+async def test_patrol_touches_notified_only_for_delivered_subscribers(
+    repo, settings, make_pipeline
+):
+    """FR-06: touch_notified is called only for chats that actually succeeded."""
+    from mekong_shared.sentinel import DispatchResult
+
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    await repo.upsert_subscription("111", COMMUNE, "RIPENING")
+    await repo.upsert_subscription("222", COMMUNE, "RIPENING")
+
+    async def partial_dispatcher(alert, subscribers, post_to_channel=True):
+        if alert.commune_id != COMMUNE:
+            return DispatchResult([])
+        # Only chat 111 succeeded; chat 222 failed.
+        return DispatchResult(["111"], failed_chat_ids=["222"])
+
+    await _patrol(
+        repo, settings, make_pipeline, healthy_handlers(levels={STATION: 12.5}), partial_dispatcher
+    )
+    summary = await _patrol(
+        repo,
+        settings,
+        make_pipeline,
+        healthy_handlers(levels={STATION: 15.5}, rates={STATION: 0.02}),
+        partial_dispatcher,
+    )
+
+    escalated = [a for a in summary.alerts if a.commune_id == COMMUNE]
+    assert len(escalated) == 1
+    assert escalated[0].recipients_count == 1
+    assert repo.subscriptions[("111", COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
+    assert repo.subscriptions[("111", COMMUNE)].last_notified_at is not None
+    assert repo.subscriptions[("222", COMMUNE)].last_notified_risk_tier is None
+    assert repo.subscriptions[("222", COMMUNE)].last_notified_at is None
+
+
+async def test_patrol_single_flight_lock_prevents_concurrent_double_dispatch(
+    repo, settings, make_pipeline
+):
+    """FR-06: overlapping SentinelPatrol.run() calls cannot double-dispatch; lock releases in finally."""
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    await repo.upsert_subscription("111", COMMUNE, "RIPENING")
+    dispatcher = RecordingDispatcher()
+
+    await _patrol(
+        repo, settings, make_pipeline, healthy_handlers(levels={STATION: 12.5}), dispatcher
+    )
+
+    rising = make_pipeline(
+        repo, healthy_handlers(levels={STATION: 15.5}, rates={STATION: 0.02}), weather=weather_payload(0.0)
+    )
+    entered_sync = asyncio.Event()
+    release_sync = asyncio.Event()
+    orig_sync = rising.sync
+    sync_calls = 0
+
+    async def gated_sync():
+        nonlocal sync_calls
+        sync_calls += 1
+        if sync_calls == 1:
+            entered_sync.set()
+            await release_sync.wait()
+        return await orig_sync()
+
+    rising.sync = gated_sync  # type: ignore[method-assign]
+    patrol = SentinelPatrol(rising, settings=settings, dispatcher=dispatcher)
+
+    task1 = asyncio.create_task(patrol.run())
+    await entered_sync.wait()
+
+    # Second overlapping call must be skipped immediately while first holds lock.
+    summary2 = await patrol.run()
+    assert summary2.skipped is True
+    assert summary2.run is None
+    assert summary2.alerts == []
+
+    release_sync.set()
+    summary1 = await task1
+    assert summary1.skipped is False
+    assert summary1.run is not None
+    assert len([a for a in summary1.alerts if a.commune_id == COMMUNE]) == 1
+    assert len([c for c in dispatcher.calls if c[0] == COMMUNE]) == 1
+    assert len(repo.patrol_runs) == 2  # baseline + single escalation run
+
+    # Lock is also released when sync fails so future runs recover cleanly.
+    async def failing_sync():
+        raise RuntimeError("transient mrc outage")
+
+    rising.sync = failing_sync  # type: ignore[method-assign]
+    try:
+        await patrol.run()
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError:
+        pass
+
+    rising.sync = orig_sync  # type: ignore[method-assign]
+    recovered = await patrol.run()
+    assert recovered.skipped is False
+    assert recovered.run is not None

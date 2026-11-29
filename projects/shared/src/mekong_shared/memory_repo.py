@@ -204,6 +204,13 @@ class MemoryRepository:
         self.patrol_runs.append(saved)
         return saved
 
+    async def update_patrol_run(self, run: PatrolRun) -> PatrolRun:
+        for idx, existing in enumerate(self.patrol_runs):
+            if existing.id == run.id:
+                self.patrol_runs[idx] = run
+                return run
+        return await self.save_patrol_run(run)
+
     async def save_sentinel_alert(self, alert: SentinelAlert) -> None:
         saved = alert.model_copy(update={"id": len(self.sentinel_alerts) + 1})
         self.sentinel_alerts.append(saved)

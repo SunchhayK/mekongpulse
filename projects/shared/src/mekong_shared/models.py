@@ -346,6 +346,8 @@ class SentinelAlert(BaseModel):
     station_id: str | None = None
     risk_tier: RiskTier
     lead_time_hours: int | None = None
+    crop_type: CropType | None = None
+    crop_stage: CropStage | None = None
     directive_title: str
     bulletin_text: str
     english_bulletin: str | None = None
