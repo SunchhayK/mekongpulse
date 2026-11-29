@@ -378,3 +378,101 @@ async def test_subscribe_crop_type_planting_date_and_stage_confirm(service, repo
     updated = repo.subscriptions[("2", COMMUNE)]
     assert updated.crop_stage == CropStage.FLOWERING
     assert updated.planting_date == planted
+
+
+async def test_risk_card_surfaces_forecast_and_confidence():
+    from datetime import timezone
+    from mekong_shared.models import AssessmentResult, Directive, Urgency
+
+    now = datetime.now(timezone.utc)
+    result = AssessmentResult(
+        commune_code=COMMUNE,
+        commune_name_kh="កំពង់ចាម",
+        commune_name_en="Kampong Cham",
+        risk_tier=RiskTier.WARNING,
+        score=74,
+        lead_time_hours=36,
+        directive="EMERGENCY_HARVEST_ACCELERATION",
+        directives=[
+            Directive(
+                action_code="EMERGENCY_HARVEST_ACCELERATION",
+                family="HARVEST",
+                title_en="Harvest early",
+                title_kh="ប្រមូលផលមុនកាលកំណត់",
+                instruction_en="Harvest mature rice now.",
+                instruction_kh="ប្រមូលផលស្រូវទុំឥឡូវនេះ។",
+                urgency=Urgency.HIGH,
+            )
+        ],
+        khmer_bulletin="សេចក្តីប្រកាស",
+        english_bulletin="Bulletin",
+        generated_at=now,
+        forecast_tier=RiskTier.DANGER,
+        forecast_lead_days=5,
+        forecast_horizon_days=7,
+        confidence_score=84,
+        confidence_level="high",
+    )
+    card = BotService._risk_card(result)
+    assert "7-day forecast: DANGER in 5d" in card
+    assert "ក្នុង 5 ថ្ងៃ" in card
+    assert "84/100 (high)" in card
+
+    plain = result.model_copy(
+        update={"forecast_tier": None, "forecast_lead_days": None, "confidence_score": None}
+    )
+    plain_card = BotService._risk_card(plain)
+    assert "forecast" not in plain_card.lower()
+    assert "Confidence" not in plain_card
+
+
+async def test_digest_and_adk_tools_surface_forecast_and_confidence(service, repo):
+    from datetime import timezone
+    from mekong_shared.digest import build_digest
+    from mekong_shared.models import CommuneRisk, FloodReason
+
+    await seed_warning_observations(repo)
+    now = datetime.now(timezone.utc)
+    await repo.save_commune_risks(
+        [
+            CommuneRisk(
+                commune_code=COMMUNE,
+                commune_name_kh="កំពង់ចាម",
+                commune_name_en="Kampong Cham",
+                province="Kampong Cham",
+                tier=RiskTier.WARNING,
+                score=72,
+                reason=FloodReason.RIVER_PULSE,
+                lead_time_hours=24,
+                station_id="019802",
+                station_level_m=15.5,
+                forecast_tier=RiskTier.DANGER,
+                forecast_lead_days=4,
+                forecast_horizon_days=7,
+                confidence_score=82,
+                confidence_level="high",
+                forecast_sources=["glofas_v4", "weathernext_3"],
+                updated_at=now,
+            )
+        ]
+    )
+
+    kh, en = await build_digest(repo, service.settings)
+    assert "ទំនុកចិត្ត 82%" in kh
+    assert "ព្យាករណ៍" in kh
+    assert "confidence 82%" in en
+    assert "7d forecast:" in en and "in 4d" in en
+
+    risk_out = await service.tools.get_commune_risk(COMMUNE)
+    assert risk_out["confidence_score"] == 82
+    assert risk_out["confidence_level"] == "high"
+    assert risk_out["forecast_tier"] == "DANGER"
+    assert risk_out["forecast_lead_days"] == 4
+    assert risk_out["forecast_horizon_days"] == 7
+
+    ev_out = await service.tools.get_commune_evidence(COMMUNE)
+    assert "confidence_score" in ev_out
+    assert "confidence_level" in ev_out
+    assert "forecast_tier" in ev_out
+    assert "forecast_lead_days" in ev_out
+    assert "forecast_horizon_days" in ev_out

@@ -1,4 +1,4 @@
-// Pure geometry helpers for the basin map. No Leaflet, no DOM: these run in
+// Pure geometry helpers for the basin map. No map SDK, no DOM: these run in
 // tests and in the browser alike.
 
 export type LngLatRing = [number, number][];

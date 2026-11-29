@@ -49,8 +49,14 @@ class Settings(BaseSettings):
     # --- external telemetry ----------------------------------------------
     mrc_base_url: str = "https://api.mrcmekong.org/api/v1"
     open_meteo_base_url: str = "https://api.open-meteo.com/v1"
+    open_meteo_flood_base_url: str = "https://flood-api.open-meteo.com/v1"
+    open_meteo_ensemble_base_url: str = "https://ensemble-api.open-meteo.com/v1"
+    open_meteo_api_key: str | None = None
     flood_hub_api_key: str | None = None
     flood_hub_base_url: str = "https://floodforecasting.googleapis.com/v1"
+    forecast_horizon_days: int = 7
+    enable_glofas: bool = True
+    enable_ensemble_weather: bool = True
     http_timeout_seconds: float = 10.0
     weather_refresh_minutes: int = 60  # forecasts update hourly; syncs run every 15 min
 

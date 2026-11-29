@@ -20,6 +20,8 @@ from .models import (
     CommuneRisk,
     ConversationTurn,
     CropType,
+    DailyForecastPoint,
+    DailyWeatherPoint,
     FieldReport,
     FieldReportStatus,
     FloodReason,
@@ -203,6 +205,12 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_status_time
   ON agent_runs(status, created_at DESC);
 ALTER TABLE communes ADD COLUMN IF NOT EXISTS forecast_tier text;
 ALTER TABLE communes ADD COLUMN IF NOT EXISTS forecast_lead_days integer;
+ALTER TABLE communes ADD COLUMN IF NOT EXISTS confidence_score smallint;
+ALTER TABLE communes ADD COLUMN IF NOT EXISTS confidence_level text;
+ALTER TABLE communes ADD COLUMN IF NOT EXISTS forecast_horizon_days smallint;
+ALTER TABLE communes ADD COLUMN IF NOT EXISTS forecast_sources jsonb;
+ALTER TABLE communes ADD COLUMN IF NOT EXISTS daily_outlook jsonb;
+ALTER TABLE weather_forecasts ADD COLUMN IF NOT EXISTS forecast_meta jsonb;
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS crop_type text NOT NULL DEFAULT 'RICE';
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS planting_date date;
 CREATE TABLE IF NOT EXISTS commune_calibrations(
@@ -383,22 +391,39 @@ class PostgresRepository:
 
     # --- weather ------------------------------------------------------------
     async def save_weather(self, forecast: WeatherSnapshot) -> None:
+        forecast_meta = json.dumps(
+            {
+                "forecast_days": forecast.forecast_days,
+                "precipitation_10d_mm": forecast.precipitation_10d_mm,
+                "max_rain_24h_7d_mm": forecast.max_rain_24h_7d_mm,
+                "deep_soil_moisture_pct": forecast.deep_soil_moisture_pct,
+                "ensemble_spread_mm": forecast.ensemble_spread_mm,
+                "ensemble_agreement": forecast.ensemble_agreement,
+                "ensemble_sources": list(forecast.ensemble_sources),
+                "daily_forecast": [
+                    p.model_dump(mode="json") for p in forecast.daily_forecast
+                ],
+            }
+        )
         async with self.pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO weather_forecasts(province_code, latitude, longitude, forecast_time,
-                  precipitation_48h_mm, precipitation_7d_mm, max_rain_24h_mm, soil_moisture_pct, fetched_at)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                  precipitation_48h_mm, precipitation_7d_mm, max_rain_24h_mm, soil_moisture_pct,
+                  fetched_at, forecast_meta)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
                 ON CONFLICT (province_code, forecast_time) DO UPDATE SET
                   precipitation_48h_mm=EXCLUDED.precipitation_48h_mm,
                   precipitation_7d_mm=EXCLUDED.precipitation_7d_mm,
                   max_rain_24h_mm=EXCLUDED.max_rain_24h_mm,
-                  soil_moisture_pct=EXCLUDED.soil_moisture_pct, fetched_at=EXCLUDED.fetched_at
+                  soil_moisture_pct=EXCLUDED.soil_moisture_pct,
+                  fetched_at=EXCLUDED.fetched_at,
+                  forecast_meta=EXCLUDED.forecast_meta
                 """,
                 forecast.province_code, forecast.latitude, forecast.longitude,
                 forecast.fetched_at, forecast.precipitation_48h_mm,
                 forecast.precipitation_7d_mm, forecast.max_rain_24h_mm,
-                forecast.soil_moisture_pct, forecast.fetched_at,
+                forecast.soil_moisture_pct, forecast.fetched_at, forecast_meta,
             )
 
     async def latest_weather_by_province(self) -> dict[str, WeatherSnapshot]:
@@ -409,8 +434,14 @@ class PostgresRepository:
                 ORDER BY province_code, fetched_at DESC
                 """
             )
-        return {
-            r["province_code"]: WeatherSnapshot(
+        out: dict[str, WeatherSnapshot] = {}
+        for r in rows:
+            meta = r.get("forecast_meta")
+            if isinstance(meta, str):
+                meta = json.loads(meta)
+            meta_dict = meta if isinstance(meta, dict) else {}
+            daily_raw = meta_dict.get("daily_forecast") or []
+            out[r["province_code"]] = WeatherSnapshot(
                 province_code=r["province_code"],
                 latitude=r["latitude"],
                 longitude=r["longitude"],
@@ -419,9 +450,16 @@ class PostgresRepository:
                 max_rain_24h_mm=r["max_rain_24h_mm"],
                 soil_moisture_pct=r["soil_moisture_pct"],
                 fetched_at=r["fetched_at"],
+                forecast_days=int(meta_dict.get("forecast_days", 10)),
+                precipitation_10d_mm=meta_dict.get("precipitation_10d_mm"),
+                max_rain_24h_7d_mm=meta_dict.get("max_rain_24h_7d_mm"),
+                deep_soil_moisture_pct=meta_dict.get("deep_soil_moisture_pct"),
+                ensemble_spread_mm=meta_dict.get("ensemble_spread_mm"),
+                ensemble_agreement=meta_dict.get("ensemble_agreement"),
+                ensemble_sources=list(meta_dict.get("ensemble_sources") or []),
+                daily_forecast=[DailyWeatherPoint.model_validate(p) for p in daily_raw],
             )
-            for r in rows
-        }
+        return out
 
     # --- communes & risk ------------------------------------------------------
     async def seed_communes(self, communes: list[Commune]) -> int:
@@ -476,7 +514,10 @@ class PostgresRepository:
                 UPDATE communes SET current_risk_tier=$2, risk_score=$3, risk_reason=$4,
                   lead_time_hours=$5, risk_drivers=$6::jsonb, risk_station_id=$7,
                   risk_estimated=$8, risk_updated_at=$9,
-                  forecast_tier=$10, forecast_lead_days=$11
+                  forecast_tier=$10, forecast_lead_days=$11,
+                  confidence_score=$12, confidence_level=$13,
+                  forecast_horizon_days=$14, forecast_sources=$15::jsonb,
+                  daily_outlook=$16::jsonb
                 WHERE code=$1
                 """,
                 [
@@ -484,6 +525,9 @@ class PostgresRepository:
                         r.commune_code, r.tier.value, r.score, r.reason.value, r.lead_time_hours,
                         json.dumps(r.drivers), r.station_id, r.estimated, r.updated_at,
                         r.forecast_tier.value if r.forecast_tier else None, r.forecast_lead_days,
+                        r.confidence_score, r.confidence_level, r.forecast_horizon_days,
+                        json.dumps(list(r.forecast_sources)),
+                        json.dumps([p.model_dump(mode="json") for p in r.daily_outlook]),
                     )
                     for r in risks
                 ],
@@ -823,6 +867,12 @@ def _risk_from_row(row: asyncpg.Record) -> CommuneRisk:
     drivers = row["risk_drivers"]
     if isinstance(drivers, str):
         drivers = json.loads(drivers)
+    forecast_sources = row.get("forecast_sources")
+    if isinstance(forecast_sources, str):
+        forecast_sources = json.loads(forecast_sources)
+    daily_outlook_raw = row.get("daily_outlook")
+    if isinstance(daily_outlook_raw, str):
+        daily_outlook_raw = json.loads(daily_outlook_raw)
     return CommuneRisk(
         commune_code=row["code"],
         commune_name_kh=row["name_kh"],
@@ -839,6 +889,15 @@ def _risk_from_row(row: asyncpg.Record) -> CommuneRisk:
         station_level_m=row["station_level_m"],
         forecast_tier=RiskTier(row["forecast_tier"]) if row.get("forecast_tier") else None,
         forecast_lead_days=row.get("forecast_lead_days"),
+        confidence_score=row.get("confidence_score"),
+        confidence_level=row.get("confidence_level"),
+        forecast_horizon_days=(
+            int(row["forecast_horizon_days"])
+            if row.get("forecast_horizon_days") is not None
+            else 7
+        ),
+        forecast_sources=list(forecast_sources or []),
+        daily_outlook=[DailyForecastPoint.model_validate(p) for p in (daily_outlook_raw or [])],
         estimated=bool(row["risk_estimated"]),
         updated_at=row["risk_updated_at"],
     )

@@ -1,8 +1,9 @@
 """Agronomic decision engine (FR-04, INV-03, IMP-10).
 
-Deterministic mapping from (risk tier, crop stage, crop type, forecast rain) to
-ordered field directives in Khmer and English. Strings are stable so tests can
-assert exact Khmer tokens (TEST-AGR-01: ប្រមូលផល, TEST-AGR-02: ផ្អាកការបាចជី).
+Deterministic mapping from (risk tier, crop stage, crop type, forecast rain,
+multi-day flood outlook) to ordered field directives in Khmer and English.
+Strings are stable so tests can assert exact Khmer tokens
+(TEST-AGR-01: ប្រមូលផល, TEST-AGR-02: ផ្អាកការបាចជី).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from datetime import date
 from .models import CropStage, CropType, Directive, RiskTier, Urgency
 
 RAIN_FERTILIZER_HOLD_48H_MM = 50.0
+RAIN_PREP_7D_MM = 180.0
 
 
 def stage_for_planting_date(planting_date: date, today: date | None = None) -> CropStage:
@@ -43,13 +45,26 @@ class AgriDecisionEngine:
         soil_moisture_pct: float | None = None,
         lead_time_hours: int | None = None,
         crop_type: CropType = CropType.RICE,
+        rain_7d_mm: float | None = None,
+        forecast_tier: RiskTier | None = None,
+        forecast_lead_days: int | None = None,
     ) -> list[Directive]:
         if crop_type is CropType.VEGETABLES:
             return self._evaluate_vegetables(
-                tier, rain_48h_mm=rain_48h_mm, lead_time_hours=lead_time_hours
+                tier,
+                rain_48h_mm=rain_48h_mm,
+                lead_time_hours=lead_time_hours,
+                rain_7d_mm=rain_7d_mm,
+                forecast_tier=forecast_tier,
+                forecast_lead_days=forecast_lead_days,
             )
         if crop_type is CropType.LIVESTOCK:
-            return self._evaluate_livestock(tier, lead_time_hours=lead_time_hours)
+            return self._evaluate_livestock(
+                tier,
+                lead_time_hours=lead_time_hours,
+                forecast_tier=forecast_tier,
+                forecast_lead_days=forecast_lead_days,
+            )
 
         directives: list[Directive] = []
 
@@ -122,6 +137,16 @@ class AgriDecisionEngine:
                 )
             )
 
+        # 3b) Proactive 3-7 day early preparation when multi-day flood/rain is forecast.
+        prep = self._multiday_prep_directive(
+            forecast_tier=forecast_tier,
+            forecast_lead_days=forecast_lead_days,
+            rain_7d_mm=rain_7d_mm,
+            crop_type=CropType.RICE,
+        )
+        if prep is not None:
+            directives.append(prep)
+
         # 4) Danger: protect movable assets and livestock.
         if tier is RiskTier.DANGER:
             directives.append(self._protect_assets_directive())
@@ -138,6 +163,9 @@ class AgriDecisionEngine:
         *,
         rain_48h_mm: float = 0.0,
         lead_time_hours: int | None = None,
+        rain_7d_mm: float | None = None,
+        forecast_tier: RiskTier | None = None,
+        forecast_lead_days: int | None = None,
     ) -> list[Directive]:
         directives: list[Directive] = []
         if tier.at_least(RiskTier.WARNING):
@@ -197,6 +225,14 @@ class AgriDecisionEngine:
                     priority=20,
                 )
             )
+        prep = self._multiday_prep_directive(
+            forecast_tier=forecast_tier,
+            forecast_lead_days=forecast_lead_days,
+            rain_7d_mm=rain_7d_mm,
+            crop_type=CropType.VEGETABLES,
+        )
+        if prep is not None:
+            directives.append(prep)
         if tier is RiskTier.DANGER:
             directives.append(self._protect_assets_directive())
         if not directives:
@@ -208,6 +244,8 @@ class AgriDecisionEngine:
         tier: RiskTier,
         *,
         lead_time_hours: int | None = None,
+        forecast_tier: RiskTier | None = None,
+        forecast_lead_days: int | None = None,
     ) -> list[Directive]:
         directives: list[Directive] = []
         if tier is RiskTier.DANGER:
@@ -268,9 +306,69 @@ class AgriDecisionEngine:
                     priority=25,
                 )
             )
+        prep = self._multiday_prep_directive(
+            forecast_tier=forecast_tier,
+            forecast_lead_days=forecast_lead_days,
+            rain_7d_mm=None,
+            crop_type=CropType.LIVESTOCK,
+        )
+        if prep is not None:
+            directives.append(prep)
         if not directives:
             directives.append(self._normal_operations_directive())
         return sorted(directives, key=lambda d: d.priority)
+
+    @staticmethod
+    def _multiday_prep_directive(
+        *,
+        forecast_tier: RiskTier | None,
+        forecast_lead_days: int | None,
+        rain_7d_mm: float | None,
+        crop_type: CropType,
+    ) -> Directive | None:
+        has_multiday_alert = (
+            forecast_tier is not None
+            and forecast_tier.at_least(RiskTier.WARNING)
+            and forecast_lead_days is not None
+            and 3 <= forecast_lead_days <= 7
+        )
+        has_heavy_7d_rain = rain_7d_mm is not None and rain_7d_mm >= RAIN_PREP_7D_MM
+        if not has_multiday_alert and not has_heavy_7d_rain:
+            return None
+
+        days_txt = f"{forecast_lead_days}" if forecast_lead_days is not None else "3-7"
+        if has_multiday_alert and forecast_tier is not None:
+            reason_en = f"{forecast_tier.value} flood conditions are forecast in {days_txt} days"
+            reason_kh = f"ព្យាករណ៍ថានឹងមានកម្រិត {forecast_tier.label_kh} ក្នុងរយៈពេល {days_txt} ថ្ងៃខាងមុខ"
+            urgency = Urgency.HIGH if forecast_tier is RiskTier.DANGER else Urgency.MEDIUM
+        else:
+            reason_en = f"heavy 7-day rainfall ({rain_7d_mm:.0f}mm) is forecast"
+            reason_kh = f"ព្យាករណ៍ភ្លៀងធ្ងន់ 7 ថ្ងៃ ({rain_7d_mm:.0f} ម.ម)"
+            urgency = Urgency.MEDIUM
+
+        if crop_type is CropType.LIVESTOCK:
+            action_en = "Pre-stage dry fodder on high ground and coordinate evacuation routes early."
+            action_kh = "សូមត្រៀមចំណីស្ងួតនៅទីខ្ពស់ និងរៀបចំផ្លូវជម្លៀសសត្វទុកជាមុន។"
+        else:
+            action_en = (
+                "Pre-book harvesters or labor, clear field drains, and move stored seed "
+                "and fertilizer above flood level."
+            )
+            action_kh = (
+                "សូមកក់គ្រឿងចក្រច្រូតកាត់ សម្អាតប្រឡាយបង្ហូរទឹក និងផ្លាស់គ្រាប់ពូជ ព្រមទាំងជី "
+                "ទៅទីខ្ពស់ទុកជាមុន។"
+            )
+
+        return Directive(
+            action_code="MULTIDAY_FLOOD_PREPARATION",
+            family="MONITOR",
+            title_en="Start 3-7 day early flood preparation",
+            title_kh="រៀបចំទប់ទល់ទឹកជំនន់ជាមុន (៣-៧ ថ្ងៃ)",
+            instruction_en=f"Early outlook: {reason_en}. {action_en}",
+            instruction_kh=f"ការព្យាករណ៍ជាមុន៖ {reason_kh}។ {action_kh}",
+            urgency=urgency,
+            priority=35,
+        )
 
     @staticmethod
     def _protect_assets_directive() -> Directive:

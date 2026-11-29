@@ -81,6 +81,10 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "telemetry freshness, QC summary, and the evidence chain. Call it before "
         "reporting a tier to an official; treat missing evidence as unknown."
     ),
+    "get_commune_risk": (
+        "Get the latest stored flood risk row for a commune, including current risk tier, "
+        "7-day forecast tier and lead days, and confidence score."
+    ),
     "draft_status_update": (
         "Draft a deterministic bilingual (Khmer/English) official status update for the "
         "given commune codes from stored risk rows only. No invented readings. Draft "
@@ -159,6 +163,17 @@ FUNCTION_DECLARATIONS: list[dict] = [
     {
         "name": "get_commune_evidence",
         "description": TOOL_DESCRIPTIONS["get_commune_evidence"],
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "commune_id": {"type": "string", "description": "MEF commune code, e.g. 080404"}
+            },
+            "required": ["commune_id"],
+        },
+    },
+    {
+        "name": "get_commune_risk",
+        "description": TOOL_DESCRIPTIONS["get_commune_risk"],
         "parameters": {
             "type": "object",
             "properties": {
@@ -324,6 +339,11 @@ class AdvisorTools:
             "risk_score": assessment.score,
             "estimated": assessment.estimated,
             "lead_time_hours": assessment.lead_time_hours,
+            "confidence_score": assessment.confidence_score,
+            "confidence_level": assessment.confidence_level,
+            "forecast_tier": assessment.forecast_tier.value if assessment.forecast_tier else None,
+            "forecast_lead_days": assessment.forecast_lead_days,
+            "forecast_horizon_days": assessment.forecast_horizon_days,
             "primary_directive": primary.action_code,
             "directives": [
                 {
@@ -336,6 +356,32 @@ class AdvisorTools:
             ],
             "khmer_bulletin": assessment.khmer_bulletin,
             "english_bulletin": assessment.english_bulletin,
+        }
+
+    async def get_commune_risk(self, commune_id: str) -> dict:
+        """Latest stored risk assessment for a commune, including forecast & confidence."""
+        risk = await self._ctx.repo.get_commune_risk(commune_id)
+        if risk is None:
+            return {"error": f"no stored risk data for commune {commune_id}"}
+        return {
+            "commune_code": risk.commune_code,
+            "commune_name_kh": risk.commune_name_kh,
+            "commune_name_en": risk.commune_name_en,
+            "province": risk.province,
+            "tier": risk.tier.value,
+            "score": risk.score,
+            "reason": risk.reason.value,
+            "lead_time_hours": risk.lead_time_hours,
+            "station_id": risk.station_id,
+            "station_level_m": risk.station_level_m,
+            "estimated": risk.estimated,
+            "confidence_score": risk.confidence_score,
+            "confidence_level": risk.confidence_level,
+            "forecast_tier": risk.forecast_tier.value if risk.forecast_tier else None,
+            "forecast_lead_days": risk.forecast_lead_days,
+            "forecast_horizon_days": risk.forecast_horizon_days,
+            "forecast_sources": list(risk.forecast_sources),
+            "updated_at": risk.updated_at.isoformat(),
         }
 
     async def synthesize_voice_bulletin(self, commune_id: str) -> dict:
@@ -380,6 +426,30 @@ class AdvisorTools:
             payload = payload.model_dump(mode="json")
         if not isinstance(payload, dict):
             return {"error": "evidence module returned an unsupported payload type"}
+        stored_risk = await self._ctx.repo.get_commune_risk(commune_id)
+        payload.setdefault(
+            "confidence_score",
+            stored_risk.confidence_score if stored_risk is not None else None,
+        )
+        payload.setdefault(
+            "confidence_level",
+            payload.get("confidence")
+            or (stored_risk.confidence_level if stored_risk is not None else None),
+        )
+        payload.setdefault(
+            "forecast_tier",
+            stored_risk.forecast_tier.value
+            if stored_risk is not None and stored_risk.forecast_tier is not None
+            else None,
+        )
+        payload.setdefault(
+            "forecast_lead_days",
+            stored_risk.forecast_lead_days if stored_risk is not None else None,
+        )
+        payload.setdefault(
+            "forecast_horizon_days",
+            stored_risk.forecast_horizon_days if stored_risk is not None else 7,
+        )
         return payload
 
     async def draft_status_update(self, commune_ids: list[str], locale: str = "km") -> dict:

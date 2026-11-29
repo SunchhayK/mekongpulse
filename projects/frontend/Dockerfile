@@ -9,7 +9,9 @@ RUN bun install --frozen-lockfile && rm -rf /root/.bun/install/cache
 
 COPY frontend/ ./
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+ARG NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+ENV NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY}
 RUN bun run build
 
 ENV NODE_ENV=production \

@@ -253,3 +253,84 @@ def test_calibrated_levee_margin_and_lead_time_multiplier(classifier):
         lead_time_multiplier=0.5,
     )
     assert lead_scaled.lead_time_hours == 50  # 100 * 0.5
+
+
+def test_7day_rain_and_saturated_soil_lowers_thresholds(classifier):
+    # 105mm 7d rain: below 120mm dry threshold -> NORMAL; with saturated deep soil (>=38%),
+    # threshold scales by 0.85 to 102mm -> ADVISORY + saturated driver.
+    dry = make_weather(rain48=20, rain24=15).model_copy(
+        update={"precipitation_7d_mm": 105.0, "soil_moisture_pct": 30.0, "deep_soil_moisture_pct": 30.0}
+    )
+    assert classifier.classify(make_commune(), make_station(8.0), dry).tier is RiskTier.NORMAL
+
+    wet = dry.model_copy(update={"deep_soil_moisture_pct": 40.0})
+    wet_risk = classifier.classify(make_commune(), make_station(8.0), wet)
+    assert wet_risk.tier is RiskTier.ADVISORY
+    assert any("saturated" in d.lower() for d in wet_risk.drivers)
+
+
+def test_7day_flash_rain_peak_sets_forecast_lead_days(classifier):
+    from datetime import date, timedelta
+    from mekong_shared.models import DailyWeatherPoint
+
+    today = date(2026, 10, 16)
+    days = [
+        DailyWeatherPoint(forecast_date=today + timedelta(days=i), precipitation_mm=95.0 if i == 4 else 5.0)
+        for i in range(7)
+    ]
+    weather = make_weather(rain48=10, rain24=5).model_copy(
+        update={
+            "precipitation_7d_mm": 125.0,
+            "max_rain_24h_7d_mm": 95.0,
+            "daily_forecast": days,
+            "soil_moisture_pct": 30.0,
+        }
+    )
+    # Level 9.2 >= alarm (10.5) - 1.5 = 9.0 -> WARNING, peak on day 5 (index 4)
+    risk = classifier.classify(make_commune(), make_station(9.2), weather)
+    assert risk.tier is RiskTier.WARNING
+    assert risk.forecast_lead_days == 5
+
+
+def test_glofas_daily_outlook_manning_anchoring_and_confidence(classifier):
+    from datetime import date, timedelta
+    from mekong_shared.models import DailyForecastPoint, FloodForecast
+
+    issued = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
+    start = date(2026, 10, 16)
+    series = [
+        DailyForecastPoint(
+            forecast_date=start + timedelta(days=i),
+            lead_day=i + 1,
+            tier=RiskTier.WARNING if i == 6 else RiskTier.NORMAL,
+            discharge_median_m3s=10000.0 + i * 2000.0,
+            discharge_p25_m3s=8500.0 + i * 1600.0,
+            discharge_p75_m3s=12000.0 + i * 2400.0,
+            confidence_score=80,
+        )
+        for i in range(10)
+    ]
+    fc = FloodForecast(
+        station_id="033401",
+        issued_at=issued,
+        forecast_days=10,
+        peak_severity=RiskTier.WARNING,
+        peak_time=issued + timedelta(days=7),
+        forecast_discharge_m3s=28000.0,
+        confidence=0.82,
+        source="glofas_v4",
+        ensemble_iqr_ratio=0.30,
+        daily_series=series,
+        sources=["glofas_v4"],
+    )
+    risk = classifier.classify(make_commune(), make_station(8.5), make_weather(), flood_forecast=fc)
+    assert risk.forecast_horizon_days == 10
+    assert len(risk.daily_outlook) == 10
+    assert risk.confidence_score is not None and 0 <= risk.confidence_score <= 100
+    assert risk.confidence_level in ("high", "medium", "low")
+    assert "glofas_v4" in risk.forecast_sources
+    day7 = risk.daily_outlook[6]
+    assert day7.projected_level_m is not None and day7.projected_level_m > 8.5
+    assert day7.projected_level_low_m is not None and day7.projected_level_high_m is not None
+    assert day7.projected_level_low_m < day7.projected_level_m < day7.projected_level_high_m
+    assert risk.daily_outlook[0].confidence_score >= risk.daily_outlook[9].confidence_score

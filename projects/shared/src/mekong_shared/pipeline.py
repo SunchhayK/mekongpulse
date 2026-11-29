@@ -2,10 +2,11 @@
 
 `sync()` polls all configured stations (with pre-classification QC, adjacent-
 station failover, and cached readings as last resort), refreshes province rain
-forecasts and optional Google Flood Hub multi-day forecasts, applies per-commune
-calibrated thresholds, classifies every commune, and persists the result,
-returning tier transitions for the sentinel. `assess_commune()` is the on-demand
-path shared by the API, the bot, and the advisor tools.
+and ensemble weather forecasts plus fused GloFAS v4 / Google Flood Hub multi-day
+forecasts, applies per-commune calibrated thresholds, classifies every commune,
+and persists the result, returning tier transitions for the sentinel.
+`assess_commune()` is the on-demand path shared by the API, the bot, and the
+advisor tools.
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ from .agronomy import AgriDecisionEngine, primary_directive
 from .bulletin import BulletinBuilder, GeminiTextClient
 from .cache import StateStore, create_state_store
 from .config import Settings
-from .flood_hub import FloodHubClient
+from .flood_hub import FloodHubClient, fuse_flood_forecasts
+from .glofas import GloFASClient
 from .logging_utils import log_event
 from .models import (
     AssessmentResult,
@@ -55,12 +57,18 @@ from .telemetry import (
 )
 from .tts import AudioEncodeError, GeminiTTS, TTSUnavailable
 from .verification import BigQueryExporter
-from .weather import OpenMeteoClient, WeatherError
+from .weather import (
+    OpenMeteoClient,
+    OpenMeteoEnsembleClient,
+    WeatherError,
+    enrich_weather_snapshot,
+)
 
 log = logging.getLogger("mekongpulse.pipeline")
 
 # Bump when the TTS voice/model or signature semantics change.
 AUDIO_CACHE_VERSION = "v3"
+_FUSED_FORECAST_TTL_SECONDS = 3600
 
 
 def _risk_changed(prev: CommuneRisk | None, current: CommuneRisk) -> bool:
@@ -77,6 +85,10 @@ def _risk_changed(prev: CommuneRisk | None, current: CommuneRisk) -> bool:
         or prev.estimated != current.estimated
         or prev.forecast_tier != current.forecast_tier
         or prev.forecast_lead_days != current.forecast_lead_days
+        or prev.confidence_score != current.confidence_score
+        or prev.confidence_level != current.confidence_level
+        or prev.forecast_horizon_days != current.forecast_horizon_days
+        or prev.forecast_sources != current.forecast_sources
     )
 
 
@@ -95,6 +107,8 @@ def audio_cache_signature(
         risk.tier.value,
         risk.reason.value,
         str(risk.lead_time_hours or 0),
+        risk.forecast_tier.value if risk.forecast_tier is not None else "",
+        str(risk.forecast_lead_days or 0),
     ]
     if station is not None:
         rate = station.rate_of_rise_m_per_hr
@@ -108,7 +122,8 @@ def audio_cache_signature(
         ]
     if weather is not None:
         rain_bucket = int(round(weather.precipitation_48h_mm / 5.0) * 5)
-        parts.append(str(rain_bucket))
+        rain7d_bucket = int(round(weather.precipitation_7d_mm / 10.0) * 10)
+        parts += [str(rain_bucket), str(rain7d_bucket)]
     parts += [f"{d.action_code}:{d.urgency.value}" for d in directives]
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:32]
 
@@ -154,12 +169,16 @@ class Pipeline:
     audio_store: AudioStoreProtocol | None = None
     state_store: StateStore | None = None
     flood_hub: FloodHubClient | None = None
+    glofas: GloFASClient | None = None
+    ensemble_weather: OpenMeteoEnsembleClient | None = None
     bq_exporter: BigQueryExporter | None = None
     _weather_cache: tuple[float, dict[str, WeatherSnapshot]] | None = field(
         default=None, init=False, repr=False
     )
 
     def __post_init__(self) -> None:
+        # Detect mocked/offline injection before auto-initializing live clients.
+        external_injected = self.mrc is not None or self.weather is not None
         if self.state_store is None:
             self.state_store = create_state_store(self.settings)
         if self.mrc is None:
@@ -168,7 +187,9 @@ class Pipeline:
             )
         if self.weather is None:
             self.weather = OpenMeteoClient(
-                self.settings.open_meteo_base_url, timeout=self.settings.http_timeout_seconds
+                self.settings.open_meteo_base_url,
+                api_key=self.settings.open_meteo_api_key,
+                timeout=self.settings.http_timeout_seconds,
             )
         if self.bulletin is None:
             text_client = (
@@ -186,6 +207,24 @@ class Pipeline:
                 state_store=self.state_store,
                 timeout=self.settings.http_timeout_seconds,
             )
+        if self.glofas is None and self.settings.enable_glofas and not external_injected:
+            self.glofas = GloFASClient(
+                self.settings.open_meteo_flood_base_url,
+                api_key=self.settings.open_meteo_api_key,
+                state_store=self.state_store,
+                timeout=self.settings.http_timeout_seconds,
+            )
+        if (
+            self.ensemble_weather is None
+            and self.settings.enable_ensemble_weather
+            and not external_injected
+        ):
+            self.ensemble_weather = OpenMeteoEnsembleClient(
+                self.settings.open_meteo_ensemble_base_url,
+                api_key=self.settings.open_meteo_api_key,
+                state_store=self.state_store,
+                timeout=self.settings.http_timeout_seconds,
+            )
         if self.bq_exporter is None:
             self.bq_exporter = BigQueryExporter(self.settings)
 
@@ -200,6 +239,83 @@ class Pipeline:
         await self.repo.seed_stations(list(stations.values()))
         if await self.repo.commune_count() == 0:
             await self.repo.seed_communes(self.gazetteer.all_communes())
+
+    async def get_station_flood_forecast(self, station_id: str) -> FloodForecast | None:
+        """Return fused station FloodForecast from StateStore, or fetch & cache when enabled."""
+        cache_key = f"flood_forecast:station:{station_id}"
+        if self.state_store is not None:
+            cached = await self.state_store.get_json(cache_key)
+            if isinstance(cached, dict):
+                try:
+                    return FloodForecast.model_validate(cached)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        stations = load_stations(str(self.settings.data_dir))
+        cfg = stations.get(station_id)
+        if cfg is None:
+            return None
+
+        glofas_fc: FloodForecast | None = None
+        if self.glofas is not None:
+            try:
+                glofas_fc = await self.glofas.fetch_station_forecast(
+                    cfg,
+                    forecast_days=max(14, self.settings.forecast_horizon_days),
+                )
+            except Exception as exc:  # noqa: BLE001 - best-effort secondary source
+                log_event(log, "GLOFAS_STATION_FAILED", station_id=station_id, error=str(exc))
+
+        fh_fc: FloodForecast | None = None
+        if self.flood_hub is not None and self.flood_hub.enabled:
+            try:
+                fh_fc = await self.flood_hub.fetch_station_forecast(cfg.id, cfg.lat, cfg.lng)
+            except Exception as exc:  # noqa: BLE001
+                log_event(log, "FLOOD_HUB_STATION_FAILED", station_id=station_id, error=str(exc))
+
+        fused = fuse_flood_forecasts(glofas_fc, fh_fc)
+        if fused is not None and self.state_store is not None:
+            await self.state_store.set_json(
+                cache_key,
+                fused.model_dump(mode="json"),
+                ttl_seconds=_FUSED_FORECAST_TTL_SECONDS,
+            )
+        return fused
+
+    async def _refresh_flood_forecasts(
+        self,
+        stations: dict[str, StationConfig],
+    ) -> dict[str, FloodForecast]:
+        glofas_map: dict[str, FloodForecast] = {}
+        if self.glofas is not None:
+            try:
+                glofas_map = await self.glofas.fetch_forecasts_for_stations(
+                    stations,
+                    forecast_days=max(14, self.settings.forecast_horizon_days),
+                )
+            except Exception as exc:  # noqa: BLE001
+                log_event(log, "GLOFAS_BATCH_FAILED", error=str(exc))
+
+        fh_map: dict[str, FloodForecast] = {}
+        if self.flood_hub is not None and self.flood_hub.enabled:
+            try:
+                fh_map = await self.flood_hub.fetch_forecasts_for_stations(stations)
+            except Exception as exc:  # noqa: BLE001
+                log_event(log, "FLOOD_HUB_BATCH_FAILED", error=str(exc))
+
+        fused_map: dict[str, FloodForecast] = {}
+        for station_id in stations:
+            fused = fuse_flood_forecasts(glofas_map.get(station_id), fh_map.get(station_id))
+            if fused is None:
+                continue
+            fused_map[station_id] = fused
+            if self.state_store is not None:
+                await self.state_store.set_json(
+                    f"flood_forecast:station:{station_id}",
+                    fused.model_dump(mode="json"),
+                    ttl_seconds=_FUSED_FORECAST_TTL_SECONDS,
+                )
+        return fused_map
 
     # ---- sync -----------------------------------------------------------------
     async def sync(self, *, force_fallback: bool = False) -> tuple[SyncSummary, list[RiskTransition]]:
@@ -227,9 +343,7 @@ class Pipeline:
             await self._refresh_offsets(stations, snapshots, warnings)
 
             weather_by_province = await self._refresh_weather()
-            flood_forecasts: dict[str, FloodForecast] = {}
-            if self.flood_hub is not None and self.flood_hub.enabled:
-                flood_forecasts = await self.flood_hub.fetch_forecasts_for_stations(stations)
+            flood_forecasts = await self._refresh_flood_forecasts(stations)
 
             calibrations = await self.repo.list_commune_calibrations()
 
@@ -249,6 +363,7 @@ class Pipeline:
                         levee_margin_m=cal.levee_margin_m if cal is not None else None,
                         lead_time_multiplier=cal.lead_time_multiplier if cal is not None else 1.0,
                         flood_forecast=flood_forecasts.get(station.station_id),
+                        calibration=cal,
                     )
                 )
             if risks:
@@ -511,6 +626,13 @@ class Pipeline:
                 except WeatherError as exc:
                     log_event(log, "WEATHER_FETCH_FAILED", province=code, error=str(exc))
                     return
+
+                if self.ensemble_weather is not None:
+                    try:
+                        snapshot = await self.ensemble_weather.enrich_with_ensemble(snapshot)
+                    except Exception as exc:  # noqa: BLE001
+                        log_event(log, "ENSEMBLE_ENRICH_FAILED", province=code, error=str(exc))
+
                 fetched[code] = snapshot
                 await self.repo.save_weather(snapshot)
 
@@ -566,13 +688,7 @@ class Pipeline:
             calibrations = await self.repo.list_commune_calibrations()
             cal = calibrations.get(commune.code)
 
-            flood_forecast: FloodForecast | None = None
-            if self.flood_hub is not None and self.flood_hub.enabled:
-                cfg = stations.get(station.station_id)
-                if cfg is not None:
-                    flood_forecast = await self.flood_hub.fetch_station_forecast(
-                        cfg.id, cfg.lat, cfg.lng
-                    )
+            flood_forecast = await self.get_station_flood_forecast(station.station_id)
 
             risk = self.classifier.classify(
                 commune,
@@ -581,6 +697,7 @@ class Pipeline:
                 levee_margin_m=cal.levee_margin_m if cal is not None else None,
                 lead_time_multiplier=cal.lead_time_multiplier if cal is not None else 1.0,
                 flood_forecast=flood_forecast,
+                calibration=cal,
             )
             directives = self.agri.evaluate(
                 risk.tier,
@@ -589,6 +706,9 @@ class Pipeline:
                 soil_moisture_pct=weather.soil_moisture_pct if weather else None,
                 lead_time_hours=risk.lead_time_hours,
                 crop_type=crop_type,
+                rain_7d_mm=weather.precipitation_7d_mm if weather else None,
+                forecast_tier=risk.forecast_tier,
+                forecast_lead_days=risk.forecast_lead_days,
             )
             kh, en = await self.bulletin.build(  # type: ignore[union-attr]
                 commune, risk, directives, station, weather, force_polish=force_audio
@@ -620,6 +740,12 @@ class Pipeline:
                 audio=audio,
                 estimated=risk.estimated,
                 generated_at=datetime.now(timezone.utc),
+                forecast_tier=risk.forecast_tier,
+                forecast_lead_days=risk.forecast_lead_days,
+                forecast_horizon_days=risk.forecast_horizon_days,
+                confidence_score=risk.confidence_score,
+                confidence_level=risk.confidence_level,
+                daily_outlook=risk.daily_outlook,
             )
 
     async def _synthesize_audio(

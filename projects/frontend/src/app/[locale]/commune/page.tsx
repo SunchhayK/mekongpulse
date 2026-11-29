@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { EvidencePanel } from "@/components/EvidencePanel";
 import { FieldReportsList } from "@/components/FieldReportsList";
+import { HydrographChart, type HydroObservation } from "@/components/HydrographChart";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { RiskBadge } from "@/components/RiskBadge";
 import { VoicePlayer } from "@/components/VoicePlayer";
@@ -16,6 +17,8 @@ import {
   type Assessment,
   type CropStage,
   type EvidencePayload,
+  type HydroForecastPoint,
+  type HydroPoint,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/design";
 
@@ -78,6 +81,7 @@ function CommuneView() {
   const t = useTranslations("Commune");
   const headerT = useTranslations("Header");
   const evidenceT = useTranslations("Evidence");
+  const hydroT = useTranslations("Hydrograph");
   const tierT = useTranslations("Tier");
   const locale = useLocale();
   const searchParams = useSearchParams();
@@ -97,6 +101,8 @@ function CommuneView() {
   const [shareState, setShareState] = useState<"idle" | "copied" | "failed">("idle");
   const [officerToken, setOfficerToken] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
+  const [hydroPoints, setHydroPoints] = useState<HydroPoint[]>([]);
+  const [hydroForecast, setHydroForecast] = useState<HydroForecastPoint[]>([]);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -142,6 +148,42 @@ function CommuneView() {
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
+
+  const stationId = evidence?.station.station_id ?? null;
+
+  useEffect(() => {
+    if (!stationId) {
+      setHydroPoints([]);
+      setHydroForecast([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .hydrograph(stationId, 168)
+      .then((series) => {
+        if (cancelled) return;
+        setHydroPoints(series.points ?? []);
+        setHydroForecast(series.forecast ?? []);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHydroPoints([]);
+        setHydroForecast([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stationId]);
+
+  const hydroObservations = useMemo<HydroObservation[]>(
+    () =>
+      hydroPoints.map((pt) => ({
+        timestamp: pt.t,
+        waterLevelMeters: pt.level_m,
+        rainfallMm: pt.rain_mm ?? undefined,
+      })),
+    [hydroPoints],
+  );
 
   const requestAssessment = useCallback(
     async (nextStage: CropStage | null, force = false) => {
@@ -189,6 +231,12 @@ function CommuneView() {
   const tier = assessment?.risk_tier ?? evidence?.risk_tier ?? null;
   const forecastTier = assessment?.forecast_tier ?? evidence?.forecast_tier ?? null;
   const forecastLeadDays = assessment?.forecast_lead_days ?? evidence?.forecast_lead_days ?? null;
+  const confidenceScore =
+    assessment?.confidence_score ??
+    evidence?.confidence_score ??
+    evidence?.confidence_breakdown?.score ??
+    null;
+  const confidenceLevel = assessment?.confidence_level ?? evidence?.confidence ?? null;
 
   async function share() {
     const url = window.location.href;
@@ -284,6 +332,14 @@ function CommuneView() {
                     {forecastLeadDays != null
                       ? tierT("forecastDays", { days: forecastLeadDays, tier: tierT(forecastTier) })
                       : tierT("forecast", { tier: tierT(forecastTier) })}
+                  </span>
+                )}
+                {confidenceScore != null && (
+                  <span
+                    className="confidence-pill label-small mono"
+                    data-confidence={confidenceLevel ?? undefined}
+                  >
+                    {tierT("confidencePct", { pct: Math.round(confidenceScore) })}
                   </span>
                 )}
                 {assessment?.estimated && <span className="status-pill label-small">{t("estimated")}</span>}
@@ -424,6 +480,32 @@ function CommuneView() {
               </section>
             )}
 
+            {evidence && hydroObservations.length >= 2 && (
+              <section className="surface surface--padded" aria-label={hydroT("communeChartTitle")}>
+                <div className="section-header">
+                  <div>
+                    <h2 className="title-large section-title">{hydroT("communeChartTitle")}</h2>
+                    <p className="body-small muted" style={{ margin: "4px 0 0" }}>
+                      {hydroT("communeChartSub", {
+                        name: evidence.station.name,
+                        id: evidence.station.station_id,
+                        alarm: evidence.station.alarm_stage_m.toFixed(2),
+                        flood: evidence.station.flood_stage_m.toFixed(2),
+                      })}
+                    </p>
+                  </div>
+                </div>
+                <HydrographChart
+                  stationId={evidence.station.station_id}
+                  stationName={evidence.station.name}
+                  alarmStageMeters={evidence.station.alarm_stage_m}
+                  floodStageMeters={evidence.station.flood_stage_m}
+                  observations={hydroObservations}
+                  forecast={hydroForecast}
+                />
+              </section>
+            )}
+
             <FieldReportsList communeCode={code} />
 
             {evidence && (
@@ -432,6 +514,7 @@ function CommuneView() {
                   <span>{evidenceT("title")}</span>
                   <span className="disclosure-summary-meta label-small">
                     {evidenceT(`confidence.levels.${evidence.confidence}`)}
+                    {confidenceScore != null ? ` · ${Math.round(confidenceScore)}/100` : ""}
                   </span>
                 </summary>
                 <div className="disclosure-body">

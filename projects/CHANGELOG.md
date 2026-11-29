@@ -2,6 +2,47 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.21.0] — 2026-11-29
+
+Expanded flood forecasting from 48 hours to 7–14 days with multi-source hydrological and meteorological ensembles (Open-Meteo GloFAS v4, WeatherNext 3 / ECMWF IFS / GFS ensembles, and fixed Google Flood Hub v1 integration), replaced the heuristic 3-level confidence label with a stabilized 0–100 data-driven confidence score and per-factor attribution, and extended the dashboard hydrograph and evidence views with forecast curves, P25–P75 uncertainty bands, and daily outlooks. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.14.0, `backend` — 0.9.0, `bot` — 0.8.0, `frontend` — 0.15.0.
+
+### Added
+
+- `shared` — 0.14.0 (`glofas.py`, `stations.json`, `stations.py`): added `GloFASClient` for batched 14-day river discharge ensemble forecasts (`p25`/`median`/`p75`, `ensemble_iqr_ratio`, `daily_series`) calibrated against 1984–2025 empirical `p50`/`p90`/`p95`/`p99` thresholds for all 8 Cambodian MRC stations.
+- `shared` — 0.14.0 (`weather.py`, `config.py`): extended `OpenMeteoClient` to 10-day precipitation + deep soil moisture (`7–28 cm`) + `daily_forecast`, and added `OpenMeteoEnsembleClient` (WeatherNext 3, ECMWF IFS, GFS) for ensemble spread and model agreement.
+- `shared` — 0.14.0 (`confidence.py`, `models.py`): added 6-factor weighted 0–100 `ConfidenceBreakdown` (`telemetry_quality`, `spatial_proximity`, `hydro_ensemble`, `weather_ensemble`, `cross_source_agreement`, `empirical_calibration`), `day_horizon_confidence()` decay, `DailyWeatherPoint`, `DailyForecastPoint`, and additive forecast/confidence fields on `WeatherSnapshot`, `FloodForecast`, `CommuneRisk`, `AssessmentResult`, and `EvidencePayload`.
+- `shared` — 0.14.0 (`agronomy.py`, `adk_tools.py`): added proactive 3–7 day `MULTIDAY_FLOOD_PREPARATION` guidance and exposed `confidence_score`, `confidence_level`, `forecast_tier`, `forecast_lead_days`, and `forecast_horizon_days` in advisor tools (`get_commune_evidence`, `evaluate_crop_directive`, `get_commune_risk`).
+- `backend` — 0.9.0 (`routers/telemetry.py`): extended `GET /api/v1/telemetry/hydrograph/{station_id}` with `forecast` (anchored via damped log discharge ratio to latest gauge level with P25–P75 bounds) and `forecast_sources`.
+- `frontend` — 0.15.0 (`HydrographChart.tsx`, `EvidencePanel.tsx`, `RiskList.tsx`, `AssessmentDialog.tsx`, `page.tsx`, `commune/page.tsx`, `en.json`, `km.json`): extended hydrographs across a "Now" divider with dashed forecast curves, P25–P75 shaded bands, and unified observed/forecast tooltips; added numeric confidence scores, active data-source pills, weighted confidence factor breakdowns, and 7–10 day outlook strips with 1:1 EN/KH i18n parity.
+
+### Changed
+
+- `shared` — 0.14.0 (`flood_hub.py`, `risk.py`, `evidence.py`, `pipeline.py`, `bulletin.py`, `digest.py`): fixed Google Flood Hub v1 schema parsing (`forecastTimeRange`, `SEVERE`/`EXTREME`, `quality_verified`, `inundationMapSet`) and added `fuse_flood_forecasts()`; added 7-day rainfall + saturated-catchment thresholds, damped Manning level projection, and 7–14 day `daily_outlook` generation; fixed `build_evidence()` parity with `sync()`/`assess_commune()` and added `glofas_coherence`, `ensemble_agreement`, and `flood_hub_agreement` cross-checks; updated bulletins and daily digests with 7-day forecast badges and confidence scores.
+- `shared` — 0.14.0 (`postgres_repo.py`, `firestore_repo.py`, `verification.py`): persisted new `WeatherSnapshot` (`forecast_meta JSONB`) and `CommuneRisk` forecast/confidence fields across PostgreSQL, Firestore, and in-memory adapters with backward-compatible NULL/legacy reads, and extended `BigQueryExporter.export_weather()` with 10-day rain and ensemble spread/agreement columns.
+- `bot` — 0.8.0 (`service.py`): surfaced multi-day `forecast_tier`/`forecast_lead_days` and numeric `confidence_score` in `_risk_card()`.
+
+## [0.20.1] — 2026-11-29
+
+Added explicit loading, completion, and error feedback states to the dashboard Refresh button and wired manual refreshes to re-fetch hydrograph readings and recent alerts alongside live stations and commune risks. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.13.1, `backend` — 0.8.0, `bot` — 0.7.0, `frontend` — 0.14.1.
+
+### Fixed
+
+- `frontend` — 0.14.1 (`page.tsx`, `AlertLog.tsx`, `globals.css`, `en.json`, `km.json`): added `idle` → `refreshing` → `done` / `error` Refresh button state transitions with `disabled`, `aria-busy`, spinning `<RefreshIcon />` (reduced-motion safe), concurrent-click guard, polite `aria-live` status announcements, and full refresh propagation to the selected station hydrograph and `AlertLog`.
+
+## [0.20.0] — 2026-11-28
+
+Migrated the interactive flood basin map from Leaflet to the Google Maps JavaScript API while keeping the Byte Lab ("river lab") theme, Cambodia national outline, point-in-polygon commune filtering, canvas-rendered commune layer, and 8 interactive MRC river station diamonds. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.13.1, `backend` — 0.8.0, `bot` — 0.7.0, `frontend` — 0.14.0.
+
+### Changed
+
+- `frontend` — 0.14.0 (`BasinMap.tsx`, `basin-map.css`, `google-maps.ts`, `package.json`): replaced `leaflet` / `@types/leaflet` with `@googlemaps/js-api-loader` and `@types/google.maps`; added a `google.maps.OverlayView` canvas layer for all 1,600+ communes and the Cambodia national outline plus focusable station diamond buttons in `overlayMouseTarget`; mapped the Light, Streets, and Terrain switcher options to a custom Byte Lab light roadmap style, standard Google Roadmap, and Google Terrain; added `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` build/env wiring (`.env.example`, `Dockerfile`, `deploy_web_firebase.sh`) and bilingual missing-key/load-error fallbacks (`en.json`, `km.json`).
+
 ## [0.19.2] — 2026-11-26
 
 Basin map now draws Cambodia's national outline, frames the country instead of the commune point cloud, and hard-filters plotted communes through a point-in-polygon test, so markers can no longer read as spilling across the Vietnam border. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

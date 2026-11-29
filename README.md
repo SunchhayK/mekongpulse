@@ -33,7 +33,7 @@
                    ▼
 ┌──────────────────────────────────────┐
 │       projects/frontend (Next.js 14) │
-│ • Leaflet Web GIS Map                │
+│ • Google Maps Web GIS Map            │
 │ • Risk Tiers, Alert Log, CSV Export  │
 │ • Audible Khmer Directives Player    │
 └──────────────────────────────────────┘
