@@ -249,3 +249,20 @@ async def test_scheduler_endpoints_require_admin_token_when_configured(
             "/api/v1/telemetry/sync", headers={"authorization": "Bearer tok-123"}
         )
         assert response.status_code == 200
+
+
+async def test_hydrograph_rejects_out_of_bounds_hours(client):
+    neg = await client.get("/api/v1/telemetry/hydrograph/020102", params={"hours": -5})
+    assert neg.status_code == 422
+
+    zero = await client.get("/api/v1/telemetry/hydrograph/020102", params={"hours": 0})
+    assert zero.status_code == 422
+
+    huge = await client.get("/api/v1/telemetry/hydrograph/020102", params={"hours": 999999})
+    assert huge.status_code == 422
+
+    low_ok = await client.get("/api/v1/telemetry/hydrograph/020102", params={"hours": 1})
+    assert low_ok.status_code == 200
+
+    high_ok = await client.get("/api/v1/telemetry/hydrograph/020102", params={"hours": 720})
+    assert high_ok.status_code == 200

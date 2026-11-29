@@ -131,3 +131,47 @@ async def test_post_report_rate_limited_and_officer_bypasses(
                 headers=officer_headers,
             )
             assert ok.status_code == 201
+
+
+async def test_post_report_rejects_overlong_note_and_reporter_label(client):
+    too_long_note = await client.post(
+        f"/api/v1/communes/{COMMUNE}/reports",
+        json={"status": "water_reached", "note": "x" * 5000},
+    )
+    assert too_long_note.status_code == 422
+    assert too_long_note.json()["type"].endswith("validation-error")
+
+    too_long_label = await client.post(
+        f"/api/v1/communes/{COMMUNE}/reports",
+        json={"status": "water_reached", "reporter_label": "r" * 121},
+    )
+    assert too_long_label.status_code == 422
+    assert too_long_label.json()["type"].endswith("validation-error")
+
+    boundary_ok = await client.post(
+        f"/api/v1/communes/{COMMUNE}/reports",
+        json={"status": "water_reached", "note": "x" * 1000, "reporter_label": "r" * 120},
+    )
+    assert boundary_ok.status_code == 201
+
+
+async def test_post_report_leftmost_xff_spoof_cannot_bypass_rate_limit(
+    repo, settings, make_pipeline, make_app
+):
+    tight = settings.model_copy(update={"field_report_rate_limit_per_min": 2})
+    app = make_app(repository=repo, pipeline=make_pipeline(repo), settings_override=tight)
+    async with running_client(app) as client:
+        for idx, spoof in enumerate(("1.1.1.1", "2.2.2.2")):
+            ok = await client.post(
+                f"/api/v1/communes/{COMMUNE}/reports",
+                json={"status": "water_reached", "note": f"msg-{idx}"},
+                headers={"X-Forwarded-For": f"{spoof}, 198.51.100.77"},
+            )
+            assert ok.status_code == 201
+        throttled = await client.post(
+            f"/api/v1/communes/{COMMUNE}/reports",
+            json={"status": "no_water", "note": "msg-2"},
+            headers={"X-Forwarded-For": "3.3.3.3, 198.51.100.77"},
+        )
+        assert throttled.status_code == 429
+        assert "retry-after" in {k.lower() for k in throttled.headers}

@@ -94,11 +94,15 @@ class Settings(BaseSettings):
     admin_token: str | None = None  # Bearer token for scheduler/admin endpoints
     officer_passcode: str | None = None  # browser sign-in passcode (env OFFICER_PASSCODE)
     officer_session_ttl_hours: int = 12  # signed officer session lifetime
+    officer_allowed_emails: str = ""  # comma-separated allowlist of authorized Firebase officer emails
     firebase_project_id: str | None = None
     oidc_audience: str | None = None
     scheduler_service_account_email: str | None = None
     field_report_rate_limit_per_min: int = 5
     advisor_rate_limit_per_min: int = 20
+    assess_rate_limit_per_min: int = 30
+    assess_audio_rate_limit_per_min: int = 10
+    satellite_rate_limit_per_min: int = 15
     cors_origins: str = "*"  # comma-separated; restricted in production
     log_salt: str = "mekongpulse-dev-salt"  # SHA-256 salt for GPS / id anonymization
     public_base_url: str = "http://localhost:8080"  # audio URLs etc.
@@ -143,6 +147,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def officer_allowed_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.officer_allowed_emails.split(",") if e.strip()}
 
     @property
     def resolved_earth_engine_project(self) -> str | None:

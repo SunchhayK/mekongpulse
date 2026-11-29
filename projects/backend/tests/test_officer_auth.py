@@ -30,7 +30,10 @@ def make_settings(**overrides) -> Settings:
 
 
 def _sign(key: str, exp: int) -> str:
-    return hmac.new(key.encode(), f"v1.{exp}".encode(), hashlib.sha256).hexdigest()
+    from mekong_backend.officer_auth import SESSION_KEY_CONTEXT
+
+    subkey = hmac.new(key.encode("utf-8"), SESSION_KEY_CONTEXT, hashlib.sha256).digest()
+    return hmac.new(subkey, f"v1.{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def test_session_token_pins_wire_format():
@@ -186,6 +189,7 @@ async def test_verify_firebase_and_oidc_tokens_with_injectable_verifiers():
         verifier=lambda tok, proj: {
             "sub": "u1",
             "email": "officer@example.org",
+            "officer": True,
             "aud": proj,
             "iss": f"https://securetoken.google.com/{proj}",
             "exp": int(time.time()) + 300,
@@ -222,3 +226,187 @@ async def test_verify_firebase_and_oidc_tokens_with_injectable_verifiers():
         },
     )
     assert bad_oidc is None
+
+
+def test_client_ip_for_prefers_cf_connecting_ip_and_rightmost_xff():
+    from types import SimpleNamespace
+
+    from mekong_backend.deps import client_ip_for
+
+    def fake_request(headers: dict[str, str], host: str | None = "127.0.0.1"):
+        lowered = {k.lower(): v for k, v in headers.items()}
+        client = SimpleNamespace(host=host) if host is not None else None
+        return SimpleNamespace(headers=lowered, client=client)
+
+    assert (
+        client_ip_for(
+            fake_request(
+                {
+                    "CF-Connecting-IP": "203.0.113.5",
+                    "X-Forwarded-For": "1.2.3.4, 198.51.100.10",
+                }
+            )
+        )
+        == "203.0.113.5"
+    )
+    assert (
+        client_ip_for(fake_request({"X-Forwarded-For": "1.2.3.4, 198.51.100.10"}))
+        == "198.51.100.10"
+    )
+    assert (
+        client_ip_for(fake_request({"X-Forwarded-For": "1.2.3.4, 198.51.100.10,   "}))
+        == "198.51.100.10"
+    )
+    assert client_ip_for(fake_request({}, host="10.0.0.2")) == "10.0.0.2"
+    assert client_ip_for(fake_request({}, host=None)) == "unknown"
+
+
+async def test_verify_firebase_id_token_enforces_claim_or_allowlist():
+    from mekong_backend.officer_auth import OfficerIdentity, verify_firebase_id_token
+
+    base = make_settings(
+        firebase_project_id="demo-proj",
+        officer_allowed_emails="chief@mowram.gov.kh, deputy@mowram.gov.kh",
+    )
+
+    def _claims(email: str, **extra):
+        return {
+            "sub": "u-1",
+            "email": email,
+            "aud": "demo-proj",
+            "iss": "https://securetoken.google.com/demo-proj",
+            "exp": int(time.time()) + 300,
+            **extra,
+        }
+
+    # Valid Firebase token whose email is not allowlisted and lacks officer/admin claim -> rejected
+    denied = await verify_firebase_id_token(
+        base,
+        "tok",
+        verifier=lambda tok, proj: _claims("random@gmail.com"),
+    )
+    assert denied is None
+
+    # Non-boolean truthy claim must not bypass authorization
+    denied_str = await verify_firebase_id_token(
+        base,
+        "tok",
+        verifier=lambda tok, proj: _claims("random@gmail.com", officer="true"),
+    )
+    assert denied_str is None
+
+    # Unverified allowlisted email -> rejected
+    denied_unverified = await verify_firebase_id_token(
+        base,
+        "tok",
+        verifier=lambda tok, proj: _claims("chief@mowram.gov.kh", email_verified=False),
+    )
+    assert denied_unverified is None
+
+    # Allowlisted email (case-insensitive) -> accepted
+    allowed_email = await verify_firebase_id_token(
+        base,
+        "tok",
+        verifier=lambda tok, proj: _claims("CHIEF@mowram.gov.kh", email_verified=True),
+    )
+    assert allowed_email == OfficerIdentity(
+        subject="u-1", email="CHIEF@mowram.gov.kh", auth_method="firebase"
+    )
+
+    # Custom claim officer=True -> accepted even when not in allowlist
+    allowed_officer = await verify_firebase_id_token(
+        make_settings(firebase_project_id="demo-proj"),
+        "tok",
+        verifier=lambda tok, proj: _claims("field@example.org", officer=True),
+    )
+    assert allowed_officer == OfficerIdentity(
+        subject="u-1", email="field@example.org", auth_method="firebase"
+    )
+
+    # Custom claim admin=True -> accepted
+    allowed_admin = await verify_firebase_id_token(
+        make_settings(firebase_project_id="demo-proj"),
+        "tok",
+        verifier=lambda tok, proj: _claims("admin@example.org", admin=True),
+    )
+    assert allowed_admin == OfficerIdentity(
+        subject="u-1", email="admin@example.org", auth_method="firebase"
+    )
+
+
+def test_session_signing_uses_domain_separated_subkey():
+    settings = make_settings(admin_token=ADMIN)
+    exp = int(time.time()) + 3600
+    raw_sig = hmac.new(ADMIN.encode(), f"v1.{exp}".encode(), hashlib.sha256).hexdigest()
+    # A signature computed directly with raw ADMIN_TOKEN must be rejected
+    assert verify_session(settings, f"v1.{exp}.{raw_sig}") is False
+
+
+async def test_passcode_rate_limiter_concurrent_failures_are_serialized():
+    import asyncio
+
+    from mekong_shared.cache import InMemoryStateStore
+
+    class SlowStateStore(InMemoryStateStore):
+        async def get_json(self, key: str):
+            val = await super().get_json(key)
+            await asyncio.sleep(0.01)
+            return val
+
+    limiter = PasscodeRateLimiter(max_failures=5, window_seconds=60.0, state_store=SlowStateStore())
+    await asyncio.gather(*(limiter.arecord_failure("10.0.0.9") for _ in range(5)))
+    assert await limiter.ablocked("10.0.0.9") is True
+
+
+async def test_require_admin_fails_closed_in_production_and_open_in_dev(
+    repo, settings, make_pipeline, make_app
+):
+    from support import running_client
+
+    prod = settings.model_copy(
+        update={
+            "environment": "production",
+            "admin_token": None,
+            "oidc_audience": None,
+            "scheduler_service_account_email": None,
+        }
+    )
+    prod_app = make_app(repository=repo, pipeline=make_pipeline(repo), settings_override=prod)
+    async with running_client(prod_app) as client:
+        resp = await client.post("/api/v1/telemetry/sync")
+        assert resp.status_code in (401, 503)
+
+    dev = settings.model_copy(
+        update={
+            "environment": "development",
+            "admin_token": None,
+            "oidc_audience": None,
+            "scheduler_service_account_email": None,
+        }
+    )
+    dev_app = make_app(repository=repo, pipeline=make_pipeline(repo), settings_override=dev)
+    async with running_client(dev_app) as client:
+        resp = await client.post("/api/v1/telemetry/sync")
+        assert resp.status_code == 200
+
+
+async def test_officer_login_ignores_client_spoofed_identity(
+    repo, settings, make_pipeline, make_app
+):
+    from mekong_backend.officer_auth import OfficerIdentity, verify_session_identity
+    from support import running_client
+
+    locked = settings.model_copy(update={"admin_token": ADMIN, "officer_passcode": "pass-9"})
+    app = make_app(repository=repo, pipeline=make_pipeline(repo), settings_override=locked)
+    async with running_client(app) as client:
+        resp = await client.post(
+            "/api/v1/officer/login",
+            json={
+                "passcode": "pass-9",
+                "officer_id": "minister@mowram.gov.kh",
+                "email": "spoof@mowram.gov.kh",
+            },
+        )
+        assert resp.status_code == 200
+        identity = verify_session_identity(locked, resp.json()["session"])
+        assert identity == OfficerIdentity(subject="officer", email=None, auth_method="passcode")

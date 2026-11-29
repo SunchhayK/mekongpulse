@@ -30,6 +30,7 @@ log = logging.getLogger("mekongpulse.backend")
 
 SESSION_VERSION = "v1"
 NAMED_SESSION_VERSION = "v2"
+SESSION_KEY_CONTEXT = b"mekongpulse:officer-session:v1"
 LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 60.0
 REPORT_DEDUP_WINDOW_SECONDS = 300.0
@@ -67,14 +68,18 @@ def passcode_matches(settings: Settings, candidate: str) -> bool:
     return hmac.compare_digest(candidate.encode(), expected.encode())
 
 
-def _signing_key(settings: Settings) -> str:
+def _signing_key(settings: Settings) -> bytes:
     if not settings.admin_token:
         raise SignInUnavailable("ADMIN_TOKEN is not configured")
-    return settings.admin_token
+    return hmac.new(
+        settings.admin_token.encode("utf-8"),
+        SESSION_KEY_CONTEXT,
+        hashlib.sha256,
+    ).digest()
 
 
-def _signature(key: str, payload: str) -> str:
-    return hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+def _signature(key: bytes, payload: str) -> str:
+    return hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _b64url_encode(value: str) -> str:
@@ -109,9 +114,10 @@ def verify_session_identity(settings: Settings, token: str | None) -> OfficerIde
     """Return OfficerIdentity when `token` is a valid, unexpired v1 or v2 session."""
     if not token or not settings.admin_token:
         return None
+    key = _signing_key(settings)
     parts = token.split(".")
     if len(parts) == 3 and parts[0] == SESSION_VERSION and parts[1].isdigit():
-        expected = _signature(settings.admin_token, f"{SESSION_VERSION}.{parts[1]}")
+        expected = _signature(key, f"{SESSION_VERSION}.{parts[1]}")
         if hmac.compare_digest(expected.encode(), parts[2].encode()) and int(parts[1]) > int(
             time.time()
         ):
@@ -120,7 +126,7 @@ def verify_session_identity(settings: Settings, token: str | None) -> OfficerIde
 
     if len(parts) == 4 and parts[0] == NAMED_SESSION_VERSION and parts[1].isdigit():
         payload = f"{NAMED_SESSION_VERSION}.{parts[1]}.{parts[2]}"
-        expected = _signature(settings.admin_token, payload)
+        expected = _signature(key, payload)
         if not hmac.compare_digest(expected.encode(), parts[3].encode()):
             return None
         if int(parts[1]) <= int(time.time()):
@@ -227,6 +233,17 @@ async def verify_firebase_id_token(
     email_str = str(email).strip() if email else None
     if not subject and not email_str:
         return None
+
+    has_role_claim = claims.get("officer") is True or claims.get("admin") is True
+    allowed_emails = getattr(settings, "officer_allowed_email_set", set())
+    email_allowed = (
+        bool(email_str)
+        and claims.get("email_verified") is not False
+        and email_str.lower() in allowed_emails
+    )
+    if not has_role_claim and not email_allowed:
+        return None
+
     return OfficerIdentity(
         subject=subject or email_str or "officer",
         email=email_str,
@@ -331,6 +348,7 @@ class PasscodeRateLimiter:
         self._window_seconds = window_seconds
         self._state_store = state_store
         self._failures: dict[str, list[float]] = {}
+        self._lock = asyncio.Lock()
 
     def _recent(self, client_ip: str, now: float) -> list[float]:
         cutoff = now - self._window_seconds
@@ -364,22 +382,28 @@ class PasscodeRateLimiter:
         return len(recent) >= self._max_failures
 
     async def arecord_failure(self, client_ip: str) -> None:
-        if self._state_store is None:
-            self.record_failure(client_ip)
-            return
-        key = f"officer:login_fail:{client_ip}"
-        now = time.time()
-        cutoff = now - self._window_seconds
-        data = await self._state_store.get_json(key)
-        recent = [float(ts) for ts in data if float(ts) > cutoff] if isinstance(data, list) else []
-        recent.append(now)
-        await self._state_store.set_json(key, recent, ttl_seconds=int(self._window_seconds) + 5)
+        async with self._lock:
+            if self._state_store is None:
+                self.record_failure(client_ip)
+                return
+            key = f"officer:login_fail:{client_ip}"
+            now = time.time()
+            cutoff = now - self._window_seconds
+            data = await self._state_store.get_json(key)
+            recent = (
+                [float(ts) for ts in data if float(ts) > cutoff] if isinstance(data, list) else []
+            )
+            recent.append(now)
+            await self._state_store.set_json(
+                key, recent, ttl_seconds=int(self._window_seconds) + 5
+            )
 
     async def areset(self, client_ip: str) -> None:
-        if self._state_store is None:
-            self.reset(client_ip)
-            return
-        await self._state_store.delete(f"officer:login_fail:{client_ip}")
+        async with self._lock:
+            if self._state_store is None:
+                self.reset(client_ip)
+                return
+            await self._state_store.delete(f"officer:login_fail:{client_ip}")
 
 
 class EndpointRateLimiter:

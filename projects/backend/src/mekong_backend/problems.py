@@ -7,6 +7,7 @@ URI, a `status`, a human `detail`, and the request `trace_id` for correlation.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -39,6 +40,7 @@ def problem(
     *,
     type_suffix: str = "about:blank",
     trace_id: str | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     type_uri = (
         type_suffix if type_suffix.startswith("http") else f"{PROBLEM_BASE}/{type_suffix}"
@@ -50,6 +52,7 @@ def problem(
         status_code=status,
         content=body.model_dump(exclude_none=True),
         media_type="application/problem+json",
+        headers=dict(headers) if headers else None,
     )
 
 
