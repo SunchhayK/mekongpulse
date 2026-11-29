@@ -577,18 +577,23 @@ class PostgresRepository:
         crop_type: str = "RICE",
         planting_date: date | None = None,
     ) -> Subscription:
+        ct = CropType(crop_type)
+        effective_stage = None if ct is not CropType.RICE else crop_stage
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
                 INSERT INTO commune_subscriptions(telegram_chat_id, commune_id, crop_stage, crop_type, planting_date)
                 VALUES($1,$2,$3,$4,$5)
                 ON CONFLICT (telegram_chat_id, commune_id) DO UPDATE SET
-                  crop_stage=COALESCE(EXCLUDED.crop_stage, commune_subscriptions.crop_stage),
+                  crop_stage=CASE
+                    WHEN EXCLUDED.crop_type <> 'RICE' THEN NULL
+                    ELSE COALESCE(EXCLUDED.crop_stage, commune_subscriptions.crop_stage)
+                  END,
                   crop_type=COALESCE(EXCLUDED.crop_type, commune_subscriptions.crop_type),
                   planting_date=COALESCE(EXCLUDED.planting_date, commune_subscriptions.planting_date)
                 RETURNING *
                 """,
-                chat_id, commune_id, crop_stage, CropType(crop_type).value, planting_date,
+                chat_id, commune_id, effective_stage, ct.value, planting_date,
             )
         return _subscription_from_row(row)
 

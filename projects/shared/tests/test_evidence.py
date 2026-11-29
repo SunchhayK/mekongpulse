@@ -138,7 +138,7 @@ async def test_clean_series_high_confidence_full_chain(repo, gazetteer, make_pip
     assert "rising" in chain["change"]["text_en"]
     assert "below the alarm stage" in chain["threshold"]["text_en"]
     assert "ADVISORY" in chain["tier"]["text_en"]
-    assert "MONITOR_NORMAL_OPERATIONS" in chain["directive"]["text_en"]
+    assert "ADVISORY_PREPARE_HARVEST" in chain["directive"]["text_en"]
     assert chain["directive"]["text_kh"]
 
     assert body["limitations"]["text_en"] and body["limitations"]["text_kh"]

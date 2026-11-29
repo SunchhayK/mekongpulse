@@ -228,9 +228,9 @@ async def test_risk_reply_attaches_voice_bytes(service, settings, pipeline, repo
 
     real_assess = pipeline.assess_commune
 
-    async def fake_assess(commune_code, crop_stage, *, with_audio=False):
+    async def fake_assess(commune_code, crop_stage, *, with_audio=False, **kwargs):
         assert with_audio is True
-        result = await real_assess(commune_code, crop_stage)
+        result = await real_assess(commune_code, crop_stage, **kwargs)
         return result.model_copy(
             update={
                 "audio": AudioRef(
@@ -486,3 +486,24 @@ async def test_digest_and_adk_tools_surface_forecast_and_confidence(service, rep
     assert "forecast_tier" in ev_out
     assert "forecast_lead_days" in ev_out
     assert "forecast_horizon_days" in ev_out
+
+
+async def test_risk_propagates_subscriber_crop_type_vegetables_and_livestock(service, repo):
+    """FR-02: /risk forwards subscriber crop_type (VEGETABLES, LIVESTOCK) into assess_commune."""
+    await seed_warning_observations(repo)
+
+    # Start as RICE RIPENING, switch to VEGETABLES -> crop_stage cleared and vegetable advice shown
+    await service.subscribe_stage("10", COMMUNE, "RIPENING")
+    await service.callback("10", f"croptype:{COMMUNE}:VEGETABLES")
+    assert repo.subscriptions[("10", COMMUNE)].crop_stage is None
+    veg_reply = await service.risk("10")
+    assert "vegetable" in veg_reply.text.lower()
+    assert "បន្លែ" in veg_reply.text
+    assert "harvest ripened rice" not in veg_reply.text.lower()
+
+    # LIVESTOCK subscriber gets livestock relocation guidance on /risk
+    await service.subscribe("11", f"{COMMUNE} LIVESTOCK")
+    live_reply = await service.risk("11")
+    assert "livestock" in live_reply.text.lower()
+    assert "សត្វពាហនៈ" in live_reply.text
+    assert "harvest ripened rice" not in live_reply.text.lower()

@@ -1205,7 +1205,7 @@ wheels = [
 
 [[package]]
 name = "mekong-backend"
-version = "0.11.0"
+version = "0.12.0"
 source = { editable = "backend" }
 dependencies = [
     { name = "fastapi" },
@@ -1238,7 +1238,7 @@ dev = [
 
 [[package]]
 name = "mekong-bot"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "bot" }
 dependencies = [
     { name = "google-adk" },

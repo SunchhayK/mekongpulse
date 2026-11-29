@@ -17,6 +17,7 @@ from mekong_shared.models import (
     AssessmentResult,
     CommuneRisk,
     CropStage,
+    CropType,
     FieldReport,
     FieldReportStatus,
 )
@@ -33,6 +34,7 @@ router = APIRouter(prefix="/api/v1/communes", tags=["communes"])
 
 class AssessRequest(BaseModel):
     crop_stage: CropStage = CropStage.RIPENING
+    crop_type: CropType = CropType.RICE
     with_audio: bool = False
     force: bool = False
 
@@ -125,6 +127,7 @@ async def assess(commune_code: str, body: AssessRequest, request: Request) -> As
         body.crop_stage,
         with_audio=body.with_audio,
         force_audio=body.force,
+        crop_type=body.crop_type,
     )
     log_event(
         log,
@@ -133,6 +136,7 @@ async def assess(commune_code: str, body: AssessRequest, request: Request) -> As
         commune=commune_code,
         tier=result.risk_tier.value,
         directive=result.directive,
+        crop_type=body.crop_type.value,
         crop_stage=body.crop_stage.value,
         forced=body.force,
     )

@@ -156,17 +156,23 @@ _KH_DIGITS = str.maketrans("0123456789", "០១២៣៤៥៦៧៨៩")
 
 _SPOKEN_ACTION_KH: dict[str, str] = {
     "EMERGENCY_HARVEST_ACCELERATION": "ប្រញាប់ប្រមូលផលស្រូវទុំមុនទឹកលិចស្រែ",
+    "FLOWERING_SUBMERGENCE_PROTECTION": "ការពារស្រូវកំពុងចេញផ្កាកុំឱ្យទឹកលិចកួរ និងផ្អាកការបាចជី",
+    "FLOWERING_ADVISORY_INPUT_HOLD": "ផ្អាកការបាចជី និងពិនិត្យភ្លឺស្រូវកំពុងចេញផ្កា",
     "HOLD_CHEMICAL_FERTILIZER": "ផ្អាកការបាចជីគីមីសិន ព្រោះភ្លៀងធ្ងន់នឹងលាងជីអស់",
     "SLUICE_OPEN": "បើកទ្វារទឹក និងសម្អាតប្រឡាយបង្ហូរទឹកចេញពីស្រែ",
     "PROTECT_ASSETS_HIGH_GROUND": "ផ្លាស់គ្រាប់ពូជ ជី និងសត្វពាហនៈទៅទីទួលខ្ពស់",
     "MULTIDAY_FLOOD_PREPARATION": "ត្រៀមគ្រឿងចក្រច្រូតកាត់ និងសម្អាតប្រឡាយទុកជាមុន",
+    "ADVISORY_PREPARE_HARVEST": "ត្រៀមគ្រឿងចក្រច្រូតកាត់ និងតាមដានកម្រិតទឹកប្រចាំថ្ងៃ",
+    "ADVISORY_WATCH_FIELD_DRAINS": "សម្អាតប្រឡាយបង្ហូរទឹក និងតាមដានព័ត៌មានទឹកប្រចាំថ្ងៃ",
     "MONITOR_NORMAL_OPERATIONS": "បន្តការងារកសិកម្មធម្មតាបានដោយសុវត្ថិភាព",
     "VEGETABLE_EARLY_HARVEST": "ប្រញាប់ប្រមូលផលបន្លែនៅមាត់ទន្លេមុនទឹកលិចរង",
     "VEGETABLE_RAISED_BED_DRAINAGE": "សម្អាតប្រឡាយបង្ហូរទឹក និងលើកម៉ាស៊ីនបូមទឹកទៅទីខ្ពស់",
     "VEGETABLE_HOLD_SPRAY_AND_MULCH": "ផ្អាកការបាចជី និងគ្របការពារកូនបន្លែពីភ្លៀងធ្ងន់",
+    "VEGETABLE_ADVISORY_WATCH": "សម្អាតចន្លោះរងបន្លែ និងតាមដានកម្រិតទឹកជាប្រចាំ",
     "LIVESTOCK_EVACUATE_HIGH_GROUND": "ជម្លៀសសត្វពាហនៈទៅទីទួលសុវត្ថិភាពជាបន្ទាន់",
     "LIVESTOCK_PREPARE_RELOCATION": "ត្រៀមផ្លូវជម្លៀសសត្វ និងស្តុកចំណីស្ងួតនៅទីខ្ពស់",
     "LIVESTOCK_SECURE_SHELTER_AND_WATER": "លើកទ្រុងសត្វឱ្យខ្ពស់ និងស្តុកទឹកស្អាតទុកជាមុន",
+    "LIVESTOCK_ADVISORY_WATCH": "ពិនិត្យផ្លូវផ្លាស់ទីសត្វ និងត្រៀមចំណីស្ងួតបម្រុង",
 }
 
 _POLISH_CACHE_TTL_SECONDS = 24 * 3600

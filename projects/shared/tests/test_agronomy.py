@@ -43,9 +43,12 @@ def test_light_rain_does_not_trigger_hold():
 
 
 def test_ripening_heavy_rain_does_not_hold_fertilizer():
-    """Fertilizer advice targets young rice; ripening rice gets harvest guidance."""
+    """Fertilizer advice targets young rice; ripening rice gets harvest readiness guidance."""
     directives = engine.evaluate(RiskTier.ADVISORY, CropStage.RIPENING, rain_48h_mm=65.0)
-    assert [d.action_code for d in directives] == ["MONITOR_NORMAL_OPERATIONS"]
+    codes = [d.action_code for d in directives]
+    assert "HOLD_CHEMICAL_FERTILIZER" not in codes
+    assert "MONITOR_NORMAL_OPERATIONS" not in codes
+    assert codes == ["ADVISORY_PREPARE_HARVEST"]
 
 
 def test_normal_operations_monitor_only():
@@ -80,7 +83,7 @@ def test_danger_tillering_includes_sluice_but_no_harvest():
 def test_warning_non_ripening_still_sluice():
     directives = engine.evaluate(RiskTier.WARNING, CropStage.FLOWERING)
     codes = [d.action_code for d in directives]
-    assert codes == ["SLUICE_OPEN"]
+    assert codes == ["FLOWERING_SUBMERGENCE_PROTECTION", "SLUICE_OPEN"]
 
 
 def test_all_khmer_strings_present():
@@ -195,3 +198,308 @@ def test_multiday_forecast_adds_early_preparation_directive():
         rain_7d_mm=210.0,
     )
     assert any(d.action_code == "MULTIDAY_FLOOD_PREPARATION" for d in heavy_rain_only)
+
+
+def test_volumetric_soil_saturation_threshold_and_khmer_interpolation():
+    """FR-02: volumetric saturation >= 42% triggers clause; Khmer interpolates rain & lead time."""
+    from mekong_shared.models import CropType
+
+    sat_directives = engine.evaluate(
+        RiskTier.ADVISORY,
+        CropStage.VEGETATIVE,
+        rain_48h_mm=65.0,
+        soil_moisture_pct=44.0,
+    )
+    hold_sat = next(d for d in sat_directives if d.action_code == "HOLD_CHEMICAL_FERTILIZER")
+    assert "saturation" in hold_sat.instruction_en.lower()
+    assert "65" in hold_sat.instruction_kh
+    assert "ឆ្អែត" in hold_sat.instruction_kh
+
+    dry_directives = engine.evaluate(
+        RiskTier.ADVISORY,
+        CropStage.VEGETATIVE,
+        rain_48h_mm=65.0,
+        soil_moisture_pct=30.0,
+    )
+    hold_dry = next(d for d in dry_directives if d.action_code == "HOLD_CHEMICAL_FERTILIZER")
+    assert "saturation" not in hold_dry.instruction_en.lower()
+    assert "65" in hold_dry.instruction_kh
+    assert "ឆ្អែត" not in hold_dry.instruction_kh
+
+    harvest = primary_directive(
+        engine.evaluate(RiskTier.WARNING, CropStage.RIPENING, lead_time_hours=48)
+    )
+    assert "48" in harvest.instruction_kh
+
+    veg = engine.evaluate(
+        RiskTier.WARNING,
+        CropStage.VEGETATIVE,
+        rain_48h_mm=72.0,
+        lead_time_hours=18,
+        crop_type=CropType.VEGETABLES,
+    )
+    veg_harvest = next(d for d in veg if d.action_code == "VEGETABLE_EARLY_HARVEST")
+    veg_spray = next(d for d in veg if d.action_code == "VEGETABLE_HOLD_SPRAY_AND_MULCH")
+    assert "18" in veg_harvest.instruction_kh
+    assert "72" in veg_spray.instruction_kh
+
+    live = engine.evaluate(
+        RiskTier.DANGER,
+        CropStage.RIPENING,
+        lead_time_hours=12,
+        crop_type=CropType.LIVESTOCK,
+    )
+    evac = next(d for d in live if d.action_code == "LIVESTOCK_EVACUATE_HIGH_GROUND")
+    assert "12" in evac.instruction_kh
+
+
+def test_flowering_rice_dedicated_directives_on_advisory_warning_danger():
+    """FR-02: FLOWERING rice receives dedicated submergence/input-hold directives."""
+    adv = engine.evaluate(RiskTier.ADVISORY, CropStage.FLOWERING, rain_48h_mm=10.0)
+    adv_codes = [d.action_code for d in adv]
+    assert "MONITOR_NORMAL_OPERATIONS" not in adv_codes
+    assert any("FLOWERING" in c for c in adv_codes)
+
+    warn = engine.evaluate(RiskTier.WARNING, CropStage.FLOWERING, lead_time_hours=24)
+    warn_codes = [d.action_code for d in warn]
+    assert any("FLOWERING" in c for c in warn_codes)
+    assert "SLUICE_OPEN" in warn_codes
+    assert "24" in primary_directive(warn).instruction_en
+    assert "24" in primary_directive(warn).instruction_kh
+
+    danger = engine.evaluate(RiskTier.DANGER, CropStage.FLOWERING, lead_time_hours=8)
+    danger_codes = [d.action_code for d in danger]
+    assert any("FLOWERING" in c for c in danger_codes)
+    assert "SLUICE_OPEN" in danger_codes
+    assert "PROTECT_ASSETS_HIGH_GROUND" in danger_codes
+
+
+def test_advisory_never_emits_monitor_normal_operations():
+    """FR-02: ADVISORY tier never emits MONITOR_NORMAL_OPERATIONS for any crop or stage."""
+    import re
+    from mekong_shared.models import CropType
+
+    for stage in CropStage:
+        for rain in (0.0, 20.0):
+            directives = engine.evaluate(
+                RiskTier.ADVISORY, stage, rain_48h_mm=rain, crop_type=CropType.RICE
+            )
+            assert directives
+            assert all(d.action_code != "MONITOR_NORMAL_OPERATIONS" for d in directives), (
+                f"ADVISORY rice/{stage} rain={rain} emitted MONITOR_NORMAL_OPERATIONS"
+            )
+            for d in directives:
+                assert not re.search(r"[A-Za-z]", d.instruction_kh)
+                assert not re.search(r"[A-Za-z]", d.title_kh)
+
+    for crop_type in (CropType.VEGETABLES, CropType.LIVESTOCK):
+        for rain in (0.0, 20.0):
+            directives = engine.evaluate(
+                RiskTier.ADVISORY,
+                CropStage.RIPENING,
+                rain_48h_mm=rain,
+                crop_type=crop_type,
+            )
+            assert directives
+            assert all(d.action_code != "MONITOR_NORMAL_OPERATIONS" for d in directives), (
+                f"ADVISORY {crop_type} rain={rain} emitted MONITOR_NORMAL_OPERATIONS"
+            )
+            for d in directives:
+                assert not re.search(r"[A-Za-z]", d.instruction_kh)
+                assert not re.search(r"[A-Za-z]", d.title_kh)
+
+
+def test_multiday_prep_extends_to_14_days_and_livestock_uses_rain_7d():
+    """FR-02: multiday prep covers 3..14 lead days and livestock receives rain_7d_mm."""
+    from mekong_shared.models import CropType
+
+    day10 = engine.evaluate(
+        RiskTier.NORMAL,
+        CropStage.RIPENING,
+        forecast_tier=RiskTier.WARNING,
+        forecast_lead_days=10,
+    )
+    assert any(d.action_code == "MULTIDAY_FLOOD_PREPARATION" for d in day10)
+
+    day14 = engine.evaluate(
+        RiskTier.NORMAL,
+        CropStage.RIPENING,
+        forecast_tier=RiskTier.DANGER,
+        forecast_lead_days=14,
+    )
+    assert any(d.action_code == "MULTIDAY_FLOOD_PREPARATION" for d in day14)
+
+    day15 = engine.evaluate(
+        RiskTier.NORMAL,
+        CropStage.RIPENING,
+        forecast_tier=RiskTier.WARNING,
+        forecast_lead_days=15,
+    )
+    assert all(d.action_code != "MULTIDAY_FLOOD_PREPARATION" for d in day15)
+
+    livestock_rain = engine.evaluate(
+        RiskTier.NORMAL,
+        CropStage.RIPENING,
+        crop_type=CropType.LIVESTOCK,
+        rain_7d_mm=200.0,
+    )
+    assert any(d.action_code == "MULTIDAY_FLOOD_PREPARATION" for d in livestock_rain)
+
+
+def test_stage_for_planting_date_handles_future_dates_cleanly():
+    """FR-02: future planting dates (days < 0) return None and are skipped by find_stage_advances."""
+    from datetime import date
+    from mekong_shared.agronomy import stage_for_planting_date
+    from mekong_shared.digest import find_stage_advances
+    from mekong_shared.models import CropType, Subscription
+
+    today = date(2026, 10, 16)
+    assert stage_for_planting_date(date(2026, 10, 20), today) is None
+
+    subs = [
+        Subscription(
+            telegram_chat_id="future-none",
+            commune_id="080404",
+            crop_stage=None,
+            crop_type=CropType.RICE,
+            planting_date=date(2026, 10, 25),
+        ),
+        Subscription(
+            telegram_chat_id="no-downgrade",
+            commune_id="080404",
+            crop_stage=CropStage.RIPENING,
+            crop_type=CropType.RICE,
+            planting_date=date(2026, 9, 6),  # 40d -> VEGETATIVE, must not downgrade
+        ),
+    ]
+    assert find_stage_advances(subs, today) == []
+
+
+async def test_adk_evaluate_crop_directive_propagates_crop_type(
+    repo, settings, make_pipeline, gazetteer
+):
+    """FR-02: adk_tools.evaluate_crop_directive accepts and forwards crop_type."""
+    from datetime import datetime, timezone
+    from mekong_shared.adk_tools import AdvisorToolContext, AdvisorTools
+    from mekong_shared.models import StationSnapshot
+    from mekong_shared.stations import load_stations
+    from support import healthy_handlers
+
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    for cfg in stations.values():
+        await repo.save_observation(
+            StationSnapshot(
+                station_id=cfg.id,
+                name=cfg.name_en,
+                river=cfg.river,
+                level_m=cfg.alarm_stage_m + 0.3,
+                alarm_stage_m=cfg.alarm_stage_m,
+                flood_stage_m=cfg.flood_stage_m,
+                rate_of_rise_m_per_hr=0.0,
+                recorded_at=datetime.now(timezone.utc),
+            )
+        )
+    tools = AdvisorTools(AdvisorToolContext(make_pipeline(repo, healthy_handlers())))
+
+    veg = await tools.evaluate_crop_directive("030502", "RIPENING", crop_type="VEGETABLES")
+    assert veg["primary_directive"] == "VEGETABLE_EARLY_HARVEST"
+
+    live = await tools.evaluate_crop_directive("030502", "RIPENING", crop_type="LIVESTOCK")
+    assert live["primary_directive"] == "LIVESTOCK_PREPARE_RELOCATION"
+
+    bad = await tools.evaluate_crop_directive("030502", "RIPENING", crop_type="BANANAS")
+    assert "error" in bad
+
+
+async def test_switching_rice_to_vegetables_clears_crop_stage_in_all_repos():
+    """FR-02: switching RICE (RIPENING) -> VEGETABLES clears crop_stage in Memory/Firestore/Postgres."""
+    from datetime import datetime, timezone
+    from mekong_shared.memory_repo import MemoryRepository
+    from mekong_shared.models import CropType
+    from mekong_shared.postgres_repo import PostgresRepository
+    from test_firestore_repo import _make_repo
+
+    # 1. MemoryRepository
+    mem = MemoryRepository()
+    s1 = await mem.upsert_subscription("u1", "080404", "RIPENING", crop_type="RICE")
+    assert s1.crop_stage is CropStage.RIPENING
+    s2 = await mem.upsert_subscription("u1", "080404", None, crop_type="VEGETABLES")
+    assert s2.crop_type is CropType.VEGETABLES
+    assert s2.crop_stage is None
+
+    # 2. FirestoreRepository (also preserves subscribed_at on update)
+    fs_repo, client = _make_repo()
+    fs1 = await fs_repo.upsert_subscription("u1", "080404", "RIPENING", crop_type="RICE")
+    orig_ts = datetime(2026, 7, 1, 0, 0, tzinfo=timezone.utc)
+    client.store["commune_subscriptions/u1_080404"]["subscribed_at"] = orig_ts
+    fs2 = await fs_repo.upsert_subscription("u1", "080404", None, crop_type="VEGETABLES")
+    assert fs1.crop_stage is CropStage.RIPENING
+    assert fs2.crop_type is CropType.VEGETABLES
+    assert fs2.crop_stage is None
+    assert fs2.subscribed_at == orig_ts
+
+    # 3. PostgresRepository (verify SQL ON CONFLICT clears crop_stage when crop_type != 'RICE')
+    captured: list[tuple[str, tuple]] = []
+
+    class _FakeConn:
+        def __init__(self) -> None:
+            self.rows: dict[tuple[str, str], dict] = {}
+
+        async def fetchrow(self, sql: str, *args):
+            captured.append((sql, args))
+            chat_id, commune_id, stage, ctype, pdate = args
+            key = (chat_id, commune_id)
+            existing = self.rows.get(key)
+            if existing is None:
+                row = {
+                    "id": 1,
+                    "telegram_chat_id": chat_id,
+                    "commune_id": commune_id,
+                    "crop_stage": stage,
+                    "crop_type": ctype,
+                    "planting_date": pdate,
+                    "subscribed_at": datetime.now(timezone.utc),
+                    "last_notified_at": None,
+                    "last_notified_risk_tier": None,
+                }
+            else:
+                # Simulate the SQL ON CONFLICT semantics faithfully based on whether SQL handles non-RICE
+                if "WHEN EXCLUDED.crop_type <> 'RICE' THEN NULL" in " ".join(sql.split()):
+                    new_stage = None if ctype != "RICE" else (stage or existing["crop_stage"])
+                else:
+                    new_stage = stage if stage is not None else existing["crop_stage"]
+                row = {
+                    **existing,
+                    "crop_stage": new_stage,
+                    "crop_type": ctype or existing["crop_type"],
+                    "planting_date": pdate if pdate is not None else existing["planting_date"],
+                }
+            self.rows[key] = row
+            return row
+
+    class _Acquire:
+        def __init__(self, conn) -> None:
+            self._conn = conn
+
+        async def __aenter__(self):
+            return self._conn
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _FakePool:
+        def __init__(self) -> None:
+            self.conn = _FakeConn()
+
+        def acquire(self):
+            return _Acquire(self.conn)
+
+    pg = PostgresRepository("postgresql://unused")
+    pg._pool = _FakePool()  # type: ignore[assignment]
+    pg1 = await pg.upsert_subscription("u1", "080404", "RIPENING", crop_type="RICE")
+    assert pg1.crop_stage is CropStage.RIPENING
+    pg2 = await pg.upsert_subscription("u1", "080404", None, crop_type="VEGETABLES")
+    assert pg2.crop_type is CropType.VEGETABLES
+    assert pg2.crop_stage is None
+    assert "EXCLUDED.crop_type <> 'RICE'" in " ".join(captured[-1][0].split())

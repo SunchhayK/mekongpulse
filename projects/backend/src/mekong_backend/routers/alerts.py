@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from mekong_shared.agronomy import stage_for_planting_date
+from mekong_shared.digest import find_stage_advances
 from mekong_shared.logging_utils import log_event
-from mekong_shared.models import CropType, RiskTier
+from mekong_shared.models import RiskTier
 
 from ..deps import require_admin
 
@@ -77,18 +77,15 @@ async def stage_advance(request: Request) -> dict:
     repo = request.app.state.repo
     gazetteer = request.app.state.pipeline.gazetteer
     telegram_app = getattr(request.app.state, "telegram_app", None)
-    today = date.today()
 
     subs = await repo.list_all_subscriptions()
     advancements: list[dict] = []
     prompted = 0
 
-    for sub in subs:
-        if sub.crop_type != CropType.RICE or sub.planting_date is None:
-            continue
-        recommended = stage_for_planting_date(sub.planting_date, today=today)
-        if sub.crop_stage == recommended:
-            continue
+    for advance in find_stage_advances(subs):
+        sub = advance.subscription
+        recommended = advance.suggested_stage
+        assert sub.planting_date is not None
 
         commune = gazetteer.get(sub.commune_id)
         commune_label = (
