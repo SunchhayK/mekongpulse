@@ -50,12 +50,15 @@ class _FakeAsyncRedis:
             raise ConnectionError("redis down")
         return self.data.get(key)
 
-    async def set(self, key: str, value: str, ex: int | None = None):
+    async def set(self, key: str, value: str, ex: int | None = None, nx: bool = False):
         if self.fail:
             raise ConnectionError("redis down")
+        if nx and key in self.data:
+            return False
         self.data[key] = value
         if ex is not None:
             self.ttls[key] = ex
+        return True
 
     async def delete(self, key: str):
         if self.fail:
@@ -104,3 +107,23 @@ async def test_redis_state_store_operations_and_fallback():
 def test_create_state_store_defaults_to_in_memory():
     store = create_state_store(Settings(redis_url=None))
     assert isinstance(store, InMemoryStateStore)
+
+
+async def test_state_store_acquire_and_release_lock_enforces_single_flight():
+    now = [100.0]
+    mem = InMemoryStateStore(clock=lambda: now[0])
+    assert await mem.acquire_lock("patrol:lock", "tok-1", ttl_seconds=30.0) is True
+    assert await mem.acquire_lock("patrol:lock", "tok-2", ttl_seconds=30.0) is False
+    assert await mem.release_lock("patrol:lock", "tok-2") is False  # wrong owner
+    assert await mem.release_lock("patrol:lock", "tok-1") is True
+    assert await mem.acquire_lock("patrol:lock", "tok-2", ttl_seconds=30.0) is True
+    now[0] += 31.0  # expired lock can be re-acquired
+    assert await mem.acquire_lock("patrol:lock", "tok-3", ttl_seconds=30.0) is True
+
+    client = _FakeAsyncRedis()
+    redis_store = RedisStateStore(client)
+    assert await redis_store.acquire_lock("patrol:lock", "r1", ttl_seconds=60.0) is True
+    assert await redis_store.acquire_lock("patrol:lock", "r2", ttl_seconds=60.0) is False
+    assert await redis_store.release_lock("patrol:lock", "r2") is False
+    assert await redis_store.release_lock("patrol:lock", "r1") is True
+    assert await redis_store.acquire_lock("patrol:lock", "r2", ttl_seconds=60.0) is True

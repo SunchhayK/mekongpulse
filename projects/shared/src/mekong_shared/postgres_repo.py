@@ -19,6 +19,7 @@ from .models import (
     CommuneCalibration,
     CommuneRisk,
     ConversationTurn,
+    CropStage,
     CropType,
     DailyForecastPoint,
     DailyWeatherPoint,
@@ -213,6 +214,8 @@ ALTER TABLE communes ADD COLUMN IF NOT EXISTS daily_outlook jsonb;
 ALTER TABLE weather_forecasts ADD COLUMN IF NOT EXISTS forecast_meta jsonb;
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS crop_type text NOT NULL DEFAULT 'RICE';
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS planting_date date;
+ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_type text;
+ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_stage text;
 CREATE TABLE IF NOT EXISTS commune_calibrations(
   commune_code text PRIMARY KEY REFERENCES communes(code),
   levee_margin_m double precision NOT NULL,
@@ -639,16 +642,36 @@ class PostgresRepository:
             )
         return run.model_copy(update={"id": run_id})
 
+    async def update_patrol_run(self, run: PatrolRun) -> PatrolRun:
+        if run.id is None:
+            return await self.save_patrol_run(run)
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE sentinel_patrol_runs
+                SET stations_polled=$2, communes_evaluated=$3,
+                    alerts_dispatched_count=$4, execution_duration_ms=$5
+                WHERE id=$1
+                """,
+                run.id, run.stations_polled, run.communes_evaluated,
+                run.alerts_dispatched_count, run.execution_duration_ms,
+            )
+        return run
+
     async def save_sentinel_alert(self, alert: SentinelAlert) -> None:
         async with self.pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO sentinel_alerts(patrol_run_id, commune_id, station_id, risk_tier,
-                  lead_time_hours, directive_title, bulletin_text, audio_url, dispatched_at, recipients_count)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                  lead_time_hours, crop_type, crop_stage, directive_title, bulletin_text,
+                  audio_url, dispatched_at, recipients_count)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
                 """,
                 alert.patrol_run_id, alert.commune_id, alert.station_id, alert.risk_tier.value,
-                alert.lead_time_hours, alert.directive_title, alert.bulletin_text, alert.audio_url,
+                alert.lead_time_hours,
+                alert.crop_type.value if alert.crop_type is not None else None,
+                alert.crop_stage.value if alert.crop_stage is not None else None,
+                alert.directive_title, alert.bulletin_text, alert.audio_url,
                 alert.dispatched_at, alert.recipients_count,
             )
 
@@ -922,7 +945,10 @@ def _sentinel_alert_from_row(row: asyncpg.Record) -> SentinelAlert:
     return SentinelAlert(
         id=row["id"], patrol_run_id=row["patrol_run_id"], commune_id=row["commune_id"],
         station_id=row["station_id"], risk_tier=RiskTier(row["risk_tier"]),
-        lead_time_hours=row["lead_time_hours"], directive_title=row["directive_title"] or "",
+        lead_time_hours=row["lead_time_hours"],
+        crop_type=CropType(row["crop_type"]) if row.get("crop_type") else None,
+        crop_stage=CropStage(row["crop_stage"]) if row.get("crop_stage") else None,
+        directive_title=row["directive_title"] or "",
         bulletin_text=row["bulletin_text"] or "", audio_url=row["audio_url"],
         dispatched_at=row["dispatched_at"], recipients_count=row["recipients_count"],
     )

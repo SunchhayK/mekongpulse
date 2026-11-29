@@ -2,6 +2,27 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.24.0] — 2026-11-29
+
+Hardened MekongSentinel patrol orchestration and Telegram alert fan-out (FR-06) with single-flight patrol locking, pre-persisted `patrol_run_id` assignment, `(crop_type, crop_stage)`-scoped Cloud Tasks deduplication, delivery-confirmed subscriber notification tracking, bounded Telegram `429 RetryAfter` retries, automatic `Forbidden` subscription pruning, and tag-safe HTML truncation with plain-text fallback on `BadRequest`. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `frontend` — 0.17.0.
+
+### Added
+
+- `shared` — 0.17.0 (`cache.py`, `models.py`, `repository.py`, `memory_repo.py`, `postgres_repo.py`, `firestore_repo.py`, `sentinel.py`):
+  - Added atomic `acquire_lock()` / `release_lock()` on `StateStore` (`InMemoryStateStore` and `RedisStateStore`) and a single-flight lock in `SentinelPatrol.run()` (released in `finally`) to prevent concurrent patrols from double-dispatching alerts.
+  - Added optional `crop_type` and `crop_stage` metadata on `SentinelAlert`, `update_patrol_run()` across all repository adapters, and int-compatible `DispatchResult` carrying exact `delivered_chat_ids`, `failed_chat_ids`, and `pruned_chat_ids`.
+- `bot` — 0.10.0 (`dispatcher.py`):
+  - Added tag-aware Telegram HTML truncation (`_render_safe_telegram_html()`) and plain-text fallback (`_markdown_to_plain_text()`) on Telegram `BadRequest` entity-parse errors for text, voice captions, and channel broadcasts.
+  - Added bounded async retry on Telegram `429 RetryAfter` (supporting numeric and `timedelta` delays) and automatic dead-chat subscription pruning via `repo.remove_subscription()` on Telegram `Forbidden` without aborting the batch.
+
+### Changed
+
+- `shared` — 0.17.0 (`sentinel.py`): persisted `PatrolRun` before dispatch so every `SentinelAlert` carries a real non-`None` `patrol_run_id`, grouped subscribers by `(crop_type, crop_stage)` across rice stages and non-rice profiles (`VEGETABLES`, `LIVESTOCK`), and restricted `touch_notified()` to subscribers whose delivery succeeded.
+- `bot` — 0.10.0 (`dispatcher.py`): included `crop_type` and `crop_stage` in Cloud Tasks dispatch `dedup_key`s so multi-stage/multi-crop batches for the same commune never collide, and returned `DispatchResult` from `dispatch_alert_batch()` and `make_telegram_dispatcher()`.
+- `backend` — 0.12.0 (`app.py`, `routers/patrol.py`): shared the app `StateStore` across `Pipeline` and `SentinelPatrol` and handled locked/overlapping `POST /api/v1/patrol/run` requests cleanly with a `skipped` response (`status: "skipped"`, `skipped: true`, `watch_runs_queued: 0`).
+
 ## [0.23.0] — 2026-11-29
 
 Added an interactive commune geographic state & satellite flood-extent view powered by Google Earth Engine (Sentinel-1 SAR all-weather flood detection, Google Dynamic World 10m surface water/flooded vegetation, and Sentinel-2 Harmonized recent optical imagery) clipped to each commune's official boundary polygon over a Google Maps satellite/hybrid basemap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
