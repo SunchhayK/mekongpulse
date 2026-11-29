@@ -46,9 +46,14 @@ def get_endpoint_limiter(request: Request) -> EndpointRateLimiter:
 
 
 def client_ip_for(request: Request) -> str:
+    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+    if cf_ip:
+        return cf_ip
     forwarded = request.headers.get("x-forwarded-for", "").strip()
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        hops = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if hops:
+            return hops[-1]
     return request.client.host if request.client else "unknown"
 
 
@@ -56,8 +61,9 @@ async def require_admin(request: Request) -> None:
     """Bearer gate for scheduler/admin endpoints.
 
     Open in development when neither ADMIN_TOKEN nor OIDC audience/service account
-    is configured; enforced everywhere else. Accepts either the configured static
-    ADMIN_TOKEN or a verified Cloud Scheduler OIDC bearer token.
+    is configured; fails closed in production and enforced whenever configured.
+    Accepts either the configured static ADMIN_TOKEN or a verified Cloud Scheduler
+    OIDC bearer token.
     """
     settings: Settings = request.app.state.settings
     oidc_audience = getattr(settings, "oidc_audience", None)
@@ -66,6 +72,11 @@ async def require_admin(request: Request) -> None:
     oidc_enabled = bool(oidc_audience or scheduler_sa or oidc_verifier is not None)
 
     if not settings.admin_token and not oidc_enabled:
+        if settings.is_production:
+            raise HTTPException(
+                status_code=503,
+                detail="Admin authentication is not configured in production",
+            )
         return
 
     authorization = request.headers.get("authorization", "")

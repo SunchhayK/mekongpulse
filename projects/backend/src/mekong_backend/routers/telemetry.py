@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import math
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from mekong_shared.logging_utils import log_event
@@ -130,7 +130,11 @@ def _anchor_forecast_series(
 
 
 @router.get("/hydrograph/{station_id}")
-async def hydrograph(station_id: str, request: Request, hours: int = 168) -> dict:
+async def hydrograph(
+    station_id: str,
+    request: Request,
+    hours: int = Query(default=168, ge=1, le=720),
+) -> dict:
     repo = request.app.state.repo
     points = await repo.telemetry_series(station_id, hours=hours)
 

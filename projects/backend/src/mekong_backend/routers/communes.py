@@ -7,8 +7,8 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
 
 from mekong_shared.earth_engine import CommuneSatelliteState
 from mekong_shared.evidence import EvidencePayload, build_evidence
@@ -39,8 +39,8 @@ class AssessRequest(BaseModel):
 
 class FieldReportCreate(BaseModel):
     status: FieldReportStatus
-    note: str | None = None
-    reporter_label: str | None = None
+    note: str | None = Field(default=None, max_length=1000)
+    reporter_label: str | None = Field(default=None, max_length=120)
 
 
 class FieldReportList(BaseModel):
@@ -84,9 +84,13 @@ async def resolve(request: Request, lat: float, lng: float) -> dict:
 
 
 @router.get("/search")
-async def search(request: Request, q: str, limit: int = 10) -> list[CommuneSummary]:
+async def search(
+    request: Request,
+    q: str = Query(min_length=1, max_length=120),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> list[CommuneSummary]:
     gazetteer = request.app.state.pipeline.gazetteer
-    hits = gazetteer.search(q, limit=max(1, min(limit, 50)))
+    hits = gazetteer.search(q, limit=limit)
     return [
         CommuneSummary(
             commune_code=c.code,
@@ -105,6 +109,48 @@ async def search(request: Request, q: str, limit: int = 10) -> list[CommuneSumma
 @router.post("/{commune_code}/assess")
 async def assess(commune_code: str, body: AssessRequest, request: Request) -> AssessmentResult:
     settings = request.app.state.settings
+    trace_id = getattr(request.state, "trace_id", None)
+    limiter = get_endpoint_limiter(request)
+    client_ip = client_ip_for(request)
+    assess_limit = getattr(settings, "assess_rate_limit_per_min", 30)
+    if not await limiter.allow("commune_assess", client_ip, limit=assess_limit, window_seconds=60):
+        log_event(
+            log,
+            "ASSESSMENT_RATE_LIMITED",
+            trace_id=trace_id,
+            commune=commune_code,
+            client=client_ip,
+            with_audio=body.with_audio,
+        )
+        return problem(
+            429,
+            "Too many assessment requests",
+            "Rate limit exceeded for commune assessments; please try again shortly.",
+            type_suffix="rate-limited",
+            trace_id=trace_id,
+            headers={"Retry-After": "60"},
+        )
+    if body.with_audio:
+        audio_limit = getattr(settings, "assess_audio_rate_limit_per_min", 10)
+        if not await limiter.allow(
+            "commune_assess_audio", client_ip, limit=audio_limit, window_seconds=60
+        ):
+            log_event(
+                log,
+                "ASSESSMENT_RATE_LIMITED",
+                trace_id=trace_id,
+                commune=commune_code,
+                client=client_ip,
+                with_audio=True,
+            )
+            return problem(
+                429,
+                "Too many audio assessment requests",
+                "Rate limit exceeded for audio briefings; please try again shortly.",
+                type_suffix="rate-limited",
+                trace_id=trace_id,
+                headers={"Retry-After": "60"},
+            )
     if body.force:
         identity = await resolve_officer_identity(
             settings,
@@ -117,7 +163,7 @@ async def assess(commune_code: str, body: AssessRequest, request: Request) -> As
                 "Officer authorization required",
                 "Sign in on the assistant page to regenerate the cached briefing.",
                 type_suffix="officer-auth-required",
-                trace_id=getattr(request.state, "trace_id", None),
+                trace_id=trace_id,
             )
     pipeline = request.app.state.pipeline
     result = await pipeline.assess_commune(
@@ -185,6 +231,7 @@ async def create_field_report(
                 "Rate limit exceeded for field report submissions; please wait before submitting again.",
                 type_suffix="rate-limited",
                 trace_id=trace_id,
+                headers={"Retry-After": "60"},
             )
         if await limiter.check_and_mark_duplicate(
             commune_code=commune_code,
@@ -243,13 +290,34 @@ async def list_field_reports(
 @router.get("/{commune_code}/satellite")
 async def commune_satellite(commune_code: str, request: Request) -> CommuneSatelliteState:
     """Commune boundary geometry + Google Earth Engine satellite/flood overlays."""
+    settings = request.app.state.settings
+    trace_id = getattr(request.state, "trace_id", None)
+    limiter = get_endpoint_limiter(request)
+    client_ip = client_ip_for(request)
+    limit = getattr(settings, "satellite_rate_limit_per_min", 15)
+    if not await limiter.allow("commune_satellite", client_ip, limit=limit, window_seconds=60):
+        log_event(
+            log,
+            "COMMUNE_SATELLITE_RATE_LIMITED",
+            trace_id=trace_id,
+            commune=commune_code,
+            client=client_ip,
+        )
+        return problem(
+            429,
+            "Too many satellite requests",
+            "Rate limit exceeded for satellite views; please try again shortly.",
+            type_suffix="rate-limited",
+            trace_id=trace_id,
+            headers={"Retry-After": "60"},
+        )
     service = request.app.state.earth_engine
     gazetteer = request.app.state.pipeline.gazetteer
     state = await service.get_commune_satellite(gazetteer, commune_code)
     log_event(
         log,
         "COMMUNE_SATELLITE_VIEWED",
-        trace_id=getattr(request.state, "trace_id", None),
+        trace_id=trace_id,
         commune=commune_code,
         gee_status=state.gee_status,
         cached=state.cached,

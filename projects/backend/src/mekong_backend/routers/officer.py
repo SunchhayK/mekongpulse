@@ -210,6 +210,7 @@ async def officer_login(request: Request, body: LoginRequest) -> dict:
             "Too many failed passcode attempts; try again later",
             type_suffix="too-many-attempts",
             trace_id=trace_id,
+            headers={"Retry-After": "60"},
         )
 
     if not passcode_matches(settings, body.passcode):
@@ -224,7 +225,18 @@ async def officer_login(request: Request, body: LoginRequest) -> dict:
         )
 
     await limiter.areset(client_ip)
-    officer_label = (body.email or body.officer_id or "").strip() or None
+    # Never trust client-supplied officer_id/email on passcode login; bind only
+    # verified identity (if a verified bearer identity is present) or anonymous officer.
+    verified_identity = await resolve_officer_identity(
+        settings,
+        request.headers,
+        firebase_verifier=getattr(request.app.state, "firebase_verifier", None),
+    )
+    officer_label = (
+        verified_identity.label
+        if verified_identity is not None and verified_identity.auth_method == "firebase"
+        else None
+    )
     token, expires_at = issue_session(settings, officer_id=officer_label)
     log_event(
         log,
@@ -259,6 +271,7 @@ async def advisor(request: Request, body: AdvisorRequest) -> dict:
             "Rate limit exceeded for advisor requests; please try again shortly.",
             type_suffix="rate-limited",
             trace_id=trace_id,
+            headers={"Retry-After": "60"},
         )
 
     context = AdvisorToolContext(
@@ -316,6 +329,7 @@ async def transcribe(request: Request, body: TranscribeRequest) -> dict:
             "Rate limit exceeded for voice transcription; please try again shortly.",
             type_suffix="rate-limited",
             trace_id=trace_id,
+            headers={"Retry-After": "60"},
         )
     try:
         audio = base64.b64decode(body.audio_base64, validate=True)

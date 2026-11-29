@@ -93,3 +93,41 @@ async def test_webhook_malformed_payload_is_400(
         )
         assert response.status_code == 400
         assert response.json()["type"].endswith("bad-request")
+
+
+async def test_webhook_secret_uses_hmac_compare_digest(
+    repo, settings, make_pipeline, make_app, fake_telegram, monkeypatch
+):
+    import hmac
+
+    calls: list[tuple[bytes | str, bytes | str]] = []
+    real_compare = hmac.compare_digest
+
+    def spy_compare(a, b):
+        calls.append((a, b))
+        return real_compare(a, b)
+
+    monkeypatch.setattr(hmac, "compare_digest", spy_compare)
+
+    secured = settings.model_copy(update={"telegram_webhook_secret": "s3cret"})
+    app = make_app(
+        repository=repo,
+        pipeline=make_pipeline(repo),
+        settings_override=secured,
+        telegram_app=fake_telegram,
+    )
+    async with running_client(app) as client:
+        bad = await client.post(
+            "/api/v1/telegram/webhook",
+            json={"update_id": 1},
+            headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"},
+        )
+        assert bad.status_code == 401
+        good = await client.post(
+            "/api/v1/telegram/webhook",
+            json={"update_id": 2},
+            headers={"X-Telegram-Bot-Api-Secret-Token": "s3cret"},
+        )
+        assert good.status_code == 200
+
+    assert len(calls) >= 2

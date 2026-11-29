@@ -80,6 +80,7 @@ def create_app(
                 settings=app_settings,
                 repo=repository,
                 audio_store=create_audio_store(app_settings),
+                state_store=store,
             )
         app.state.pipeline = pl
         await pl.ensure_seeded()

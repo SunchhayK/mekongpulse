@@ -205,6 +205,7 @@ async def test_approve_records_firebase_officer_email_in_approved_by(
         update={
             "admin_token": "test-admin",
             "firebase_project_id": "ai-builder-cup-9f8cd",
+            "officer_allowed_emails": "dara@mowram.gov.kh",
             "telegram_broadcast_channel_id": "-1001234567890",
         }
     )

@@ -7,6 +7,7 @@ the python-telegram-bot Application which never runs its own poller here.
 
 from __future__ import annotations
 
+import hmac
 import logging
 
 from fastapi import APIRouter, Request
@@ -41,8 +42,8 @@ async def telegram_webhook(request: Request):
             trace_id=trace_id,
         )
     if secret:
-        provided = request.headers.get("x-telegram-bot-api-secret-token")
-        if provided != secret:
+        provided = request.headers.get("x-telegram-bot-api-secret-token") or ""
+        if not hmac.compare_digest(provided.encode("utf-8"), secret.encode("utf-8")):
             log_event(log, "TELEGRAM_WEBHOOK_REJECTED", trace_id=trace_id)
             return problem(
                 401,

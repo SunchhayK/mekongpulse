@@ -2,6 +2,29 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.24.0] — 2026-11-29
+
+Hardened backend authentication, IP-based rate limiting, input bounds, and audit integrity (NFR-01). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.9.0, `frontend` — 0.17.0.
+
+### Added
+
+- `shared` — 0.17.0 (`config.py`): added `officer_allowed_emails` (with `officer_allowed_email_set` helper) and per-IP rate-limit settings (`assess_rate_limit_per_min`, `assess_audio_rate_limit_per_min`, `satellite_rate_limit_per_min`).
+- `backend` — 0.12.0 (`routers/communes.py`, `problems.py`): added per-IP rate limiting on `POST /api/v1/communes/{code}/assess` (general + tighter audio tier) and `GET /api/v1/communes/{code}/satellite`, returning `429` with `Retry-After` headers.
+
+### Security
+
+- `backend` — 0.12.0 (`deps.py`, `officer_auth.py`, `routers/officer.py`, `routers/telegram.py`):
+  - Hardened `client_ip_for()` to prefer `CF-Connecting-IP` and otherwise select the rightmost proxy-appended `X-Forwarded-For` hop so spoofed leftmost headers cannot bypass rate limits.
+  - Enforced Firebase officer authorization via boolean `officer`/`admin` custom claims or verified `OFFICER_ALLOWED_EMAILS` allowlist membership.
+  - Made `require_admin()` fail closed (`503`) in `ENVIRONMENT=production` when neither `ADMIN_TOKEN` nor OIDC is configured while keeping `ENVIRONMENT=development` open.
+  - Derived officer session HMAC keys via a domain-separated SHA-256 subkey from `ADMIN_TOKEN`, stopped trusting client-supplied `officer_id`/`email` on `/api/v1/officer/login`, guarded `PasscodeRateLimiter` async writes with an `asyncio.Lock`, and switched Telegram webhook secret checks to `hmac.compare_digest`.
+
+### Fixed
+
+- `backend` — 0.12.0 (`routers/communes.py`, `routers/telemetry.py`, `app.py`): bounded `FieldReportCreate` (`note <= 1000`, `reporter_label <= 120`), `/communes/search` (`q <= 120`, `1 <= limit <= 50`), and `/telemetry/hydrograph/{station_id}` (`1 <= hours <= 720`); shared the single `app.state.state_store` instance with `Pipeline` in `create_app()`.
+
 ## [0.23.0] — 2026-11-29
 
 Added an interactive commune geographic state & satellite flood-extent view powered by Google Earth Engine (Sentinel-1 SAR all-weather flood detection, Google Dynamic World 10m surface water/flooded vegetation, and Sentinel-2 Harmonized recent optical imagery) clipped to each commune's official boundary polygon over a Google Maps satellite/hybrid basemap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
