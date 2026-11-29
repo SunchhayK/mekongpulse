@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { AssistantChat, type ChatMessage } from "@/components/AssistantChat";
+import { BottomNav } from "@/components/BottomNav";
 import { CommuneSearch } from "@/components/CommuneSearch";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { WatchRuns } from "@/components/WatchRuns";
@@ -579,6 +580,8 @@ function AssistantView() {
           </div>
         )}
       </main>
+
+      <BottomNav communeCode={communeCode || null} />
     </div>
   );
 }

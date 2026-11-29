@@ -5,15 +5,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { AlertLog } from "@/components/AlertLog";
 import { AssessmentDialog } from "@/components/AssessmentDialog";
 import { BasinMap } from "@/components/BasinMap";
+import { BottomNav } from "@/components/BottomNav";
 import { CommuneSearch } from "@/components/CommuneSearch";
 import { HydrographChart, type HydroObservation } from "@/components/HydrographChart";
-import {
-  AssistantIcon,
-  BrandMark,
-  MapIcon,
-  RefreshIcon,
-  SearchIcon,
-} from "@/components/icons";
+import { BrandMark, RefreshIcon } from "@/components/icons";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { RiskList } from "@/components/RiskList";
 import { stationTier } from "@/components/StationMetricCard";
@@ -348,6 +343,7 @@ export default function DashboardPage() {
             <BasinMap
               communes={riskRows}
               stations={stations}
+              tierFilter={tierFilter}
               selectedStationId={selectedStationId ?? undefined}
               onSelectCommune={setSelectedCommuneCode}
               onSelectStation={setSelectedStationId}
@@ -490,25 +486,7 @@ export default function DashboardPage() {
         </footer>
       </main>
 
-      <nav className="bottom-nav" aria-label={t("BottomNav.aria")}>
-        <a href="#check" aria-current="page">
-          <SearchIcon />
-          <span className="label-small">{t("BottomNav.check")}</span>
-        </a>
-        <a href="#map">
-          <MapIcon />
-          <span className="label-small">{t("BottomNav.map")}</span>
-        </a>
-        <Link
-          href={{
-            pathname: "/assistant",
-            query: selectedCommuneCode ? { code: selectedCommuneCode } : undefined,
-          }}
-        >
-          <AssistantIcon />
-          <span className="label-small">{t("BottomNav.assistant")}</span>
-        </Link>
-      </nav>
+      <BottomNav communeCode={selectedCommuneCode} />
 
       <AssessmentDialog
         communeCode={selectedCommuneCode}

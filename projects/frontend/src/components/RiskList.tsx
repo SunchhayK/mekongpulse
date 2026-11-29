@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { CommuneRiskRow, FloodRiskTier } from "@/lib/api";
 import { downloadCsv, riskRegisterCsv } from "@/lib/csv";
-import { formatNumber, tierSeverity } from "@/lib/design";
+import { formatNumber } from "@/lib/design";
+import { computeRiskListView } from "@/lib/risk-list-utils";
 import { RiskBadge } from "./RiskBadge";
 
 export interface RiskListProps {
@@ -13,9 +14,6 @@ export interface RiskListProps {
   onClearTierFilter?: () => void;
   onSelect: (communeCode: string) => void;
 }
-
-const DEFAULT_VISIBLE = 8;
-const MAX_ALL_ROWS = 100;
 
 export function RiskList({
   rows,
@@ -28,6 +26,11 @@ export function RiskList({
   const locale = useLocale();
   const [province, setProvince] = useState("ALL");
   const [showAll, setShowAll] = useState(false);
+  const [pageCount, setPageCount] = useState(1);
+
+  useEffect(() => {
+    setPageCount(1);
+  }, [province, tierFilter, showAll]);
 
   const provinces = useMemo(() => {
     const set = new Set<string>();
@@ -37,24 +40,25 @@ export function RiskList({
     return [...set].sort();
   }, [rows]);
 
-  const filtered = useMemo(() => {
-    let subset = province === "ALL" ? rows : rows.filter((row) => row.province === province);
-    if (tierFilter) {
-      subset = subset.filter((row) => row.tier === tierFilter);
-    } else if (!showAll) {
-      const elevated = subset.filter((row) => tierSeverity(row.tier) >= tierSeverity("ADVISORY"));
-      subset = elevated.length > 0 ? elevated : subset;
-    }
-    return [...subset].sort(
-      (a, b) =>
-        tierSeverity(b.tier) - tierSeverity(a.tier) ||
-        b.score - a.score ||
-        a.commune_name_en.localeCompare(b.commune_name_en),
-    );
-  }, [rows, province, tierFilter, showAll]);
-
-  const visibleRows = filtered.slice(0, showAll || tierFilter ? MAX_ALL_ROWS : DEFAULT_VISIBLE);
-  const canToggleAll = !tierFilter && rows.length > visibleRows.length;
+  const {
+    provinceRows,
+    filtered,
+    visibleRows,
+    exportRows,
+    canToggleAll,
+    hasMore,
+    remainingCount,
+  } = useMemo(
+    () =>
+      computeRiskListView({
+        rows,
+        province,
+        tierFilter,
+        showAll,
+        pageCount,
+      }),
+    [rows, province, tierFilter, showAll, pageCount],
+  );
 
   function exportCsv() {
     const now = new Date();
@@ -63,7 +67,7 @@ export function RiskList({
       String(now.getMonth() + 1).padStart(2, "0"),
       String(now.getDate()).padStart(2, "0"),
     ].join("-");
-    downloadCsv(`mekongpulse-risk-register-${stamp}.csv`, riskRegisterCsv(rows));
+    downloadCsv(`mekongpulse-risk-register-${stamp}.csv`, riskRegisterCsv(exportRows));
   }
 
   return (
@@ -96,7 +100,10 @@ export function RiskList({
               id="province-filter"
               name="province"
               value={province}
-              onChange={(event) => setProvince(event.target.value)}
+              onChange={(event) => {
+                setProvince(event.target.value);
+                setShowAll(false);
+              }}
             >
               <option value="ALL">
                 {t("allProvinces", { count: formatNumber(rows.length, locale) })}
@@ -168,26 +175,41 @@ export function RiskList({
       )}
 
       <div className="watch-panel-foot">
-        {canToggleAll || showAll ? (
-          <button
-            type="button"
-            className="btn btn--outline btn--compact label-small"
-            onClick={() => setShowAll((prev) => !prev)}
-          >
-            {showAll
-              ? t("showElevated")
-              : t("showAll", { count: formatNumber(rows.length, locale) })}
-          </button>
-        ) : (
+        <div className="watch-panel-controls">
+          {canToggleAll || (showAll && !tierFilter) ? (
+            <button
+              type="button"
+              className="btn btn--outline btn--compact label-small"
+              onClick={() => setShowAll((prev) => !prev)}
+            >
+              {showAll
+                ? t("showElevated")
+                : t("showAll", { count: formatNumber(provinceRows.length, locale) })}
+            </button>
+          ) : null}
+          {hasMore && (
+            <button
+              type="button"
+              className="btn btn--outline btn--compact label-small"
+              onClick={() => setPageCount((prev) => prev + 1)}
+            >
+              {t("loadMore", { remaining: formatNumber(remainingCount, locale) })}
+            </button>
+          )}
           <span className="body-small muted">
-            {t("countSummary", { count: formatNumber(filtered.length, locale) })}
+            {visibleRows.length < filtered.length
+              ? t("showingOf", {
+                  shown: formatNumber(visibleRows.length, locale),
+                  total: formatNumber(filtered.length, locale),
+                })
+              : t("countSummary", { count: formatNumber(filtered.length, locale) })}
           </span>
-        )}
+        </div>
         <button
           type="button"
           className="btn btn--outline btn--compact label-small no-print"
           onClick={exportCsv}
-          disabled={rows.length === 0}
+          disabled={exportRows.length === 0}
           aria-label={t("exportAria")}
         >
           {t("export")}

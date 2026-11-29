@@ -4,6 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { HydroForecastPoint } from "@/lib/api";
 import { intlLocale } from "@/lib/design";
+import {
+  computeChartMetrics,
+  drawRoundRect,
+  resolvePointerSampleIndex,
+} from "@/lib/hydrograph-utils";
 
 export interface HydroObservation {
   timestamp: string; // ISO 8601
@@ -40,10 +45,6 @@ interface ChartSample {
   leadDay?: number;
 }
 
-const WIDTH = 960;
-const HEIGHT = 420;
-const PADDING = { left: 64, right: 56, top: 24, bottom: 36 };
-
 function cssVar(name: string, fallback: string): string {
   if (typeof window === "undefined") return fallback;
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -62,12 +63,38 @@ export function HydrographChart({
   const locale = useLocale();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState(640);
   const [hover, setHover] = useState<{
     index: number;
     x: number;
     y: number;
     align: "left" | "center" | "right";
   } | null>(null);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+
+    const updateWidth = () => {
+      const nextWidth = Math.round(wrap.clientWidth);
+      if (nextWidth > 0) {
+        setContainerWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+      }
+    };
+
+    updateWidth();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateWidth);
+      return () => window.removeEventListener("resize", updateWidth);
+    }
+
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, []);
+
+  const metrics = useMemo(() => computeChartMetrics(containerWidth), [containerWidth]);
 
   const sorted = useMemo(
     () =>
@@ -156,13 +183,16 @@ export function HydrographChart({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || sorted.length < 2) return;
+
+    const { width, height, padding, fontSize, smallFontSize, isCompact } = metrics;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = WIDTH * dpr;
-    canvas.height = HEIGHT * dpr;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    ctx.clearRect(0, 0, width, height);
 
     const primary = cssVar("--navy", "#213a63");
     const sky = cssVar("--sky", "#0ea5e9");
@@ -173,49 +203,49 @@ export function HydrographChart({
     const error = cssVar("--tier-danger", "#dc2626");
     const surfaceLowest = cssVar("--map-bg", "#f7fafd");
 
-    const plotW = WIDTH - PADDING.left - PADDING.right;
-    const plotH = HEIGHT - PADDING.top - PADDING.bottom;
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
     const { tMin, tMax, yMin, yMax } = bounds;
     const obsTimes = sorted.map((point) => new Date(point.timestamp).getTime());
     const nowTime = obsTimes[obsTimes.length - 1];
 
     const xOf = (time: number) =>
-      PADDING.left + (tMax === tMin ? plotW / 2 : ((time - tMin) / (tMax - tMin)) * plotW);
+      padding.left + (tMax === tMin ? plotW / 2 : ((time - tMin) / (tMax - tMin)) * plotW);
     const yOf = (level: number) =>
-      PADDING.top + plotH - ((level - yMin) / (yMax - yMin)) * plotH;
+      padding.top + plotH - ((level - yMin) / (yMax - yMin)) * plotH;
 
     // sunken plot canvas
     ctx.fillStyle = surfaceLowest;
-    ctx.fillRect(PADDING.left, PADDING.top, plotW, plotH);
+    ctx.fillRect(padding.left, padding.top, plotW, plotH);
 
     // subtle sky-tinted forecast zone background
     const nowX = xOf(nowTime);
-    if (hasForecast && nowX < PADDING.left + plotW) {
+    if (hasForecast && nowX < padding.left + plotW) {
       ctx.fillStyle = "rgba(14, 165, 233, 0.05)";
-      ctx.fillRect(nowX, PADDING.top, PADDING.left + plotW - nowX, plotH);
+      ctx.fillRect(nowX, padding.top, padding.left + plotW - nowX, plotH);
     }
 
     // horizontal grid + y labels
-    ctx.font = "12px 'IBM Plex Mono', ui-monospace, monospace";
+    ctx.font = `${fontSize}px 'IBM Plex Mono', ui-monospace, monospace`;
     ctx.fillStyle = onSurfaceVariant;
     ctx.strokeStyle = outlineVariant;
     ctx.lineWidth = 1;
-    const ySteps = 5;
+    const ySteps = isCompact ? 4 : 5;
     for (let i = 0; i <= ySteps; i += 1) {
       const level = yMin + ((yMax - yMin) * i) / ySteps;
       const y = yOf(level);
       ctx.beginPath();
-      ctx.moveTo(PADDING.left, y);
-      ctx.lineTo(PADDING.left + plotW, y);
+      ctx.moveTo(padding.left, y);
+      ctx.lineTo(padding.left + plotW, y);
       ctx.stroke();
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
-      ctx.fillText(level.toFixed(1), PADDING.left - 8, y);
+      ctx.fillText(level.toFixed(1), padding.left - 6, y);
     }
 
-    // x labels (~5 ticks, day-ordered)
+    // x labels (adaptive density so mobile ticks never collide)
     const spanDays = (tMax - tMin) / (24 * 3600 * 1000);
-    const xSteps = hasForecast ? 5 : 4;
+    const xSteps = isCompact ? (hasForecast ? 3 : 2) : hasForecast ? 5 : 4;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     for (let i = 0; i <= xSteps; i += 1) {
@@ -225,9 +255,9 @@ export function HydrographChart({
         timeZone: "Asia/Phnom_Penh",
         day: "2-digit",
         month: "short",
-        ...(spanDays <= 8 ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
+        ...(!isCompact && spanDays <= 8 ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
       }).format(new Date(time));
-      ctx.fillText(label, x, PADDING.top + plotH + 8);
+      ctx.fillText(label, x, padding.top + plotH + 8);
     }
 
     // rainfall bars (observed + forecast on shared right-hand axis)
@@ -245,11 +275,11 @@ export function HydrographChart({
         if (mm <= 0) return;
         const barH = Math.max(2, (mm / rainScaleMax) * rainBandH);
         const cx = xOf(obsTimes[index]);
-        ctx.fillRect(cx - obsBarWidth / 2, PADDING.top + plotH - barH, obsBarWidth, barH);
+        ctx.fillRect(cx - obsBarWidth / 2, padding.top + plotH - barH, obsBarWidth, barH);
       });
 
       if (validForecast.length > 0) {
-        const fcBarWidth = Math.max(6, Math.min(16, (plotW / Math.max(validForecast.length * 3, 6))));
+        const fcBarWidth = Math.max(6, Math.min(16, plotW / Math.max(validForecast.length * 3, 6)));
         ctx.fillStyle = skyDeep;
         ctx.globalAlpha = 0.2;
         validForecast.forEach((point) => {
@@ -257,19 +287,19 @@ export function HydrographChart({
           if (mm <= 0) return;
           const barH = Math.max(2, (mm / rainScaleMax) * rainBandH);
           const cx = xOf(new Date(point.recorded_at).getTime());
-          ctx.fillRect(cx - fcBarWidth / 2, PADDING.top + plotH - barH, fcBarWidth, barH);
+          ctx.fillRect(cx - fcBarWidth / 2, padding.top + plotH - barH, fcBarWidth, barH);
         });
       }
       ctx.globalAlpha = 1;
 
       // right-hand rainfall axis ticks
       ctx.fillStyle = sky;
-      ctx.font = "11px 'IBM Plex Mono', ui-monospace, monospace";
+      ctx.font = `${smallFontSize}px 'IBM Plex Mono', ui-monospace, monospace`;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(`${rainScaleMax}mm`, PADDING.left + plotW + 6, PADDING.top + plotH - rainBandH);
-      ctx.fillText("0mm", PADDING.left + plotW + 6, PADDING.top + plotH);
-      ctx.font = "12px 'IBM Plex Mono', ui-monospace, monospace";
+      ctx.fillText(`${rainScaleMax}mm`, padding.left + plotW + 5, padding.top + plotH - rainBandH);
+      ctx.fillText("0mm", padding.left + plotW + 5, padding.top + plotH);
+      ctx.font = `${fontSize}px 'IBM Plex Mono', ui-monospace, monospace`;
     }
 
     // threshold dashed lines
@@ -279,14 +309,14 @@ export function HydrographChart({
       ctx.setLineDash([6, 6]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(PADDING.left, y);
-      ctx.lineTo(PADDING.left + plotW, y);
+      ctx.moveTo(padding.left, y);
+      ctx.lineTo(padding.left + plotW, y);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = color;
       ctx.textAlign = "left";
       ctx.textBaseline = "bottom";
-      ctx.fillText(label, PADDING.left + 6, y - 4);
+      ctx.fillText(label, padding.left + 6, y - 4);
     };
     dashLine(alarmStageMeters, tertiary, alarmDashLabel);
     dashLine(floodStageMeters, error, floodDashLabel);
@@ -372,19 +402,21 @@ export function HydrographChart({
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(nowX, PADDING.top);
-      ctx.lineTo(nowX, PADDING.top + plotH);
+      ctx.moveTo(nowX, padding.top);
+      ctx.lineTo(nowX, padding.top + plotH);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // "Now" label pill at top of divider
-      ctx.font = "600 11px 'IBM Plex Sans', sans-serif";
+      // "Now" label pill at top of divider (safe on older webviews without ctx.roundRect)
+      ctx.font = `600 ${smallFontSize}px 'IBM Plex Sans', sans-serif`;
       const labelW = ctx.measureText(nowLabel).width + 12;
-      const pillX = Math.max(PADDING.left + 2, Math.min(nowX - labelW / 2, PADDING.left + plotW - labelW - 2));
-      const pillY = PADDING.top - 16;
+      const pillX = Math.max(
+        padding.left + 2,
+        Math.min(nowX - labelW / 2, padding.left + plotW - labelW - 2),
+      );
+      const pillY = padding.top - 16;
       ctx.fillStyle = skyDeep;
-      ctx.beginPath();
-      ctx.roundRect(pillX, pillY, labelW, 18, 9);
+      drawRoundRect(ctx, pillX, pillY, labelW, 18, 9);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.textAlign = "center";
@@ -407,8 +439,8 @@ export function HydrographChart({
         ctx.strokeStyle = sample.kind === "forecast" ? sky : outlineVariant;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(x, PADDING.top);
-        ctx.lineTo(x, PADDING.top + plotH);
+        ctx.moveTo(x, padding.top);
+        ctx.lineTo(x, padding.top + plotH);
         ctx.stroke();
         ctx.strokeStyle = sample.kind === "forecast" ? skyDeep : primary;
         ctx.lineWidth = 2;
@@ -418,6 +450,7 @@ export function HydrographChart({
       }
     }
   }, [
+    metrics,
     sorted,
     validForecast,
     samples,
@@ -435,34 +468,35 @@ export function HydrographChart({
 
   const current = sorted.length ? sorted[sorted.length - 1].waterLevelMeters : null;
 
-  function handleMove(event: React.MouseEvent<HTMLCanvasElement>) {
+  function updateHoverFromClientX(clientX: number) {
     const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    if (!canvas || !wrap || samples.length < 2) return;
+    if (!canvas || samples.length < 2) return;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = WIDTH / rect.width;
-    const mouseX = (event.clientX - rect.left) * scaleX;
-    const plotW = WIDTH - PADDING.left - PADDING.right;
-    const plotH = HEIGHT - PADDING.top - PADDING.bottom;
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const { width, height, padding } = metrics;
+    const plotW = width - padding.left - padding.right;
+    const plotH = height - padding.top - padding.bottom;
     const { tMin, tMax, yMin, yMax } = bounds;
 
-    let best = 0;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    samples.forEach((sample, index) => {
-      const x =
-        PADDING.left + (tMax === tMin ? plotW / 2 : ((sample.time - tMin) / (tMax - tMin)) * plotW);
-      const distance = Math.abs(x - mouseX);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = index;
-      }
-    });
+    const best = resolvePointerSampleIndex(
+      samples,
+      clientX,
+      rect.left,
+      rect.width,
+      padding.left,
+      plotW,
+      tMin,
+      tMax,
+      width,
+    );
+    if (best < 0) return;
 
     const sample = samples[best];
     const xCanvas =
-      PADDING.left + (tMax === tMin ? plotW / 2 : ((sample.time - tMin) / (tMax - tMin)) * plotW);
-    const yCanvas = PADDING.top + plotH - ((sample.level - yMin) / (yMax - yMin)) * plotH;
-    const xPx = xCanvas * (rect.width / WIDTH);
+      padding.left + (tMax === tMin ? plotW / 2 : ((sample.time - tMin) / (tMax - tMin)) * plotW);
+    const yCanvas = padding.top + plotH - ((sample.level - yMin) / (yMax - yMin)) * plotH;
+    const xPx = xCanvas * (rect.width / width);
     const ratio = xPx / rect.width;
     const align: "left" | "center" | "right" =
       ratio < 0.22 ? "left" : ratio > 0.78 ? "right" : "center";
@@ -470,7 +504,7 @@ export function HydrographChart({
     setHover({
       index: best,
       x: xPx,
-      y: yCanvas * (rect.height / HEIGHT),
+      y: yCanvas * (rect.height / height),
       align,
     });
   }
@@ -489,7 +523,7 @@ export function HydrographChart({
     <div className="hydrograph-canvas-wrap" ref={wrapRef}>
       <canvas
         ref={canvasRef}
-        style={{ width: "100%", height: "auto", aspectRatio: `${WIDTH} / ${HEIGHT}` }}
+        style={{ width: "100%", height: `${metrics.height}px`, touchAction: "pan-y" }}
         role="img"
         aria-label={t("canvasAria", {
           station: stationName,
@@ -499,8 +533,24 @@ export function HydrographChart({
           alarm: alarmStageMeters.toFixed(2),
           flood: floodStageMeters.toFixed(2),
         })}
-        onMouseMove={handleMove}
-        onMouseLeave={() => setHover(null)}
+        onPointerDown={(event) => updateHoverFromClientX(event.clientX)}
+        onPointerMove={(event) => {
+          if (event.pointerType === "mouse" || event.buttons > 0) {
+            updateHoverFromClientX(event.clientX);
+          }
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse") setHover(null);
+        }}
+        onPointerCancel={() => setHover(null)}
+        onTouchStart={(event) => {
+          const touch = event.touches[0];
+          if (touch) updateHoverFromClientX(touch.clientX);
+        }}
+        onTouchMove={(event) => {
+          const touch = event.touches[0];
+          if (touch) updateHoverFromClientX(touch.clientX);
+        }}
       />
       {hoverSample && hover && (
         <div

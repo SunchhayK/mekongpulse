@@ -2,6 +2,35 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.24.0] — 2026-11-29
+
+Hardened mobile GIS interactions, touch ergonomics, hydrograph responsiveness, shared mobile navigation, and filtered CSV risk-register exports with formula-injection protection. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.16.0, `backend` — 0.11.0, `bot` — 0.9.0, `frontend` — 0.18.0.
+
+### Added
+
+- `frontend` — 0.18.0 (`src/lib/basin-map-utils.ts`, `src/lib/hydrograph-utils.ts`, `src/lib/risk-list-utils.ts`, `src/components/BottomNav.tsx`, `src/lib/__tests__/*.test.ts`, `package.json`):
+  - Added `bun test` unit test suite (`csv.test.ts`, `risk-list.test.ts`, `basin-map.test.ts`, `hydrograph.test.ts`) and `"test": "bun test"` script with zero new npm dependencies.
+  - Extracted shared mobile `BottomNav` component rendered across `/`, `/commune`, and `/assistant` with accurate `aria-current="page"` state.
+  - Added low-zoom (`zoom <= 8`) spatial clustering for elevated communes on `BasinMap` with tap-to-zoom cluster badges, plus `Map.clusterTooltip`, `RiskList.loadMore`, and `RiskList.showingOf` in 1:1 EN/KH parity (`en.json`, `km.json`).
+
+### Changed
+
+- `frontend` — 0.18.0 (`BasinMap.tsx`, `basin-map.css`, `page.tsx`, `RiskList.tsx`, `HydrographChart.tsx`, `csv.ts`):
+  - Passed `tierFilter` into `BasinMap`, made `NORMAL` communes tappable, enlarged commune hit-radius to 22 px (`44 px` touch diameter), and expanded river station touch targets to 44x44 px.
+  - Added incremental pagination ("Load more" + shown/total count indicator) beyond 100 rows in `RiskList`, fixed `canToggleAll` to check active filtered/province scope instead of nationwide row count, and switched CSV download to export the active filtered rows.
+  - Extended `riskRegisterCsv()` with `forecast_tier`, `forecast_lead_days`, `confidence_score`, `reason`, and `drivers` columns, and prefixed UTF-8 BOM directly in `toCsv()`.
+  - Updated `HydrographChart` with container-responsive DPR canvas sizing for readable mobile labels, pointer/touch scrub handlers, and a `drawRoundRect` fallback for older webviews lacking `ctx.roundRect`.
+
+### Fixed
+
+- `frontend` — 0.18.0 (`CommuneSatelliteMap.tsx`): removed `basemap` from the boundary/`fitBounds` effect dependencies so switching basemaps preserves pan/zoom, and updated Earth Engine overlay opacity via `ImageMapType.setOpacity()` without recreating tile overlays on slider drag.
+
+### Security
+
+- `frontend` — 0.18.0 (`csv.ts`): neutralized CSV formula injection by prefixing leading `=`, `+`, `-`, `@`, `\t`, and `\r` string fields with `'`.
+
 ## [0.23.0] — 2026-11-29
 
 Added an interactive commune geographic state & satellite flood-extent view powered by Google Earth Engine (Sentinel-1 SAR all-weather flood detection, Google Dynamic World 10m surface water/flooded vegetation, and Sentinel-2 Harmonized recent optical imagery) clipped to each commune's official boundary polygon over a Google Maps satellite/hybrid basemap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

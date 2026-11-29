@@ -68,6 +68,11 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const mapsLibRef = useRef<google.maps.MapsLibrary | null>(null);
+  const overlayRef = useRef<google.maps.ImageMapType | null>(null);
+  const basemapRef = useRef<BasemapId>(basemap);
+  const opacityRef = useRef(opacity);
+  basemapRef.current = basemap;
+  opacityRef.current = opacity;
 
   useEffect(() => {
     if (!communeCode) return;
@@ -197,7 +202,7 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
       }
     }
 
-    const cfg = BASEMAP_CONFIG[basemap];
+    const cfg = BASEMAP_CONFIG[basemapRef.current];
     map.data.setStyle({
       strokeColor: cfg.lightBoundary ? "#ffffff" : "#213a63",
       strokeWeight: 2.5,
@@ -218,7 +223,7 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
       map.setCenter(data.center);
       map.setZoom(12);
     }
-  }, [data, mapStatus, basemap]);
+  }, [data, mapStatus]);
 
   const layerById = useMemo(() => {
     const map = new Map<SatelliteLayerId, SatelliteLayer>();
@@ -230,12 +235,13 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
 
   const selectedLayerObj = activeLayer === "none" ? null : (layerById.get(activeLayer) ?? null);
 
-  // Sync Google Earth Engine XYZ tile overlay & opacity.
+  // Sync Google Earth Engine XYZ tile overlay (opacity updates in-place below).
   useEffect(() => {
     const map = mapRef.current;
     const mapsLib = mapsLibRef.current;
     if (!map || !mapsLib || mapStatus !== "ready") return;
 
+    overlayRef.current = null;
     map.overlayMapTypes.clear();
     if (!selectedLayerObj?.available || !selectedLayerObj.tile_url) return;
 
@@ -243,7 +249,7 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
     const overlay = new mapsLib.ImageMapType({
       name: selectedLayerObj.source,
       tileSize: new google.maps.Size(256, 256),
-      opacity,
+      opacity: opacityRef.current,
       getTileUrl: (coord, zoom) => {
         if (!coord) return "";
         return template
@@ -252,12 +258,19 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
           .replace("{y}", String(coord.y));
       },
     });
+    overlayRef.current = overlay;
     map.overlayMapTypes.push(overlay);
 
     return () => {
+      overlayRef.current = null;
       map.overlayMapTypes.clear();
     };
-  }, [selectedLayerObj, opacity, mapStatus]);
+  }, [selectedLayerObj, mapStatus]);
+
+  // Adjust overlay opacity smoothly without recreating or refetching tiles.
+  useEffect(() => {
+    overlayRef.current?.setOpacity(opacity);
+  }, [opacity]);
 
   if (fetching) {
     return (

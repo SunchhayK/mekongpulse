@@ -2049,7 +2049,13 @@ dialog.assessment-dialog::backdrop {
 .assistant-app {
   height: 100dvh;
   overflow: hidden;
-  padding-bottom: 0;
+  padding-bottom: calc(60px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .assistant-app {
+    padding-bottom: 0;
+  }
 }
 
 .assistant-main {

@@ -84,6 +84,7 @@
     "floodArrival": "ទឹកអាចមកដល់ក្នុង ~{hours} ម៉ោង",
     "stationTooltip": "{name}: {level} m",
     "stationLegend": "ស្ថានីយទន្លេ",
+    "clusterTooltip": "ឃុំមានហានិភ័យចំនួន {count} — ចុចដើម្បីពង្រីក",
     "missingApiKey": "មិនទាន់បានកំណត់ Google Maps API key ទេ។ សូមកំណត់ NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ដើម្បីបង្ហាញផែនទី ឬប្រើប្រអប់ស្វែងរក និងតំបន់ដែលត្រូវតាមដាន។",
     "loadError": "មិនអាចផ្ទុក Google Maps បាននៅពេលនេះទេ។ សូមពិនិត្យការតភ្ជាប់អ៊ីនធឺណិត ឬប្រើប្រអប់ស្វែងរក និងតំបន់ដែលត្រូវតាមដាន។"
   },
@@ -119,7 +120,9 @@
     "rowAria": "បើកសេចក្តីជូនដំណឹងទឹកជំនន់សម្រាប់ {name}, {tier}",
     "showAll": "បង្ហាញឃុំទាំងអស់ ({count})",
     "showElevated": "បង្ហាញតែតំបន់ត្រូវតាមដាន",
-    "countSummary": "កំពុងបង្ហាញ {count} ឃុំ"
+    "countSummary": "កំពុងបង្ហាញ {count} ឃុំ",
+    "loadMore": "ផ្ទុកបន្ថែម (នៅសល់ {remaining})",
+    "showingOf": "កំពុងបង្ហាញ {shown} ក្នុងចំណោម {total} ឃុំ"
   },
   "RiskTable": {
     "commune": "ឃុំ",
