@@ -1,4 +1,4 @@
-"""Tests for expanded 9-station MRC roster, gazetteer assignment, and Firestore indexes."""
+"""Tests for 8-station MRC roster, GloFAS baselines, gazetteer assignment, and Firestore indexes."""
 
 from __future__ import annotations
 
@@ -27,6 +27,13 @@ def test_stations_roster_has_eight_live_cambodian_gauges():
         assert st.alarm_stage_m < st.flood_stage_m
         if st.fallback_id is not None:
             assert st.fallback_id in stations
+        assert st.glofas_lat is not None
+        assert st.glofas_lng is not None
+        assert st.glofas_p50_m3s is not None
+        assert st.glofas_p90_m3s is not None
+        assert st.glofas_p95_m3s is not None
+        assert st.glofas_p99_m3s is not None
+        assert 0 < st.glofas_p50_m3s < st.glofas_p90_m3s < st.glofas_p95_m3s < st.glofas_p99_m3s
 
 
 def test_gazetteer_communes_assigned_across_expanded_stations():

@@ -21,6 +21,8 @@ from .models import (
     CommuneRisk,
     ConversationTurn,
     CropType,
+    DailyForecastPoint,
+    DailyWeatherPoint,
     FieldReport,
     FloodReason,
     PatrolRun,
@@ -84,6 +86,17 @@ def _commune_risk_from_dict(code: str, data: dict[str, Any]) -> CommuneRisk:
         station_level_m=data.get("station_level_m"),
         forecast_tier=RiskTier(data["forecast_tier"]) if data.get("forecast_tier") else None,
         forecast_lead_days=data.get("forecast_lead_days"),
+        confidence_score=data.get("confidence_score"),
+        confidence_level=data.get("confidence_level"),
+        forecast_horizon_days=(
+            int(data["forecast_horizon_days"])
+            if data.get("forecast_horizon_days") is not None
+            else 7
+        ),
+        forecast_sources=list(data.get("forecast_sources") or []),
+        daily_outlook=[
+            DailyForecastPoint.model_validate(p) for p in (data.get("daily_outlook") or [])
+        ],
         estimated=bool(data.get("risk_estimated", False)),
         updated_at=data.get("risk_updated_at", datetime.now(timezone.utc)),
     )
@@ -249,7 +262,8 @@ class FirestoreRepository:
         out: dict[str, WeatherSnapshot] = {}
         for doc in docs:
             data = doc.to_dict()
-            out[data["province_code"]] = WeatherSnapshot(**data)
+            filtered = {k: v for k, v in data.items() if k in WeatherSnapshot.model_fields}
+            out[data["province_code"]] = WeatherSnapshot.model_validate(filtered)
         return out
 
     # --- communes & risk ------------------------------------------------------------
@@ -292,6 +306,11 @@ class FirestoreRepository:
                 "station_level_m": r.station_level_m,
                 "forecast_tier": r.forecast_tier.value if r.forecast_tier else None,
                 "forecast_lead_days": r.forecast_lead_days,
+                "confidence_score": r.confidence_score,
+                "confidence_level": r.confidence_level,
+                "forecast_horizon_days": r.forecast_horizon_days,
+                "forecast_sources": list(r.forecast_sources),
+                "daily_outlook": [p.model_dump(mode="json") for p in r.daily_outlook],
                 "risk_estimated": r.estimated,
                 "risk_updated_at": r.updated_at,
                 "has_risk": True,

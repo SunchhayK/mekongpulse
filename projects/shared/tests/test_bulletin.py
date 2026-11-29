@@ -216,3 +216,28 @@ async def test_polish_cache_shares_via_state_store():
     assert client1.calls == 1
     assert client2.calls == 0  # served from shared StateStore
     assert second == first
+
+
+def test_templates_include_7day_rain_multiday_outlook_and_confidence():
+    engine = AgriDecisionEngine()
+    risk = _risk(RiskTier.WARNING).model_copy(
+        update={
+            "forecast_tier": RiskTier.DANGER,
+            "forecast_lead_days": 5,
+            "confidence_score": 84,
+            "confidence_level": "high",
+        }
+    )
+    weather = _weather().model_copy(update={"precipitation_7d_mm": 195.0})
+    directives = engine.evaluate(
+        RiskTier.WARNING,
+        CropStage.RIPENING,
+        rain_7d_mm=195.0,
+        forecast_tier=RiskTier.DANGER,
+        forecast_lead_days=5,
+    )
+    kh, en = BulletinBuilder().build_templates(_commune(), risk, directives, _station(), weather)
+    assert "195" in kh and "195 mm" in en
+    assert "84/100" in kh and "84/100" in en
+    assert "5 ថ្ងៃ" in kh and "~5 days" in en
+    assert "DANGER" in kh and "DANGER" in en

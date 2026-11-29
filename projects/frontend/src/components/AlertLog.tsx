@@ -8,7 +8,7 @@ import { formatDateTime, formatNumber, TIER_META } from "@/lib/design";
 const LOG_LIMIT = 50;
 
 /** Recent alerts sent — tucked inside a native <details> disclosure on the dashboard. */
-export function AlertLog() {
+export function AlertLog({ refreshTick = 0 }: { refreshTick?: number }) {
   const t = useTranslations("AlertLog");
   const tierT = useTranslations("Tier");
   const locale = useLocale();
@@ -35,7 +35,7 @@ export function AlertLog() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshTick]);
 
   return (
     <details className="disclosure alerts-disclosure" id="alerts">

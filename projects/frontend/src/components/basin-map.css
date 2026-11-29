@@ -1,4 +1,4 @@
-/* Interactive basin map — Leaflet tuned to the light "river lab" system.
+/* Interactive basin map — Google Maps tuned to the light "river lab" system.
    Every selector is scoped to .basin-map-frame so the map never restyles
    the rest of the dashboard. */
 
@@ -15,16 +15,8 @@
   background: var(--map-bg);
 }
 
-.basin-map-frame .leaflet-container {
+.basin-map-frame .gm-style {
   font-family: var(--font-ui);
-  background: var(--map-bg);
-}
-
-/* Prevent global SVG rules from distorting Leaflet's overlay pane. */
-.basin-map-frame .leaflet-container svg {
-  width: auto;
-  height: auto;
-  display: block;
 }
 
 /* Basemap switcher */
@@ -32,7 +24,7 @@
   position: absolute;
   top: 12px;
   right: 12px;
-  z-index: 1100;
+  z-index: 10;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -78,61 +70,35 @@
   outline-offset: 1px;
 }
 
-/* Leaflet chrome */
-.basin-map-frame .leaflet-control-zoom {
+/* Missing API key / offline fallback */
+.basin-map-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  background: var(--map-bg);
+  color: var(--slate);
+}
+
+.basin-map-fallback-card {
+  max-width: 420px;
+  margin: 0;
+  padding: 16px 20px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-1);
-  overflow: hidden;
-}
-
-.basin-map-frame .leaflet-control-zoom a {
-  width: 36px;
-  height: 36px;
-  line-height: 34px;
   background: var(--paper);
-  color: var(--navy);
-  border-bottom: 1px solid var(--line);
-  font-family: var(--font-ui);
-  font-size: 1.125rem;
-  font-weight: 500;
-  text-indent: 0;
+  box-shadow: var(--shadow-1);
 }
 
-.basin-map-frame .leaflet-control-zoom a:last-child {
-  border-bottom: none;
-}
-
-.basin-map-frame .leaflet-control-zoom a:hover {
-  background: var(--mist);
-  color: var(--navy-deep);
-}
-
-.basin-map-frame .leaflet-control-zoom a:focus-visible {
-  outline: 2px solid var(--sky);
-  outline-offset: -2px;
-}
-
-.basin-map-frame .leaflet-container .leaflet-control-attribution {
-  padding: 2px 8px;
-  border-top-left-radius: var(--radius-sm);
-  background: rgb(255 255 255 / 0.9);
-  color: var(--slate);
-  font-size: 0.6875rem;
-  line-height: 1.5;
-}
-
-.basin-map-frame .leaflet-container .leaflet-control-attribution a {
-  color: var(--sky-deep);
-}
-
-.basin-map-frame .leaflet-container .leaflet-control-attribution a:hover,
-.basin-map-frame .leaflet-container .leaflet-control-attribution a:focus {
-  color: var(--navy);
-}
-
-/* Data marks */
-.basin-map-frame .leaflet-tooltip.basin-tooltip {
+/* Data marks & tooltip */
+.basin-tooltip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 10px));
   max-width: 260px;
   padding: 6px 10px;
   border: 1px solid var(--line-strong);
@@ -146,7 +112,21 @@
   white-space: normal;
 }
 
+.basin-station-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
 .basin-station-icon {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
   background: transparent;
   border: 0;
 }
@@ -155,7 +135,6 @@
   display: block;
   width: 14px;
   height: 14px;
-  margin: 2px;
   border: 1.5px solid var(--paper);
   border-radius: 2px;
   background: var(--navy);

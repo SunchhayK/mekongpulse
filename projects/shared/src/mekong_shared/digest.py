@@ -119,9 +119,25 @@ def _khmer(
                 if risk.lead_time_hours is not None
                 else ""
             )
+            forecast = ""
+            if risk.forecast_tier is not None:
+                lead_days = (
+                    f" ({risk.forecast_lead_days} ថ្ងៃ)"
+                    if risk.forecast_lead_days is not None
+                    else f" ({risk.forecast_horizon_days} ថ្ងៃ)"
+                )
+                forecast = (
+                    f" · ព្យាករណ៍ {risk.forecast_tier.emoji} "
+                    f"{risk.forecast_tier.label_kh}{lead_days}"
+                )
+            conf = (
+                f" · ទំនុកចិត្ត {risk.confidence_score}%"
+                if risk.confidence_score is not None
+                else ""
+            )
             lines.append(
                 f"• {risk.commune_name_kh} ({risk.commune_code}): "
-                f"{risk.tier.emoji} {risk.tier.label_kh}{lead}"
+                f"{risk.tier.emoji} {risk.tier.label_kh}{lead}{forecast}{conf}"
             )
         if total_elevated > len(elevated):
             lines.append(f"• … និង {total_elevated - len(elevated)} ផ្សេងទៀត")
@@ -153,9 +169,25 @@ def _english(
                 if risk.lead_time_hours is not None
                 else ""
             )
+            forecast = ""
+            if risk.forecast_tier is not None:
+                lead_days = (
+                    f" in {risk.forecast_lead_days}d"
+                    if risk.forecast_lead_days is not None
+                    else f" ({risk.forecast_horizon_days}d)"
+                )
+                forecast = (
+                    f" · {risk.forecast_horizon_days}d forecast: "
+                    f"{risk.forecast_tier.emoji} {risk.forecast_tier.label_en}{lead_days}"
+                )
+            conf = (
+                f" · confidence {risk.confidence_score}%"
+                if risk.confidence_score is not None
+                else ""
+            )
             lines.append(
                 f"• {risk.commune_name_en} ({risk.commune_code}): "
-                f"{risk.tier.emoji} {risk.tier.label_en}{lead}"
+                f"{risk.tier.emoji} {risk.tier.label_en}{lead}{forecast}{conf}"
             )
         if total_elevated > len(elevated):
             lines.append(f"• … and {total_elevated - len(elevated)} more")

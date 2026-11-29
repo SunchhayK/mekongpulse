@@ -1,6 +1,6 @@
 """Station roster loader (data/stations.json).
 
-Nine Cambodian MRC telemetry gauges across the Mekong mainstream, Tonle Sap,
+Eight Cambodian MRC telemetry gauges across the Mekong mainstream, Tonle Sap,
 and Bassac rivers (expanded from the original four gauges in IMP-04).
 """
 
@@ -20,6 +20,12 @@ class StationConfig(BaseModel):
     river: str
     lat: float
     lng: float
+    glofas_lat: float | None = None
+    glofas_lng: float | None = None
+    glofas_p50_m3s: float | None = None
+    glofas_p90_m3s: float | None = None
+    glofas_p95_m3s: float | None = None
+    glofas_p99_m3s: float | None = None
     alarm_stage_m: float
     flood_stage_m: float
     zero_gauge_elevation_m: float | None = None

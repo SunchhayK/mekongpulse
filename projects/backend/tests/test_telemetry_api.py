@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from mekong_shared.models import StationSnapshot
+import pytest
+
+from mekong_shared.models import DailyForecastPoint, FloodForecast, RiskTier, StationSnapshot
 
 from support import healthy_handlers, running_client, weather_payload
 
@@ -70,6 +72,164 @@ async def test_hydrograph_returns_series(client, repo):
     assert len(body["points"]) == 1
     assert body["points"][0]["level_m"] == 6.5
     assert body["points"][0]["t"]
+    assert body["forecast"] == []
+    assert body["forecast_sources"] == []
+
+
+async def test_hydrograph_includes_anchored_forecast_and_sources(repo, make_pipeline, make_app):
+    now = datetime.now(timezone.utc)
+    await repo.save_observation(
+        StationSnapshot(
+            station_id="020102",
+            name="Prek Kdam",
+            river="Tonlesap",
+            level_m=6.5,
+            alarm_stage_m=9.5,
+            flood_stage_m=10.5,
+            rate_of_rise_m_per_hr=0.01,
+            recorded_at=now,
+        )
+    )
+    pipeline = make_pipeline(repo)
+    ff = FloodForecast(
+        station_id="020102",
+        issued_at=now,
+        forecast_days=7,
+        peak_severity=RiskTier.ADVISORY,
+        source="fused",
+        sources=["glofas_v4", "google_flood_hub"],
+        daily_series=[
+            DailyForecastPoint(
+                forecast_date=date(2026, 10, 16),
+                lead_day=1,
+                tier=RiskTier.NORMAL,
+                discharge_median_m3s=1000.0,
+                discharge_p25_m3s=900.0,
+                discharge_p75_m3s=1100.0,
+                rain_mm=8.5,
+                confidence_score=88,
+            ),
+            DailyForecastPoint(
+                forecast_date=date(2026, 10, 17),
+                lead_day=2,
+                tier=RiskTier.ADVISORY,
+                discharge_median_m3s=1500.0,
+                discharge_p25_m3s=1300.0,
+                discharge_p75_m3s=1800.0,
+                rain_mm=24.0,
+                confidence_score=81,
+            ),
+        ],
+    )
+    await pipeline.state_store.set_json(
+        "flood_forecast:station:020102", ff.model_dump(mode="json")
+    )
+    app = make_app(repository=repo, pipeline=pipeline)
+    async with running_client(app) as client:
+        body = (await client.get("/api/v1/telemetry/hydrograph/020102")).json()
+        assert body["forecast_sources"] == ["glofas_v4", "google_flood_hub"]
+        assert len(body["forecast"]) == 2
+        day1, day2 = body["forecast"]
+        assert day1["recorded_at"] == "2026-10-16T00:00:00+00:00"
+        assert day1["lead_day"] == 1
+        assert day1["level_m"] == pytest.approx(6.5)
+        assert day1["level_low_m"] < day1["level_m"] < day1["level_high_m"]
+        assert day1["discharge_median_m3s"] == pytest.approx(1000.0)
+        assert day1["rain_mm"] == pytest.approx(8.5)
+        assert day1["tier"] == "NORMAL"
+        assert day1["confidence_score"] == 88
+        assert day1["source"] == "fused"
+
+        assert day2["recorded_at"] == "2026-10-17T00:00:00+00:00"
+        assert day2["level_m"] > day1["level_m"]
+        assert day2["level_low_m"] < day2["level_m"] < day2["level_high_m"]
+    assert body["forecast"] == []
+    assert body["forecast_sources"] == []
+
+
+async def test_hydrograph_includes_anchored_forecast_and_sources(repo, make_pipeline, make_app):
+    pipeline = make_pipeline(repo)
+    now = datetime.now(timezone.utc)
+    await repo.save_observation(
+        StationSnapshot(
+            station_id="020102",
+            name="Prek Kdam",
+            river="Tonlesap",
+            level_m=6.5,
+            alarm_stage_m=9.5,
+            flood_stage_m=10.0,
+            rate_of_rise_m_per_hr=0.0,
+            recorded_at=now,
+        )
+    )
+    ff = FloodForecast(
+        station_id="020102",
+        issued_at=now,
+        forecast_days=3,
+        peak_severity=RiskTier.ADVISORY,
+        source="glofas_v4+google_flood_hub",
+        sources=["glofas_v4", "google_flood_hub"],
+        daily_series=[
+            DailyForecastPoint(
+                forecast_date=date(2026, 10, 17),
+                lead_day=1,
+                tier=RiskTier.NORMAL,
+                discharge_median_m3s=1000.0,
+                discharge_p25_m3s=900.0,
+                discharge_p75_m3s=1100.0,
+                rain_mm=4.0,
+                confidence_score=86,
+            ),
+            DailyForecastPoint(
+                forecast_date=date(2026, 10, 18),
+                lead_day=2,
+                tier=RiskTier.ADVISORY,
+                discharge_median_m3s=1500.0,
+                discharge_p25_m3s=1300.0,
+                discharge_p75_m3s=1700.0,
+                rain_mm=22.5,
+                confidence_score=78,
+            ),
+            DailyForecastPoint(
+                forecast_date=date(2026, 10, 19),
+                lead_day=3,
+                tier=RiskTier.WARNING,
+                projected_level_m=8.2,
+                projected_level_low_m=7.8,
+                projected_level_high_m=8.6,
+                discharge_median_m3s=1800.0,
+                rain_mm=15.0,
+                confidence_score=71,
+            ),
+        ],
+    )
+    await pipeline.state_store.set_json(
+        "flood_forecast:station:020102", ff.model_dump(mode="json")
+    )
+    app = make_app(repository=repo, pipeline=pipeline)
+    async with running_client(app) as client:
+        body = (await client.get("/api/v1/telemetry/hydrograph/020102")).json()
+
+    assert body["forecast_sources"] == ["glofas_v4", "google_flood_hub"]
+    assert len(body["forecast"]) == 3
+
+    day1, day2, day3 = body["forecast"]
+    assert day1["recorded_at"] == "2026-10-17T00:00:00+00:00"
+    assert day1["lead_day"] == 1
+    assert day1["level_m"] == pytest.approx(6.5)
+    assert day1["level_low_m"] < day1["level_m"] < day1["level_high_m"]
+    assert day1["source"] == "glofas_v4+google_flood_hub"
+    assert day1["confidence_score"] == 86
+
+    assert day2["level_m"] > day1["level_m"]
+    assert day2["level_low_m"] < day2["level_m"] < day2["level_high_m"]
+    assert day2["rain_mm"] == pytest.approx(22.5)
+    assert day2["tier"] == "ADVISORY"
+
+    assert day3["level_m"] == pytest.approx(8.2)
+    assert day3["level_low_m"] == pytest.approx(7.8)
+    assert day3["level_high_m"] == pytest.approx(8.6)
+    assert day3["tier"] == "WARNING"
 
 
 async def test_scheduler_endpoints_require_admin_token_when_configured(

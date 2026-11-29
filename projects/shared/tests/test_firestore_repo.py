@@ -470,3 +470,292 @@ async def test_imp07_and_imp10_subscriptions_and_calibrations():
     loaded = await repo.list_commune_calibrations()
     assert "080404" in loaded
     assert loaded["080404"].levee_margin_m == pytest.approx(0.45)
+
+
+async def test_weather_and_commune_risk_7day_confidence_roundtrip_and_legacy_docs():
+    from mekong_shared.memory_repo import MemoryRepository
+    from mekong_shared.models import (
+        DailyForecastPoint,
+        DailyWeatherPoint,
+        WeatherSnapshot,
+    )
+
+    now = datetime.now(timezone.utc)
+    weather = WeatherSnapshot(
+        province_code="08",
+        latitude=11.21,
+        longitude=105.05,
+        precipitation_48h_mm=34.0,
+        precipitation_7d_mm=142.5,
+        precipitation_10d_mm=188.0,
+        max_rain_24h_mm=22.0,
+        max_rain_24h_7d_mm=65.0,
+        soil_moisture_pct=44.0,
+        deep_soil_moisture_pct=39.5,
+        forecast_days=10,
+        ensemble_spread_mm=11.4,
+        ensemble_agreement=0.82,
+        ensemble_sources=["weathernext_3", "ecmwf_ifs"],
+        daily_forecast=[
+            DailyWeatherPoint(
+                forecast_date=date(2026, 10, 16),
+                precipitation_mm=22.0,
+                precipitation_probability_max=80.0,
+                ensemble_p10_mm=12.0,
+                ensemble_p50_mm=21.5,
+                ensemble_p90_mm=33.0,
+                model_agreement=0.85,
+            )
+        ],
+        fetched_at=now,
+    )
+    outlook = [
+        DailyForecastPoint(
+            forecast_date=date(2026, 10, 16),
+            lead_day=1,
+            tier=RiskTier.ADVISORY,
+            projected_level_m=8.1,
+            projected_level_low_m=7.8,
+            projected_level_high_m=8.4,
+            discharge_median_m3s=12500.0,
+            discharge_p25_m3s=11200.0,
+            discharge_p75_m3s=13900.0,
+            rain_mm=22.0,
+            rain_p90_mm=33.0,
+            confidence_score=86,
+        )
+    ]
+    risk = CommuneRisk(
+        commune_code="080404",
+        commune_name_kh="កោះធំ ក",
+        commune_name_en="Kaoh Thum Ka",
+        province="Kandal",
+        lat=11.21,
+        lng=105.05,
+        tier=RiskTier.WARNING,
+        score=74,
+        reason=FloodReason.RIVER_PULSE,
+        station_id="033402",
+        station_level_m=7.85,
+        forecast_tier=RiskTier.DANGER,
+        forecast_lead_days=5,
+        confidence_score=84,
+        confidence_level="high",
+        forecast_horizon_days=7,
+        forecast_sources=["glofas_v4", "weathernext_3"],
+        daily_outlook=outlook,
+        updated_at=now,
+    )
+
+    fs_repo, client = _make_repo()
+    mem_repo = MemoryRepository()
+
+    for repo in (fs_repo, mem_repo):
+        await repo.seed_communes(
+            [
+                Commune(
+                    code="080404",
+                    name_kh="កោះធំ ក",
+                    name_en="Kaoh Thum Ka",
+                    province_en="Kandal",
+                    lat=11.21,
+                    lng=105.05,
+                )
+            ]
+        )
+        await repo.save_weather(weather)
+        loaded_weather = (await repo.latest_weather_by_province())["08"]
+        assert loaded_weather.forecast_days == 10
+        assert loaded_weather.precipitation_10d_mm == pytest.approx(188.0)
+        assert loaded_weather.max_rain_24h_7d_mm == pytest.approx(65.0)
+        assert loaded_weather.deep_soil_moisture_pct == pytest.approx(39.5)
+        assert loaded_weather.ensemble_spread_mm == pytest.approx(11.4)
+        assert loaded_weather.ensemble_agreement == pytest.approx(0.82)
+        assert loaded_weather.ensemble_sources == ["weathernext_3", "ecmwf_ifs"]
+        assert len(loaded_weather.daily_forecast) == 1
+        assert loaded_weather.daily_forecast[0].forecast_date == date(2026, 10, 16)
+
+        await repo.save_commune_risks([risk])
+        loaded_risk = await repo.get_commune_risk("080404")
+        assert loaded_risk is not None
+        assert loaded_risk.confidence_score == 84
+        assert loaded_risk.confidence_level == "high"
+        assert loaded_risk.forecast_horizon_days == 7
+        assert loaded_risk.forecast_sources == ["glofas_v4", "weathernext_3"]
+        assert len(loaded_risk.daily_outlook) == 1
+        assert loaded_risk.daily_outlook[0].projected_level_m == pytest.approx(8.1)
+
+    # Legacy Firestore docs without new fields still deserialize cleanly
+    client.store["weather_forecasts/03"] = {
+        "province_code": "03",
+        "latitude": 12.0,
+        "longitude": 105.4,
+        "precipitation_48h_mm": 10.0,
+        "precipitation_7d_mm": 25.0,
+        "max_rain_24h_mm": 6.0,
+        "soil_moisture_pct": 35.0,
+        "fetched_at": now.isoformat(),
+    }
+    client.store["communes/030502"] = {
+        "name_kh": "កំពង់ចាម",
+        "name_en": "Kampong Cham",
+        "current_risk_tier": "ADVISORY",
+        "risk_score": 45,
+        "risk_updated_at": now,
+        "has_risk": True,
+    }
+    legacy_w = (await fs_repo.latest_weather_by_province())["03"]
+    assert legacy_w.forecast_days == 10
+    assert legacy_w.daily_forecast == []
+    assert legacy_w.ensemble_sources == []
+
+    legacy_r = await fs_repo.get_commune_risk("030502")
+    assert legacy_r is not None
+    assert legacy_r.confidence_score is None
+    assert legacy_r.forecast_horizon_days == 7
+    assert legacy_r.forecast_sources == []
+    assert legacy_r.daily_outlook == []
+
+
+async def test_weather_and_commune_risk_forecast_confidence_roundtrip_and_legacy_docs():
+    from mekong_shared.memory_repo import MemoryRepository
+    from mekong_shared.models import DailyForecastPoint, DailyWeatherPoint, WeatherSnapshot
+
+    fs_repo, client = _make_repo()
+    mem_repo = MemoryRepository()
+    now = datetime.now(timezone.utc)
+
+    weather = WeatherSnapshot(
+        province_code="08",
+        latitude=11.21,
+        longitude=105.05,
+        precipitation_48h_mm=42.5,
+        precipitation_7d_mm=135.0,
+        max_rain_24h_mm=28.0,
+        soil_moisture_pct=44.0,
+        fetched_at=now,
+        forecast_days=10,
+        precipitation_10d_mm=170.5,
+        max_rain_24h_7d_mm=41.0,
+        deep_soil_moisture_pct=39.5,
+        ensemble_spread_mm=9.4,
+        ensemble_agreement=0.81,
+        ensemble_sources=["weathernext_3", "ecmwf_ifs"],
+        daily_forecast=[
+            DailyWeatherPoint(
+                forecast_date=date(2026, 10, 17),
+                precipitation_mm=22.0,
+                precipitation_probability_max=85.0,
+                ensemble_p10_mm=12.0,
+                ensemble_p50_mm=21.5,
+                ensemble_p90_mm=34.0,
+                model_agreement=0.85,
+            )
+        ],
+    )
+    risk = CommuneRisk(
+        commune_code="080404",
+        commune_name_kh="កោះធំ ក",
+        commune_name_en="Kaoh Thum Ka",
+        province="Kandal",
+        lat=11.21,
+        lng=105.05,
+        tier=RiskTier.WARNING,
+        score=76,
+        reason=FloodReason.RIVER_PULSE,
+        station_id="033402",
+        station_level_m=7.85,
+        forecast_tier=RiskTier.DANGER,
+        forecast_lead_days=5,
+        confidence_score=83,
+        confidence_level="high",
+        forecast_horizon_days=7,
+        forecast_sources=["glofas_v4", "weathernext_3"],
+        daily_outlook=[
+            DailyForecastPoint(
+                forecast_date=date(2026, 10, 17),
+                lead_day=1,
+                tier=RiskTier.WARNING,
+                projected_level_m=7.9,
+                projected_level_low_m=7.6,
+                projected_level_high_m=8.2,
+                discharge_median_m3s=310.0,
+                rain_mm=22.0,
+                confidence_score=83,
+            )
+        ],
+        updated_at=now,
+    )
+
+    for repo in (fs_repo, mem_repo):
+        await repo.save_weather(weather)
+        loaded_weather = (await repo.latest_weather_by_province())["08"]
+        assert loaded_weather.forecast_days == 10
+        assert loaded_weather.precipitation_10d_mm == pytest.approx(170.5)
+        assert loaded_weather.max_rain_24h_7d_mm == pytest.approx(41.0)
+        assert loaded_weather.deep_soil_moisture_pct == pytest.approx(39.5)
+        assert loaded_weather.ensemble_spread_mm == pytest.approx(9.4)
+        assert loaded_weather.ensemble_agreement == pytest.approx(0.81)
+        assert loaded_weather.ensemble_sources == ["weathernext_3", "ecmwf_ifs"]
+        assert len(loaded_weather.daily_forecast) == 1
+        assert loaded_weather.daily_forecast[0].forecast_date == date(2026, 10, 17)
+        assert loaded_weather.daily_forecast[0].ensemble_p90_mm == pytest.approx(34.0)
+
+        await repo.seed_communes(
+            [
+                Commune(
+                    code="080404",
+                    name_kh="កោះធំ ក",
+                    name_en="Kaoh Thum Ka",
+                    province_en="Kandal",
+                    lat=11.21,
+                    lng=105.05,
+                )
+            ]
+        )
+        await repo.save_commune_risks([risk])
+        loaded_risk = await repo.get_commune_risk("080404")
+        assert loaded_risk is not None
+        assert loaded_risk.confidence_score == 83
+        assert loaded_risk.confidence_level == "high"
+        assert loaded_risk.forecast_horizon_days == 7
+        assert loaded_risk.forecast_sources == ["glofas_v4", "weathernext_3"]
+        assert len(loaded_risk.daily_outlook) == 1
+        assert loaded_risk.daily_outlook[0].projected_level_m == pytest.approx(7.9)
+        assert loaded_risk.daily_outlook[0].confidence_score == 83
+
+    # Backward compatibility: legacy Firestore documents without new fields
+    client.store["weather_forecasts/03"] = {
+        "province_code": "03",
+        "latitude": 12.0,
+        "longitude": 105.4,
+        "precipitation_48h_mm": 10.0,
+        "precipitation_7d_mm": 25.0,
+        "max_rain_24h_mm": 6.0,
+        "soil_moisture_pct": 35.0,
+        "fetched_at": now.isoformat(),
+    }
+    client.store["communes/030502"] = {
+        "name_kh": "កំពង់ចាម",
+        "name_en": "Kampong Cham",
+        "province_en": "Kampong Cham",
+        "current_risk_tier": "ADVISORY",
+        "risk_score": 45,
+        "risk_reason": "RIVER_PULSE",
+        "risk_drivers": [],
+        "risk_estimated": False,
+        "risk_updated_at": now,
+        "has_risk": True,
+    }
+    legacy_w = (await fs_repo.latest_weather_by_province())["03"]
+    assert legacy_w.forecast_days == 10
+    assert legacy_w.daily_forecast == []
+    assert legacy_w.ensemble_sources == []
+
+    legacy_r = await fs_repo.get_commune_risk("030502")
+    assert legacy_r is not None
+    assert legacy_r.confidence_score is None
+    assert legacy_r.confidence_level is None
+    assert legacy_r.forecast_horizon_days == 7
+    assert legacy_r.forecast_sources == []
+    assert legacy_r.daily_outlook == []

@@ -8,7 +8,9 @@
     "floodMap": "ផែនទីទឹកជំនន់",
     "assistant": "សួរជំនួយការ",
     "refresh": "ធ្វើបច្ចុប្បន្នភាព",
-    "refreshAria": "ធ្វើបច្ចុប្បន្នភាពទិន្នន័យទន្លេ និងទឹកជំនន់"
+    "refreshAria": "ធ្វើបច្ចុប្បន្នភាពទិន្នន័យទន្លេ និងទឹកជំនន់",
+    "refreshing": "កំពុងធ្វើបច្ចុប្បន្នភាព…",
+    "refreshed": "បានធ្វើបច្ចុប្បន្នភាព"
   },
   "Hero": {
     "bandAria": "ស្ថានភាពទឹកជំនន់ថ្ងៃនេះ",
@@ -43,7 +45,25 @@
     "trendNoData": "គ្មានទិន្នន័យ",
     "trendRising": "កំពុងឡើង",
     "trendFalling": "កំពុងចុះ",
-    "trendSteady": "ថេរ"
+    "trendSteady": "ថេរ",
+    "nowLabel": "ឥឡូវនេះ",
+    "observed": "បានវាស់",
+    "forecast": "ព្យាករណ៍",
+    "forecastDay": "ព្យាករណ៍ (+{day}ថ្ងៃ)",
+    "uncertaintyBand": "ចន្លោះ P25–P75",
+    "rangeValue": "{low}–{high} m",
+    "dischargeValue": "{value} ម³/វិនាទី",
+    "confidenceValue": "ភាពជឿជាក់ {score}%",
+    "stationForecastTitle": "{station} — ទិន្នន័យវាស់ និងការព្យាករណ៍",
+    "nowDivider": "ឥឡូវនេះ",
+    "legendObserved": "កម្ពស់ទឹកជាក់ស្តែង",
+    "legendForecast": "ការព្យាករណ៍កម្ពស់ទឹក",
+    "legendBand": "ចន្លោះ P25–P75",
+    "tooltipObserved": "ជាក់ស្តែង",
+    "tooltipForecastDay": "ព្យាករណ៍ថ្ងៃ +{day}",
+    "tooltipConfidence": "ជឿជាក់ {pct}%",
+    "communeChartTitle": "កម្ពស់ទឹកទន្លេ និងការព្យាករណ៍ ៧ ថ្ងៃ",
+    "communeChartSub": "ស្ថានីយ {name} ({id}) · កម្រិតប្រកាស {alarm} m, កម្រិតជំនន់ {flood} m"
   },
   "Voice": {
     "playAria": "ចាក់សារសំឡេងព្រមានទឹកជំនន់ជាភាសាខ្មែរ",
@@ -64,8 +84,8 @@
     "floodArrival": "ទឹកអាចមកដល់ក្នុង ~{hours} ម៉ោង",
     "stationTooltip": "{name}: {level} m",
     "stationLegend": "ស្ថានីយទន្លេ",
-    "zoomIn": "ពង្រីក",
-    "zoomOut": "បង្រួម"
+    "missingApiKey": "មិនទាន់បានកំណត់ Google Maps API key ទេ។ សូមកំណត់ NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ដើម្បីបង្ហាញផែនទី ឬប្រើប្រអប់ស្វែងរក និងតំបន់ដែលត្រូវតាមដាន។",
+    "loadError": "មិនអាចផ្ទុក Google Maps បាននៅពេលនេះទេ។ សូមពិនិត្យការតភ្ជាប់អ៊ីនធឺណិត ឬប្រើប្រអប់ស្វែងរក និងតំបន់ដែលត្រូវតាមដាន។"
   },
   "StationCard": {
     "estimated": "ប៉ាន់ស្មាន",
@@ -172,6 +192,7 @@
   "Evidence": {
     "title": "តើយើងដឹងបានដូចម្ដេច",
     "confidenceLabel": "ភាពជឿជាក់",
+    "confidencePill": "ភាពជឿជាក់ {score}%",
     "confidence": {
       "levels": {
         "high": "ភាពជឿជាក់ខ្ពស់",
@@ -187,10 +208,43 @@
         "qc_warning": "មានការព្រមានគុណភាពទិន្នន័យតិចតួច",
         "qc_fail": "ការពិនិត្យគុណភាពទិន្នន័យបរាជ័យ",
         "far_from_station": "នៅឆ្ងាយពីស្ថានីយវាស់ទឹកជិតបំផុត",
-        "source_disagree": "ប្រភពបង្ហាញនិន្នាការខុសគ្នា"
+        "source_disagree": "ប្រភពបង្ហាញនិន្នាការខុសគ្នា",
+        "ensemble_tight": "ម៉ូដែលអាកាសធាតុច្រើនស្របគ្នាខ្លាំង",
+        "ensemble_wide": "ការព្យាករណ៍អាកាសធាតុមានគម្លាតធំ",
+        "multi_source_confirmed": "បានបញ្ជាក់ដោយប្រភពទិន្នន័យច្រើន",
+        "glofas_integrated": "បានបញ្ចូលទិន្នន័យលំហូរទឹក GloFAS",
+        "flood_hub_verified": "បានផ្ទៀងផ្ទាត់ជាមួយ Google Flood Hub",
+        "calibrated_station": "ស្ថានីយត្រូវបានក្រិតតាមខ្នាតរួច"
       }
     },
     "reasonsAria": "កត្តាភាពជឿជាក់",
+    "sources": {
+      "title": "ប្រភពទិន្នន័យដែលកំពុងប្រើ",
+      "mrc_telemetry": "ស្ថានីយ MRC",
+      "mrc": "ស្ថានីយ MRC",
+      "open_meteo": "Open-Meteo",
+      "open_meteo_ensemble": "ម៉ូដែលអាកាសធាតុចម្រុះ",
+      "ensemble": "ម៉ូដែលអាកាសធាតុចម្រុះ",
+      "glofas": "GloFAS v4",
+      "glofas_v4": "GloFAS v4",
+      "flood_hub": "Google Flood Hub",
+      "google_flood_hub": "Google Flood Hub"
+    },
+    "breakdown": {
+      "title": "ការវិភាគភាពជឿជាក់តាមទិន្នន័យ",
+      "calibrated": "បានក្រិតខ្នាត",
+      "horizon": "រយៈពេលព្យាករណ៍ {days} ថ្ងៃ",
+      "weight": "ទម្ងន់ {pct}%"
+    },
+    "outlook": {
+      "title": "ការព្យាករណ៍ទឹកជំនន់ {days} ថ្ងៃ",
+      "leadDay": "+{day}ថ្ងៃ",
+      "rain": "{mm} ម.ម",
+      "rainP90": "p90 {mm} ម.ម",
+      "discharge": "{value} ម³/វិនាទី",
+      "level": "{value} m",
+      "confidence": "{score}%"
+    },
     "score": "ពិន្ទុ {score}/100",
     "generatedAt": "ធ្វើបច្ចុប្បន្នភាព {time}",
     "station": {
@@ -238,7 +292,10 @@
         "unavailable": "មិនមាន"
       },
       "rainfall_agreement": "ទឹកភ្លៀង និងកម្ពស់ទឹកទន្លេ",
-      "upstream_coherence": "និន្នាការស្ថានីយខាងលើ"
+      "upstream_coherence": "និន្នាការស្ថានីយខាងលើ",
+      "glofas_coherence": "និន្នាការលំហូរទឹក GloFAS",
+      "ensemble_agreement": "ភាពស្របគ្នានៃម៉ូដែលអាកាសធាតុ",
+      "flood_hub_agreement": "ស្ថានភាព Google Flood Hub"
     },
     "chain": {
       "title": "ជំហានវាយតម្លៃ"
@@ -480,7 +537,8 @@
     "DANGER": "គ្រោះថ្នាក់",
     "lead": "~{hours}ម៉ោង",
     "forecast": "ព្យាករណ៍៖ {tier}",
-    "forecastDays": "ព្យាករណ៍ {days}ថ្ងៃ៖ {tier}"
+    "forecastDays": "ព្យាករណ៍ {days}ថ្ងៃ៖ {tier}",
+    "confidencePct": "ជឿជាក់ {pct}%"
   },
   "Offline": {
     "offlineNotice": "របៀបក្រៅបណ្តាញ — កំពុងបង្ហាញសេចក្តីជូនដំណឹងឃុំ និងសារសំឡេងខ្មែរដែលបានរក្សាទុក។",

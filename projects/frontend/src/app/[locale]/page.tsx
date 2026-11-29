@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertLog } from "@/components/AlertLog";
 import { AssessmentDialog } from "@/components/AssessmentDialog";
@@ -23,6 +23,7 @@ import {
   api,
   type CommuneRiskRow,
   type FloodRiskTier,
+  type HydroForecastPoint,
   type HydroPoint,
   type StationTelemetry,
 } from "@/lib/api";
@@ -34,7 +35,10 @@ import {
 } from "@/lib/design";
 
 const REFRESH_MS = 15 * 60 * 1000;
+const MANUAL_REFRESH_MIN_MS = 350;
 const HERO_TIER_ORDER: FloodRiskTier[] = ["DANGER", "WARNING", "ADVISORY", "NORMAL"];
+
+type RefreshStatus = "idle" | "refreshing" | "done" | "error";
 
 export default function DashboardPage() {
   const t = useTranslations();
@@ -43,28 +47,72 @@ export default function DashboardPage() {
   const [riskRows, setRiskRows] = useState<CommuneRiskRow[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
   const [points, setPoints] = useState<HydroPoint[]>([]);
+  const [forecast, setForecast] = useState<HydroForecastPoint[]>([]);
   const [selectedCommuneCode, setSelectedCommuneCode] = useState<string | null>(null);
   const [tierFilter, setTierFilter] = useState<FloodRiskTier | null>(null);
   const [booting, setBooting] = useState(true);
   const [pointsLoading, setPointsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshStatus, setRefreshStatus] = useState<RefreshStatus>("idle");
+  const [refreshTick, setRefreshTick] = useState(0);
+  const refreshingRef = useRef(false);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const [nextStations, nextRisks] = await Promise.all([
-        api.stations(),
-        api.riskMap(),
-      ]);
-      setStations(nextStations);
-      setRiskRows(nextRisks);
-      setError(null);
-      setSelectedStationId((current) => current ?? nextStations[0]?.station_id ?? null);
-    } catch {
-      setError(t("TelemetryErrors.unavailable"));
-    } finally {
-      setBooting(false);
-    }
-  }, [t]);
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    };
+  }, []);
+
+  const load = useCallback(
+    async (options?: { manual?: boolean }) => {
+      if (refreshingRef.current) return;
+      refreshingRef.current = true;
+      const manual = Boolean(options?.manual);
+      if (manual) {
+        if (resetTimerRef.current) {
+          clearTimeout(resetTimerRef.current);
+          resetTimerRef.current = null;
+        }
+        setRefreshStatus("refreshing");
+        setRefreshTick((n) => n + 1);
+      }
+
+      try {
+        const minSpin = manual
+          ? new Promise<void>((resolve) => setTimeout(resolve, MANUAL_REFRESH_MIN_MS))
+          : Promise.resolve();
+        const [[nextStations, nextRisks]] = await Promise.all([
+          Promise.all([api.stations(), api.riskMap()]),
+          minSpin,
+        ]);
+        setStations(nextStations);
+        setRiskRows(nextRisks);
+        setError(null);
+        setSelectedStationId((current) => current ?? nextStations[0]?.station_id ?? null);
+        if (manual) {
+          setRefreshStatus("done");
+          resetTimerRef.current = setTimeout(() => {
+            setRefreshStatus("idle");
+            resetTimerRef.current = null;
+          }, 2000);
+        }
+      } catch {
+        setError(t("TelemetryErrors.unavailable"));
+        if (manual) {
+          setRefreshStatus("error");
+          resetTimerRef.current = setTimeout(() => {
+            setRefreshStatus("idle");
+            resetTimerRef.current = null;
+          }, 2500);
+        }
+      } finally {
+        refreshingRef.current = false;
+        setBooting(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
     void load();
@@ -79,10 +127,16 @@ export default function DashboardPage() {
     api
       .hydrograph(selectedStationId, 168)
       .then((series) => {
-        if (!cancelled) setPoints(series.points);
+        if (!cancelled) {
+          setPoints(series.points);
+          setForecast(series.forecast ?? []);
+        }
       })
       .catch(() => {
-        if (!cancelled) setPoints([]);
+        if (!cancelled) {
+          setPoints([]);
+          setForecast([]);
+        }
       })
       .finally(() => {
         if (!cancelled) setPointsLoading(false);
@@ -90,7 +144,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedStationId]);
+  }, [selectedStationId, refreshTick]);
 
   const selectedStation =
     stations.find((station) => station.station_id === selectedStationId) ?? null;
@@ -151,6 +205,13 @@ export default function DashboardPage() {
     return t("Hydrograph.belowAlarm", { meters: diff.toFixed(2) });
   }, [selectedStation, t]);
 
+  const isRefreshing = refreshStatus === "refreshing";
+  const refreshLabel = isRefreshing
+    ? t("Header.refreshing")
+    : refreshStatus === "done"
+      ? t("Header.refreshed")
+      : t("Header.refresh");
+
   return (
     <div className="app">
       <header className="top-app-bar">
@@ -206,12 +267,22 @@ export default function DashboardPage() {
               <button
                 type="button"
                 className="btn-link-quiet"
-                onClick={() => void load()}
+                onClick={() => void load({ manual: true })}
+                disabled={isRefreshing}
+                aria-busy={isRefreshing}
+                data-state={refreshStatus}
                 aria-label={t("Header.refreshAria")}
               >
                 <RefreshIcon />
-                <span>{t("Header.refresh")}</span>
+                <span>{refreshLabel}</span>
               </button>
+              <span className="sr-only" role="status" aria-live="polite">
+                {refreshStatus === "refreshing" || refreshStatus === "done"
+                  ? refreshLabel
+                  : refreshStatus === "error"
+                    ? error ?? ""
+                    : ""}
+              </span>
             </div>
           </div>
 
@@ -253,10 +324,13 @@ export default function DashboardPage() {
             <button
               type="button"
               className="btn btn--outline btn--compact label-small"
-              onClick={() => void load()}
+              onClick={() => void load({ manual: true })}
+              disabled={isRefreshing}
+              aria-busy={isRefreshing}
+              data-state={refreshStatus}
             >
               <RefreshIcon />
-              <span>{t("Header.refresh")}</span>
+              <span>{refreshLabel}</span>
             </button>
           </div>
         )}
@@ -384,6 +458,7 @@ export default function DashboardPage() {
                     alarmStageMeters={selectedStation.alarm_stage_m}
                     floodStageMeters={selectedStation.flood_stage_m}
                     observations={observations}
+                    forecast={forecast}
                   />
                 ) : (
                   <p className="empty-state body-small" data-empty="true" style={{ margin: 0 }}>
@@ -402,7 +477,7 @@ export default function DashboardPage() {
             <h2 className="headline-medium section-title">{t("Officials.title")}</h2>
           </div>
           <div className="disclosures-stack">
-            <AlertLog />
+            <AlertLog refreshTick={refreshTick} />
             <StatusSummary riskRows={riskRows} stations={stations} lastSync={lastSync} />
           </div>
         </section>

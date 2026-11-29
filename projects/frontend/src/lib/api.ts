@@ -3,7 +3,58 @@
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 
 export type FloodRiskTier = "NORMAL" | "ADVISORY" | "WARNING" | "DANGER";
+export type RiskTier = FloodRiskTier;
 export type CropStage = "TILLERING" | "VEGETATIVE" | "FLOWERING" | "RIPENING";
+
+export interface DailyForecastPoint {
+  forecast_date: string;
+  lead_day: number;
+  tier: RiskTier;
+  projected_level_m?: number | null;
+  projected_level_low_m?: number | null;
+  projected_level_high_m?: number | null;
+  discharge_median_m3s?: number | null;
+  discharge_p25_m3s?: number | null;
+  discharge_p75_m3s?: number | null;
+  rain_mm?: number | null;
+  rain_p90_mm?: number | null;
+  confidence_score: number;
+}
+
+export interface ConfidenceFactor {
+  id: string;
+  label_en: string;
+  label_kh: string;
+  weight: number;
+  score: number;
+  status: "strong" | "moderate" | "weak" | "unavailable";
+  detail_en: string;
+  detail_kh: string;
+}
+
+export interface ConfidenceBreakdown {
+  score: number;
+  level: "high" | "medium" | "low";
+  calibrated: boolean;
+  sources_used: string[];
+  horizon_days: number;
+  factors: ConfidenceFactor[];
+}
+
+export interface HydroForecastPoint {
+  recorded_at: string;
+  lead_day: number;
+  level_m?: number | null;
+  level_low_m?: number | null;
+  level_high_m?: number | null;
+  discharge_median_m3s?: number | null;
+  discharge_p25_m3s?: number | null;
+  discharge_p75_m3s?: number | null;
+  rain_mm?: number | null;
+  tier?: RiskTier;
+  confidence_score?: number;
+  source?: string;
+}
 
 export interface Health {
   status: string;
@@ -46,6 +97,11 @@ export interface CommuneRiskRow {
   estimated: boolean;
   forecast_tier?: FloodRiskTier | null;
   forecast_lead_days?: number | null;
+  confidence_score?: number | null;
+  confidence_level?: "high" | "medium" | "low" | null;
+  forecast_horizon_days?: number;
+  forecast_sources?: string[];
+  daily_outlook?: DailyForecastPoint[];
   updated_at: string;
 }
 
@@ -88,6 +144,11 @@ export interface Assessment {
   estimated: boolean;
   forecast_tier?: FloodRiskTier | null;
   forecast_lead_days?: number | null;
+  confidence_score?: number | null;
+  confidence_level?: "high" | "medium" | "low" | null;
+  forecast_horizon_days?: number;
+  forecast_sources?: string[];
+  daily_outlook?: DailyForecastPoint[];
   generated_at: string;
 }
 
@@ -150,7 +211,13 @@ export interface EvidenceQCBlock {
 }
 
 export interface EvidenceCrossCheck {
-  id: "rainfall_agreement" | "upstream_coherence";
+  id:
+    | "rainfall_agreement"
+    | "upstream_coherence"
+    | "glofas_coherence"
+    | "ensemble_agreement"
+    | "flood_hub_agreement"
+    | (string & {});
   status: EvidenceCrossCheckStatus;
   detail: string;
   detail_kh: string;
@@ -192,6 +259,10 @@ export interface EvidencePayload {
   limitations: { text_en: string; text_kh: string };
   forecast_tier?: FloodRiskTier | null;
   forecast_lead_days?: number | null;
+  confidence_score?: number | null;
+  confidence_breakdown?: ConfidenceBreakdown | null;
+  forecast_horizon_days?: number;
+  daily_outlook?: DailyForecastPoint[];
 }
 
 /* --- Field reports (GET /api/v1/communes/{code}/reports) ------------------- */
@@ -348,9 +419,13 @@ export const api = {
   health: () => request<Health>("/api/v1/health"),
   stations: () => request<StationTelemetry[]>("/api/v1/telemetry/latest"),
   hydrograph: (stationId: string, hours = 168) =>
-    request<{ station_id: string; hours: number; points: HydroPoint[] }>(
-      `/api/v1/telemetry/hydrograph/${stationId}?hours=${hours}`,
-    ),
+    request<{
+      station_id: string;
+      hours: number;
+      points: HydroPoint[];
+      forecast?: HydroForecastPoint[];
+      forecast_sources?: string[];
+    }>(`/api/v1/telemetry/hydrograph/${stationId}?hours=${hours}`),
   riskMap: (province?: string) =>
     request<CommuneRiskRow[]>(
       `/api/v1/communes/risk-map${province ? `?province=${encodeURIComponent(province)}` : ""}`,

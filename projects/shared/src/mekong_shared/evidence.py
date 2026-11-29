@@ -1,12 +1,14 @@
 """Deterministic evidence layer: show how a commune's warning was reached.
 
 `build_evidence` mirrors `assess_commune`'s resolution (gazetteer -> nearest
-station -> stored snapshot or live MRC -> province weather -> risk classifier)
-and adds provenance on top: reading freshness, deterministic QC over the stored
-station series, heuristic cross-checks, a readable evidence chain, a confidence
-label, and the MRC-style limitations notice. No LLM and no audio: every verdict
-is a documented threshold and every string a template, so the payload is
-deterministic, fast, and safe to cache (verification layer, research §6.4).
+station -> stored snapshot or live MRC -> province weather -> fused multi-day
+flood forecast -> per-commune calibration -> risk classifier) and adds
+provenance on top: reading freshness, deterministic QC over the stored station
+series, multi-source cross-checks, a readable evidence chain, a data-driven
+0-100 confidence score with factor attribution, and the MRC-style limitations
+notice. No LLM and no audio: every verdict is a documented threshold and every
+string a template, so the payload is deterministic, fast, and safe to cache
+(verification layer, research §6.4).
 """
 
 from __future__ import annotations
@@ -14,15 +16,31 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .agronomy import primary_directive
-from .models import Commune, CommuneRisk, CropStage, Directive, RiskTier, StationSnapshot, WeatherSnapshot
+from .confidence import compute_confidence
+from .models import (
+    Commune,
+    CommuneCalibration,
+    CommuneRisk,
+    ConfidenceBreakdown,
+    CropStage,
+    DailyForecastPoint,
+    Directive,
+    FloodForecast,
+    RiskTier,
+    StationSnapshot,
+    WeatherSnapshot,
+)
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 from .risk import (
     RAIN_ADVISORY_48H_MM,
+    RAIN_ADVISORY_7D_MM,
     RATE_PULSE_M_PER_HR,
-    WATER_SURFACE_PROXY_MAX_KM,
+    SATURATED_DEEP_SOIL_PCT,
+    SATURATED_RAIN_MULTIPLIER,
+    SATURATED_SURFACE_SOIL_PCT,
 )
 from .spatial import _haversine_km
 from .stations import load_stations
@@ -64,7 +82,13 @@ class QCBlock(BaseModel):
 
 
 class CrossCheck(BaseModel):
-    id: Literal["rainfall_agreement", "upstream_coherence"]
+    id: Literal[
+        "rainfall_agreement",
+        "upstream_coherence",
+        "glofas_coherence",
+        "ensemble_agreement",
+        "flood_hub_agreement",
+    ]
     status: CrossCheckStatus
     detail: str
     detail_kh: str
@@ -103,7 +127,13 @@ class EvidencePayload(BaseModel):
     risk_tier: RiskTier
     score: int
     confidence: Confidence
+    confidence_score: int
     confidence_reasons: list[str]
+    confidence_breakdown: ConfidenceBreakdown
+    forecast_tier: RiskTier | None = None
+    forecast_lead_days: int | None = None
+    forecast_horizon_days: int = 7
+    daily_outlook: list[DailyForecastPoint] = Field(default_factory=list)
     station: StationEvidence
     qc: QCBlock
     cross_checks: list[CrossCheck]
@@ -282,7 +312,7 @@ def _qc_block(checks: list[QCCheck]) -> QCBlock:
     return QCBlock(status=status, checks=checks)
 
 
-# --- cross-checks (heuristics; the detail text says so) ------------------------
+# --- cross-checks (heuristics + multi-source checks) ---------------------------
 
 def _rainfall_agreement(station: StationSnapshot, weather: WeatherSnapshot | None) -> CrossCheck:
     if weather is None:
@@ -292,31 +322,43 @@ def _rainfall_agreement(station: StationSnapshot, weather: WeatherSnapshot | Non
             detail_kh="គ្មានព្យាករណ៍ភ្លៀងសម្រាប់ខេត្តនេះទេ — ការផ្ទៀងផ្ទាត់បែបប៉ាន់ស្មានត្រូវបានឆ្លងកាត់។",
         )
     rate = station.rate_of_rise_m_per_hr
-    rain = weather.precipitation_48h_mm
+    rain48 = weather.precipitation_48h_mm
+    rain7d = weather.precipitation_7d_mm
+    saturated = (
+        (weather.deep_soil_moisture_pct is not None and weather.deep_soil_moisture_pct >= SATURATED_DEEP_SOIL_PCT)
+        or weather.soil_moisture_pct >= SATURATED_SURFACE_SOIL_PCT
+    )
+    adv_7d = RAIN_ADVISORY_7D_MM * (SATURATED_RAIN_MULTIPLIER if saturated else 1.0)
     rising = rate >= RISE_EPSILON_M_PER_HR
-    rainy = rain >= RAIN_ADVISORY_48H_MM
+    rainy = rain48 >= RAIN_ADVISORY_48H_MM or rain7d >= adv_7d
     agree = rising == rainy
+    sat_en = " (saturated soil)" if saturated and rain7d >= adv_7d else ""
+    sat_kh = " (ដីឆ្អែតទឹក)" if saturated and rain7d >= adv_7d else ""
     if rising:
         detail = (
             f"Heuristic: river rising {rate:+.2f} m/hr "
-            + (f"matches {rain:.0f} mm rain forecast (48 h)." if rainy
-               else f"but only {rain:.0f} mm rain forecast (48 h).")
+            + (f"matches {rain48:.0f} mm (48 h) / {rain7d:.0f} mm (7 d) rain forecast{sat_en}."
+               if rainy
+               else f"but only {rain48:.0f} mm (48 h) / {rain7d:.0f} mm (7 d) rain forecast.")
         )
         detail_kh = (
             f"ការផ្ទៀងផ្ទាត់បែបប៉ាន់ស្មាន៖ ទឹកកំពុងឡើង {rate:+.2f} ម៉ែត្រ/ម៉ោង "
-            + (f"ស្របនឹងភ្លៀងព្យាករណ៍ {rain:.0f} មីលីម៉ែត្រ (48 ម៉ោង)។" if rainy
-               else f"តែភ្លៀងព្យាករណ៍មានតែ {rain:.0f} មីលីម៉ែត្រ (48 ម៉ោង)។")
+            + (f"ស្របនឹងភ្លៀងព្យាករណ៍ {rain48:.0f} ម.ម (48 ម៉ោង) / {rain7d:.0f} ម.ម (7 ថ្ងៃ){sat_kh}។"
+               if rainy
+               else f"តែភ្លៀងព្យាករណ៍មានតែ {rain48:.0f} ម.ម (48 ម៉ោង) / {rain7d:.0f} ម.ម (7 ថ្ងៃ)។")
         )
     else:
         detail = (
             f"Heuristic: river not rising ({rate:+.2f} m/hr) "
-            + (f"while {rain:.0f} mm rain is forecast (48 h)." if rainy
-               else f"with light rain forecast ({rain:.0f} mm, 48 h).")
+            + (f"while {rain48:.0f} mm (48 h) / {rain7d:.0f} mm (7 d) rain is forecast{sat_en}."
+               if rainy
+               else f"with light rain forecast ({rain48:.0f} mm 48 h, {rain7d:.0f} mm 7 d).")
         )
         detail_kh = (
             f"ការផ្ទៀងផ្ទាត់បែបប៉ាន់ស្មាន៖ ទឹកមិនឡើង ({rate:+.2f} ម៉ែត្រ/ម៉ោង) "
-            + (f"តែភ្លៀងព្យាករណ៍ {rain:.0f} មីលីម៉ែត្រ (48 ម៉ោង)។" if rainy
-               else f"ទន្ទឹមនឹងភ្លៀងតិចតួច ({rain:.0f} មីលីម៉ែត្រ 48 ម៉ោង)។")
+            + (f"តែភ្លៀងព្យាករណ៍ {rain48:.0f} ម.ម (48 ម៉ោង) / {rain7d:.0f} ម.ម (7 ថ្ងៃ){sat_kh}។"
+               if rainy
+               else f"ទន្ទឹមនឹងភ្លៀងតិចតួច ({rain48:.0f} ម.ម 48 ម៉ោង, {rain7d:.0f} ម.ម 7 ថ្ងៃ)។")
         )
     return CrossCheck(
         id="rainfall_agreement", status="agree" if agree else "disagree",
@@ -405,6 +447,127 @@ async def _upstream_coherence(
     )
 
 
+def _glofas_coherence(
+    station: StationSnapshot,
+    flood_forecast: FloodForecast | None,
+) -> CrossCheck:
+    has_glofas = flood_forecast is not None and (
+        "glofas_v4" in (flood_forecast.sources or [])
+        or flood_forecast.source == "glofas_v4"
+    )
+    if not has_glofas or flood_forecast is None:
+        return CrossCheck(
+            id="glofas_coherence",
+            status="unavailable",
+            detail="No GloFAS v4 discharge forecast available for this station.",
+            detail_kh="មិនមានព្យាករណ៍លំហូរទឹក GloFAS v4 សម្រាប់ស្ថានីយ៍នេះទេ។",
+        )
+
+    rate = station.rate_of_rise_m_per_hr
+    obs_dir = 1 if rate >= RISE_EPSILON_M_PER_HR else (-1 if rate <= -RISE_EPSILON_M_PER_HR else 0)
+    trend = (flood_forecast.forecast_trend or "NO_CHANGE").upper()
+    fc_dir = 1 if trend == "RISE" else (-1 if trend == "FALL" else 0)
+    disagree = obs_dir * fc_dir == -1
+    obs_en, fc_en = _DIRECTION_EN[obs_dir], _DIRECTION_EN[fc_dir]
+    obs_kh, fc_kh = _DIRECTION_KH[obs_dir], _DIRECTION_KH[fc_dir]
+    if disagree:
+        detail = (
+            f"GloFAS v4 {flood_forecast.forecast_days}-day trend ({fc_en}) opposes "
+            f"observed gauge direction ({obs_en}, {rate:+.2f} m/hr)."
+        )
+        detail_kh = (
+            f"ទិសដៅ GloFAS v4 រយៈពេល {flood_forecast.forecast_days} ថ្ងៃ ({fc_kh}) "
+            f"ផ្ទុយពីការវាស់ជាក់ស្តែងនៅស្ថានីយ៍ ({obs_kh}, {rate:+.2f} ម៉ែត្រ/ម៉ោង)។"
+        )
+    else:
+        detail = (
+            f"GloFAS v4 {flood_forecast.forecast_days}-day trend ({fc_en}) aligns with "
+            f"observed gauge behavior ({obs_en}, peak {flood_forecast.peak_severity.value})."
+        )
+        detail_kh = (
+            f"ទិសដៅ GloFAS v4 រយៈពេល {flood_forecast.forecast_days} ថ្ងៃ ({fc_kh}) "
+            f"ស្របនឹងស្ថានភាពជាក់ស្តែង ({obs_kh}, កម្រិតខ្ពស់បំផុត {flood_forecast.peak_severity.label_kh})។"
+        )
+    return CrossCheck(
+        id="glofas_coherence",
+        status="disagree" if disagree else "agree",
+        detail=detail,
+        detail_kh=detail_kh,
+    )
+
+
+def _ensemble_agreement(weather: WeatherSnapshot | None) -> CrossCheck:
+    if weather is None or weather.ensemble_agreement is None:
+        return CrossCheck(
+            id="ensemble_agreement",
+            status="unavailable",
+            detail="No multi-model weather ensemble available for this province.",
+            detail_kh="មិនមានទិន្នន័យព្យាករណ៍អាកាសធាតុពហុម៉ូដែលសម្រាប់ខេត្តនេះទេ។",
+        )
+    agree_pct = int(round(weather.ensemble_agreement * 100))
+    spread = weather.ensemble_spread_mm
+    spread_en = f" (7 d P10-P90 spread {spread:.0f} mm)" if spread is not None else ""
+    spread_kh = f" (គម្លាត 7 ថ្ងៃ P10-P90 {spread:.0f} ម.ម)" if spread is not None else ""
+    agree = weather.ensemble_agreement >= 0.55
+    if agree:
+        detail = f"Weather ensemble models agree at {agree_pct}%{spread_en}."
+        detail_kh = f"ម៉ូដែលព្យាករណ៍អាកាសធាតុស្របគ្នា {agree_pct}%{spread_kh}។"
+    else:
+        detail = f"Weather ensemble models diverge (agreement {agree_pct}%){spread_en}."
+        detail_kh = f"ម៉ូដែលព្យាករណ៍អាកាសធាតុមានគម្លាតខុសគ្នា (ភាពស្របគ្នា {agree_pct}%){spread_kh}។"
+    return CrossCheck(
+        id="ensemble_agreement",
+        status="agree" if agree else "disagree",
+        detail=detail,
+        detail_kh=detail_kh,
+    )
+
+
+def _flood_hub_agreement(
+    risk: CommuneRisk,
+    flood_forecast: FloodForecast | None,
+) -> CrossCheck:
+    has_fh = flood_forecast is not None and (
+        "google_flood_hub" in (flood_forecast.sources or [])
+        or flood_forecast.source == "google_flood_hub"
+    )
+    if not has_fh or flood_forecast is None:
+        return CrossCheck(
+            id="flood_hub_agreement",
+            status="unavailable",
+            detail="Google Flood Hub status not active for this station.",
+            detail_kh="មិនមានទិន្នន័យ Google Flood Hub សម្រាប់ស្ថានីយ៍នេះទេ។",
+        )
+    tier_gap = abs(flood_forecast.peak_severity.severity - risk.tier.severity)
+    agree = tier_gap <= 1
+    verified_en = " (quality-verified)" if flood_forecast.quality_verified else ""
+    verified_kh = " (បានផ្ទៀងផ្ទាត់គុណភាព)" if flood_forecast.quality_verified else ""
+    if agree:
+        detail = (
+            f"Google Flood Hub peak ({flood_forecast.peak_severity.value}) aligns with "
+            f"classified tier ({risk.tier.value}){verified_en}."
+        )
+        detail_kh = (
+            f"កម្រិតខ្ពស់បំផុតពី Google Flood Hub ({flood_forecast.peak_severity.label_kh}) "
+            f"ស្របនឹងកម្រិតហានិភ័យ ({risk.tier.label_kh}){verified_kh}។"
+        )
+    else:
+        detail = (
+            f"Google Flood Hub peak ({flood_forecast.peak_severity.value}) diverges from "
+            f"classified tier ({risk.tier.value}){verified_en}."
+        )
+        detail_kh = (
+            f"កម្រិតខ្ពស់បំផុតពី Google Flood Hub ({flood_forecast.peak_severity.label_kh}) "
+            f"ខុសគ្នាពីកម្រិតហានិភ័យ ({risk.tier.label_kh}){verified_kh}។"
+        )
+    return CrossCheck(
+        id="flood_hub_agreement",
+        status="agree" if agree else "disagree",
+        detail=detail,
+        detail_kh=detail_kh,
+    )
+
+
 # --- confidence ----------------------------------------------------------------
 
 def _confidence(
@@ -413,51 +576,29 @@ def _confidence(
     qc: QCBlock,
     commune: Commune,
     cross_checks: list[CrossCheck],
+    *,
+    age_minutes: int | None = None,
+    weather: WeatherSnapshot | None = None,
+    flood_forecast: FloodForecast | None = None,
+    calibration: CommuneCalibration | None = None,
+    horizon_days: int = 7,
 ) -> tuple[Confidence, list[str]]:
-    """Documented deterministic rules.
-
-    Start high; downgrade one step per: stale/fallback telemetry (source, flag,
-    or an old reading), any QC warn, a station beyond the water-surface proxy
-    radius (risk.WATER_SURFACE_PROXY_MAX_KM), any cross-check disagreement.
-    A QC fail drops straight to low: a failed series cannot support confidence.
-    Positive ids record which checks held; missing ids (QC unavailable, all
-    cross-checks unavailable, unknown distance) mean the check did not run, so
-    nothing is claimed either way.
-    """
-    level = 2
-    reasons: list[str] = []
-
-    if station.is_stale_fallback or station.source in ("fallback", "cache") or freshness == "stale":
-        level -= 1
-        reasons.append("stale_telemetry")
-    else:
-        reasons.append("fresh_telemetry")
-
-    if qc.status == "fail":
-        reasons.append("qc_fail")
-    elif qc.status == "warn":
-        level -= 1
-        reasons.append("qc_warning")
-    elif qc.status == "pass":
-        reasons.append("qc_clean")
-
-    distance_km = commune.distance_to_station_km
-    if distance_km is not None and distance_km > WATER_SURFACE_PROXY_MAX_KM:
-        level -= 1
-        reasons.append("far_from_station")
-    elif distance_km is not None:
-        reasons.append("near_station")
-
-    if any(c.status == "disagree" for c in cross_checks):
-        level -= 1
-        reasons.append("source_disagree")
-    elif any(c.status == "agree" for c in cross_checks):
-        reasons.append("sources_agree")
-
-    if qc.status == "fail":
-        level = 0  # never claim more confidence than a failed series supports
-    level = max(0, min(2, level))
-    return ("low", "medium", "high")[level], reasons
+    """Backward-compatible wrapper around `compute_confidence()`."""
+    if age_minutes is None:
+        age_minutes = 15 if freshness == "fresh" else (180 if freshness == "recent" else 420)
+    breakdown, reasons = compute_confidence(
+        station,
+        age_minutes=age_minutes,
+        freshness=freshness,
+        qc_status=qc.status,
+        commune=commune,
+        weather=weather,
+        flood_forecast=flood_forecast,
+        cross_checks=cross_checks,
+        calibration=calibration,
+        horizon_days=horizon_days,
+    )
+    return breakdown.level, reasons
 
 
 # --- evidence chain --------------------------------------------------------------
@@ -604,7 +745,21 @@ async def build_evidence(pipeline: Pipeline, commune_code: str) -> EvidencePaylo
 
     weather_by_province = await pipeline.repo.latest_weather_by_province()
     weather = weather_by_province.get(commune.province_code or "")
-    risk = pipeline.classifier.classify(commune, station, weather)
+
+    calibrations = await pipeline.repo.list_commune_calibrations()
+    cal = calibrations.get(commune.code)
+
+    flood_forecast = await pipeline.get_station_flood_forecast(station.station_id)
+
+    risk = pipeline.classifier.classify(
+        commune,
+        station,
+        weather,
+        levee_margin_m=cal.levee_margin_m if cal is not None else None,
+        lead_time_multiplier=cal.lead_time_multiplier if cal is not None else 1.0,
+        flood_forecast=flood_forecast,
+        calibration=cal,
+    )
 
     generated_at = datetime.now(timezone.utc)
     age_minutes = max(0, int((generated_at - station.recorded_at).total_seconds() // 60))
@@ -627,9 +782,23 @@ async def build_evidence(pipeline: Pipeline, commune_code: str) -> EvidencePaylo
     cross_checks = [
         _rainfall_agreement(station, weather),
         await _upstream_coherence(pipeline, station, own_24h),
+        _glofas_coherence(station, flood_forecast),
+        _ensemble_agreement(weather),
+        _flood_hub_agreement(risk, flood_forecast),
     ]
 
-    confidence, confidence_reasons = _confidence(station, freshness, qc, commune, cross_checks)
+    confidence_breakdown, confidence_reasons = compute_confidence(
+        station,
+        age_minutes=age_minutes,
+        freshness=freshness,
+        qc_status=qc.status,
+        commune=commune,
+        weather=weather,
+        flood_forecast=flood_forecast,
+        cross_checks=cross_checks,
+        calibration=cal,
+        horizon_days=risk.forecast_horizon_days,
+    )
 
     directives = pipeline.agri.evaluate(
         risk.tier,
@@ -637,6 +806,9 @@ async def build_evidence(pipeline: Pipeline, commune_code: str) -> EvidencePaylo
         rain_48h_mm=weather.precipitation_48h_mm if weather else 0.0,
         soil_moisture_pct=weather.soil_moisture_pct if weather else None,
         lead_time_hours=risk.lead_time_hours,
+        rain_7d_mm=weather.precipitation_7d_mm if weather else None,
+        forecast_tier=risk.forecast_tier,
+        forecast_lead_days=risk.forecast_lead_days,
     )
 
     return EvidencePayload(
@@ -646,8 +818,14 @@ async def build_evidence(pipeline: Pipeline, commune_code: str) -> EvidencePaylo
         generated_at=generated_at,
         risk_tier=risk.tier,
         score=risk.score,
-        confidence=confidence,
+        confidence=confidence_breakdown.level,
+        confidence_score=confidence_breakdown.score,
         confidence_reasons=confidence_reasons,
+        confidence_breakdown=confidence_breakdown,
+        forecast_tier=risk.forecast_tier,
+        forecast_lead_days=risk.forecast_lead_days,
+        forecast_horizon_days=risk.forecast_horizon_days,
+        daily_outlook=risk.daily_outlook,
         station=StationEvidence(
             station_id=station.station_id,
             name=station.name,

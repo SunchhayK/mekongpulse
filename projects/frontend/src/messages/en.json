@@ -8,7 +8,9 @@
     "floodMap": "Flood map",
     "assistant": "Ask assistant",
     "refresh": "Refresh",
-    "refreshAria": "Refresh live river and flood data"
+    "refreshAria": "Refresh live river and flood data",
+    "refreshing": "Refreshing…",
+    "refreshed": "Updated"
   },
   "Hero": {
     "bandAria": "Today's flood status",
@@ -43,7 +45,25 @@
     "trendNoData": "No data",
     "trendRising": "Rising",
     "trendFalling": "Falling",
-    "trendSteady": "Steady"
+    "trendSteady": "Steady",
+    "nowLabel": "Now",
+    "observed": "Observed",
+    "forecast": "Forecast",
+    "forecastDay": "Forecast (+{day}d)",
+    "uncertaintyBand": "P25–P75 range",
+    "rangeValue": "{low}–{high} m",
+    "dischargeValue": "{value} m³/s",
+    "confidenceValue": "{score}% conf.",
+    "stationForecastTitle": "{station} — Observed & forecast",
+    "nowDivider": "Now",
+    "legendObserved": "Observed level",
+    "legendForecast": "Projected forecast",
+    "legendBand": "P25–P75 range",
+    "tooltipObserved": "Observed",
+    "tooltipForecastDay": "Day +{day} forecast",
+    "tooltipConfidence": "{pct}% conf.",
+    "communeChartTitle": "River level & 7-day forecast",
+    "communeChartSub": "Station {name} ({id}) · Alarm {alarm} m, flood {flood} m"
   },
   "Voice": {
     "playAria": "Play spoken Khmer flood warning",
@@ -64,8 +84,8 @@
     "floodArrival": "water expected in ~{hours} h",
     "stationTooltip": "{name}: {level} m",
     "stationLegend": "River station",
-    "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "missingApiKey": "Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY to load the map, or use search and Areas to watch.",
+    "loadError": "Could not load Google Maps right now. Check your connection or use search and Areas to watch."
   },
   "StationCard": {
     "estimated": "Estimated",
@@ -172,6 +192,7 @@
   "Evidence": {
     "title": "How we know this",
     "confidenceLabel": "Confidence",
+    "confidencePill": "Confidence {score}%",
     "confidence": {
       "levels": {
         "high": "High confidence",
@@ -187,10 +208,43 @@
         "qc_warning": "Minor data quality warning",
         "qc_fail": "Data quality check failed",
         "far_from_station": "Far from nearest river gauge",
-        "source_disagree": "Sources show different trends"
+        "source_disagree": "Sources show different trends",
+        "ensemble_tight": "Weather ensemble models closely agree",
+        "ensemble_wide": "Weather ensemble spread is wide",
+        "multi_source_confirmed": "Confirmed across multiple data sources",
+        "glofas_integrated": "GloFAS river discharge integrated",
+        "flood_hub_verified": "Verified with Google Flood Hub",
+        "calibrated_station": "Station rating curve calibrated"
       }
     },
     "reasonsAria": "Confidence factors",
+    "sources": {
+      "title": "Active data sources",
+      "mrc_telemetry": "MRC Telemetry",
+      "mrc": "MRC Telemetry",
+      "open_meteo": "Open-Meteo",
+      "open_meteo_ensemble": "Weather Ensemble",
+      "ensemble": "Weather Ensemble",
+      "glofas": "GloFAS v4",
+      "glofas_v4": "GloFAS v4",
+      "flood_hub": "Google Flood Hub",
+      "google_flood_hub": "Google Flood Hub"
+    },
+    "breakdown": {
+      "title": "Data-driven confidence breakdown",
+      "calibrated": "Calibrated",
+      "horizon": "{days}-day horizon",
+      "weight": "{pct}% wt"
+    },
+    "outlook": {
+      "title": "{days}-day flood outlook",
+      "leadDay": "+{day}d",
+      "rain": "{mm} mm",
+      "rainP90": "p90 {mm} mm",
+      "discharge": "{value} m³/s",
+      "level": "{value} m",
+      "confidence": "{score}%"
+    },
     "score": "Score {score}/100",
     "generatedAt": "Updated {time}",
     "station": {
@@ -238,7 +292,10 @@
         "unavailable": "N/A"
       },
       "rainfall_agreement": "Rainfall and river level",
-      "upstream_coherence": "Upstream station trend"
+      "upstream_coherence": "Upstream station trend",
+      "glofas_coherence": "GloFAS discharge trend",
+      "ensemble_agreement": "Ensemble weather agreement",
+      "flood_hub_agreement": "Google Flood Hub status"
     },
     "chain": {
       "title": "Decision steps"
@@ -480,7 +537,8 @@
     "DANGER": "Danger",
     "lead": "~{hours}h",
     "forecast": "Forecast: {tier}",
-    "forecastDays": "{days}d forecast: {tier}"
+    "forecastDays": "{days}d forecast: {tier}",
+    "confidencePct": "{pct}% conf."
   },
   "Offline": {
     "offlineNotice": "Offline mode — showing saved commune bulletins and Khmer audio.",

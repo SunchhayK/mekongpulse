@@ -136,8 +136,11 @@ async def test_bigquery_exporter_noop_when_unset_and_streams_when_configured(tmp
                 longitude=105.0,
                 precipitation_48h_mm=12.0,
                 precipitation_7d_mm=30.0,
+                precipitation_10d_mm=44.5,
                 max_rain_24h_mm=8.0,
                 soil_moisture_pct=50.0,
+                ensemble_spread_mm=6.2,
+                ensemble_agreement=0.84,
                 fetched_at=BASE,
             )
         ]
@@ -152,3 +155,7 @@ async def test_bigquery_exporter_noop_when_unset_and_streams_when_configured(tmp
         "proj-1.mekong_analytics.sentinel_alerts",
         "proj-1.mekong_analytics.field_reports",
     ]
+    weather_row = fake.calls[1][1][0]
+    assert weather_row["precipitation_10d_mm"] == pytest.approx(44.5)
+    assert weather_row["ensemble_spread_mm"] == pytest.approx(6.2)
+    assert weather_row["ensemble_agreement"] == pytest.approx(0.84)

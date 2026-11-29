@@ -16,7 +16,7 @@ export function tierSeverity(tier: FloodRiskTier): number {
   return TIER_ORDER.indexOf(tier);
 }
 
-// Approximate Cambodia basin bounding box; centers the interactive Leaflet map.
+// Approximate Cambodia basin bounding box; centers the interactive basin map.
 export const KH_BBOX = { minLat: 9.9, maxLat: 14.7, minLng: 102.3, maxLng: 107.7 };
 
 /**

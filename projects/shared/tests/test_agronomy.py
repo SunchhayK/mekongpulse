@@ -174,3 +174,24 @@ def test_find_stage_advances_identifies_advanced_rice_subscriptions():
     assert advances[0].previous_stage is CropStage.TILLERING
     assert advances[0].suggested_stage is CropStage.VEGETATIVE
     assert advances[0].days_since_planting == 45
+
+
+def test_multiday_forecast_adds_early_preparation_directive():
+    directives = engine.evaluate(
+        RiskTier.ADVISORY,
+        CropStage.RIPENING,
+        rain_7d_mm=150.0,
+        forecast_tier=RiskTier.WARNING,
+        forecast_lead_days=5,
+    )
+    prep = next(d for d in directives if d.action_code == "MULTIDAY_FLOOD_PREPARATION")
+    assert prep.urgency is Urgency.MEDIUM
+    assert "5 days" in prep.instruction_en
+    assert "5 ថ្ងៃ" in prep.instruction_kh
+
+    heavy_rain_only = engine.evaluate(
+        RiskTier.ADVISORY,
+        CropStage.VEGETATIVE,
+        rain_7d_mm=210.0,
+    )
+    assert any(d.action_code == "MULTIDAY_FLOOD_PREPARATION" for d in heavy_rain_only)

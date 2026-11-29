@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from mekong_shared.models import StationSnapshot, WeatherSnapshot
+from mekong_shared.models import (
+    CommuneRisk,
+    DailyForecastPoint,
+    FloodReason,
+    RiskTier,
+    StationSnapshot,
+    WeatherSnapshot,
+)
 
 COMMUNE = "030502"  # Kampong Cham town, served by station 019802
 
@@ -125,6 +132,60 @@ async def test_risk_map_after_sync_and_province_filter(client):
     assert {row["province"] for row in kandal} == {"Kandal"}
 
 
+async def test_risk_map_and_assess_serialize_7day_and_confidence_fields(client, repo):
+    await _seed_warning_state(repo)
+    now = datetime.now(timezone.utc)
+    await repo.save_commune_risks(
+        [
+            CommuneRisk(
+                commune_code=COMMUNE,
+                commune_name_kh="កំពង់ចាម",
+                commune_name_en="Kampong Cham",
+                province="Kampong Cham",
+                tier=RiskTier.WARNING,
+                score=72,
+                reason=FloodReason.RIVER_PULSE,
+                station_id="019802",
+                station_level_m=15.5,
+                forecast_tier=RiskTier.DANGER,
+                forecast_lead_days=4,
+                confidence_score=84,
+                confidence_level="high",
+                forecast_horizon_days=7,
+                forecast_sources=["glofas_v4", "weathernext_3"],
+                daily_outlook=[
+                    DailyForecastPoint(
+                        forecast_date=date(2026, 10, 16),
+                        lead_day=1,
+                        tier=RiskTier.WARNING,
+                        projected_level_m=15.6,
+                        confidence_score=84,
+                    )
+                ],
+                updated_at=now,
+            )
+        ]
+    )
+    rows = (await client.get("/api/v1/communes/risk-map")).json()
+    row = next(r for r in rows if r["commune_code"] == COMMUNE)
+    assert row["confidence_score"] == 84
+    assert row["confidence_level"] == "high"
+    assert row["forecast_horizon_days"] == 7
+    assert row["forecast_sources"] == ["glofas_v4", "weathernext_3"]
+    assert len(row["daily_outlook"]) == 1
+    assert row["daily_outlook"][0]["projected_level_m"] == 15.6
+
+    assess_body = (
+        await client.post(f"/api/v1/communes/{COMMUNE}/assess", json={"crop_stage": "RIPENING"})
+    ).json()
+    assert {
+        "forecast_horizon_days",
+        "confidence_score",
+        "confidence_level",
+        "daily_outlook",
+    } <= set(assess_body)
+
+
 async def test_upstream_down_returns_502_problem(repo, make_pipeline, make_app):
     """MRCTelemetryError while fetching a missing observation -> 502."""
     from support import running_client
@@ -134,3 +195,61 @@ async def test_upstream_down_returns_502_problem(repo, make_pipeline, make_app):
         response = await client.post(f"/api/v1/communes/{COMMUNE}/assess", json={})
         assert response.status_code == 502
         assert response.json()["type"].endswith("telemetry-unavailable")
+
+
+async def test_risk_map_and_assess_serialize_forecast_and_confidence_fields(client, repo):
+    await _seed_warning_state(repo)
+    now = datetime.now(timezone.utc)
+    await repo.save_commune_risks(
+        [
+            CommuneRisk(
+                commune_code=COMMUNE,
+                commune_name_kh="កំពង់ចាម",
+                commune_name_en="Kampong Cham",
+                province="Kampong Cham",
+                tier=RiskTier.WARNING,
+                score=74,
+                reason=FloodReason.RIVER_PULSE,
+                station_id="019802",
+                station_level_m=15.5,
+                forecast_tier=RiskTier.DANGER,
+                forecast_lead_days=5,
+                confidence_score=84,
+                confidence_level="high",
+                forecast_horizon_days=7,
+                forecast_sources=["glofas_v4", "weathernext_3"],
+                daily_outlook=[
+                    DailyForecastPoint(
+                        forecast_date=date(2026, 10, 17),
+                        lead_day=1,
+                        tier=RiskTier.WARNING,
+                        projected_level_m=15.6,
+                        rain_mm=12.0,
+                        confidence_score=84,
+                    )
+                ],
+                updated_at=now,
+            )
+        ]
+    )
+
+    rows = (await client.get("/api/v1/communes/risk-map")).json()
+    match = next(r for r in rows if r["commune_code"] == COMMUNE)
+    assert match["confidence_score"] == 84
+    assert match["confidence_level"] == "high"
+    assert match["forecast_horizon_days"] == 7
+    assert match["forecast_sources"] == ["glofas_v4", "weathernext_3"]
+    assert len(match["daily_outlook"]) == 1
+    assert match["daily_outlook"][0]["lead_day"] == 1
+
+    assess = (
+        await client.post(f"/api/v1/communes/{COMMUNE}/assess", json={"crop_stage": "RIPENING"})
+    ).json()
+    assert {
+        "forecast_tier",
+        "forecast_lead_days",
+        "forecast_horizon_days",
+        "confidence_score",
+        "confidence_level",
+        "daily_outlook",
+    } <= set(assess)

@@ -32,8 +32,9 @@ STATION_META = {
 
 CONTRACT_KEYS = {
     "commune_code", "commune_name_kh", "commune_name_en", "generated_at", "risk_tier",
-    "score", "confidence", "confidence_reasons", "station", "qc", "cross_checks",
-    "evidence_chain", "limitations",
+    "score", "confidence", "confidence_score", "confidence_reasons", "confidence_breakdown",
+    "forecast_tier", "forecast_lead_days", "forecast_horizon_days", "daily_outlook",
+    "station", "qc", "cross_checks", "evidence_chain", "limitations",
 }
 
 
@@ -112,11 +113,21 @@ async def test_clean_series_high_confidence_full_chain(repo, gazetteer, make_pip
     assert [c["status"] for c in body["qc"]["checks"]] == ["pass"] * 4
 
     assert [c["id"] for c in body["cross_checks"]] == [
-        "rainfall_agreement", "upstream_coherence",
+        "rainfall_agreement",
+        "upstream_coherence",
+        "glofas_coherence",
+        "ensemble_agreement",
+        "flood_hub_agreement",
     ]
     assert body["cross_checks"][0]["status"] == "agree"
     assert "Heuristic" in body["cross_checks"][0]["detail"]
     assert body["cross_checks"][1]["status"] == "unavailable"
+    assert body["cross_checks"][2]["status"] == "unavailable"
+    assert body["cross_checks"][3]["status"] == "unavailable"
+    assert body["cross_checks"][4]["status"] == "unavailable"
+    assert 75 <= body["confidence_score"] <= 100
+    assert len(body["confidence_breakdown"]["factors"]) == 6
+    assert len(body["daily_outlook"]) >= 7
 
     chain = {s["id"]: s for s in body["evidence_chain"]}
     assert [s["id"] for s in body["evidence_chain"]] == [
@@ -363,3 +374,91 @@ async def test_field_reports_memory_repo_roundtrip(repo):
     limited = await repo.list_field_reports(limit=2)
     assert len(limited) == 2
     assert limited[0].reported_at >= limited[1].reported_at
+
+
+async def test_evidence_parity_with_fused_forecast_ensemble_and_calibration(
+    repo, gazetteer, make_pipeline
+):
+    from datetime import date
+    from mekong_shared.models import CommuneCalibration, DailyForecastPoint, FloodForecast
+
+    pipeline = make_pipeline(repo, healthy_handlers())
+    await _save_series(repo, STATION, _hourly(24, 25, lambda h: 12.0 + 0.02 * (24 - h)), rate=0.02)
+
+    commune = gazetteer.get(COMMUNE)
+    await repo.save_weather(
+        WeatherSnapshot(
+            province_code=commune.province_code or "03",
+            latitude=commune.lat or 12.0,
+            longitude=commune.lng or 105.46,
+            precipitation_48h_mm=45.0,
+            precipitation_7d_mm=130.0,
+            max_rain_24h_mm=30.0,
+            soil_moisture_pct=35.0,
+            fetched_at=datetime.now(timezone.utc),
+            ensemble_spread_mm=22.0,
+            ensemble_agreement=0.84,
+            ensemble_sources=["open_meteo_forecast", "google_weathernext3", "ecmwf_ifs025"],
+        )
+    )
+    await repo.save_commune_calibration(
+        CommuneCalibration(
+            commune_code=COMMUNE,
+            levee_margin_m=0.35,
+            lead_time_multiplier=1.0,
+            sample_size=8,
+            updated_at=datetime.now(timezone.utc),
+        )
+    )
+    now = datetime.now(timezone.utc)
+    start = now.date()
+    fused = FloodForecast(
+        station_id=STATION,
+        issued_at=now,
+        forecast_days=10,
+        peak_severity=RiskTier.WARNING,
+        peak_time=now + timedelta(days=5),
+        forecast_discharge_m3s=38000.0,
+        confidence=0.84,
+        source="fused",
+        quality_verified=True,
+        forecast_trend="RISE",
+        ensemble_iqr_ratio=0.25,
+        daily_series=[
+            DailyForecastPoint(
+                forecast_date=start + timedelta(days=i),
+                lead_day=i + 1,
+                tier=RiskTier.WARNING if i == 4 else RiskTier.ADVISORY,
+                discharge_median_m3s=30000.0 + i * 1500.0,
+                discharge_p25_m3s=27000.0 + i * 1200.0,
+                discharge_p75_m3s=33000.0 + i * 1800.0,
+                confidence_score=82,
+            )
+            for i in range(10)
+        ],
+        sources=["glofas_v4", "google_flood_hub"],
+    )
+    await pipeline.state_store.set_json(
+        f"flood_forecast:station:{STATION}",
+        fused.model_dump(mode="json"),
+        ttl_seconds=3600,
+    )
+
+    payload = await build_evidence(pipeline, COMMUNE)
+    assert payload.risk_tier is RiskTier.WARNING
+    assert payload.forecast_tier is RiskTier.WARNING
+    assert payload.forecast_lead_days == 5
+    assert payload.forecast_horizon_days == 10
+    assert len(payload.daily_outlook) == 10
+    assert payload.confidence == "high"
+    assert payload.confidence_score >= 80
+    assert payload.confidence_breakdown.calibrated is True
+
+    checks = {c.id: c.status for c in payload.cross_checks}
+    assert checks["rainfall_agreement"] == "agree"
+    assert checks["glofas_coherence"] == "agree"
+    assert checks["ensemble_agreement"] == "agree"
+    assert checks["flood_hub_agreement"] == "agree"
+    assert "glofas_integrated" in payload.confidence_reasons
+    assert "flood_hub_verified" in payload.confidence_reasons
+    assert "calibrated_station" in payload.confidence_reasons

@@ -310,8 +310,11 @@ class BigQueryExporter:
                 "longitude": w.longitude,
                 "precipitation_48h_mm": w.precipitation_48h_mm,
                 "precipitation_7d_mm": w.precipitation_7d_mm,
+                "precipitation_10d_mm": w.precipitation_10d_mm,
                 "max_rain_24h_mm": w.max_rain_24h_mm,
                 "soil_moisture_pct": w.soil_moisture_pct,
+                "ensemble_spread_mm": w.ensemble_spread_mm,
+                "ensemble_agreement": w.ensemble_agreement,
                 "fetched_at": _utc(w.fetched_at).isoformat(),
             }
             for w in snapshots

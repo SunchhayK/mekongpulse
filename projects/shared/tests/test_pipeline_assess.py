@@ -248,3 +248,57 @@ async def test_assess_estimated_when_telemetry_is_fallback(repo, settings, make_
     result = await pipeline.assess_commune(COMMUNE, CropStage.RIPENING)
     assert result.estimated is True
     assert result.risk_tier is RiskTier.DANGER  # WARNING escalated conservatively (INV-03)
+
+
+async def test_assess_populates_multiday_forecast_and_confidence_from_glofas(
+    repo, settings, make_pipeline, gazetteer
+):
+    from datetime import timedelta
+    from mekong_shared.models import DailyForecastPoint, FloodForecast
+
+    pipeline = await _prepared(repo, settings, make_pipeline, gazetteer)
+    now = datetime.now(timezone.utc)
+    start = now.date()
+
+    class StubGloFAS:
+        async def fetch_station_forecast(self, cfg, *, forecast_days: int = 14):
+            return FloodForecast(
+                station_id=cfg.id,
+                issued_at=now,
+                forecast_days=10,
+                peak_severity=RiskTier.DANGER,
+                peak_time=now + timedelta(days=5),
+                forecast_discharge_m3s=51000.0,
+                confidence=0.80,
+                source="glofas_v4",
+                forecast_trend="RISE",
+                ensemble_iqr_ratio=0.28,
+                daily_series=[
+                    DailyForecastPoint(
+                        forecast_date=start + timedelta(days=i),
+                        lead_day=i + 1,
+                        tier=RiskTier.DANGER if i == 4 else RiskTier.WARNING,
+                        discharge_median_m3s=35000.0 + i * 3000.0,
+                        discharge_p25_m3s=31000.0 + i * 2500.0,
+                        discharge_p75_m3s=39000.0 + i * 3500.0,
+                        confidence_score=80,
+                    )
+                    for i in range(10)
+                ],
+                sources=["glofas_v4"],
+            )
+
+    pipeline.glofas = StubGloFAS()  # type: ignore[assignment]
+    result = await pipeline.assess_commune(COMMUNE, CropStage.RIPENING)
+
+    assert result.risk_tier is RiskTier.DANGER
+    assert result.forecast_tier is RiskTier.DANGER
+    assert result.forecast_lead_days == 5
+    assert result.forecast_horizon_days == 10
+    assert result.confidence_score is not None and 0 <= result.confidence_score <= 100
+    assert result.confidence_level in ("high", "medium", "low")
+    assert len(result.daily_outlook) == 10
+    assert any(d.action_code == "MULTIDAY_FLOOD_PREPARATION" for d in result.directives)
+    # Cached in state_store for evidence / telemetry parity
+    cached = await pipeline.state_store.get_json(f"flood_forecast:station:{STATION}")
+    assert isinstance(cached, dict) and cached["station_id"] == STATION

@@ -759,6 +759,28 @@ class BotService:
             lines.append(
                 f"⏱ ប្រហែល {result.lead_time_hours} ម៉ោងទៀត / ~{result.lead_time_hours}h until flooding"
             )
+        if result.forecast_tier is not None:
+            lead_kh = (
+                f" (ក្នុង {result.forecast_lead_days} ថ្ងៃ)"
+                if result.forecast_lead_days is not None
+                else ""
+            )
+            lead_en = (
+                f" in {result.forecast_lead_days}d"
+                if result.forecast_lead_days is not None
+                else ""
+            )
+            lines.append(
+                f"📅 ព្យាករណ៍ {result.forecast_horizon_days} ថ្ងៃ៖ "
+                f"{result.forecast_tier.emoji} {result.forecast_tier.label_kh}{lead_kh} / "
+                f"{result.forecast_horizon_days}-day forecast: "
+                f"{result.forecast_tier.label_en}{lead_en}"
+            )
+        if result.confidence_score is not None:
+            level_suffix = f" ({result.confidence_level})" if result.confidence_level else ""
+            lines.append(
+                f"🎯 ទំនុកចិត្ត / Confidence: {result.confidence_score}/100{level_suffix}"
+            )
         if result.estimated:
             lines.append("⚠️ ទិន្នន័យប៉ាន់ស្មាន / estimated telemetry — act conservatively")
         for directive in result.directives[:3]:

@@ -152,6 +152,14 @@ export function RiskList({
                         : tierT("forecast", { tier: tierT(row.forecast_tier) })}
                     </span>
                   )}
+                  {row.confidence_score != null && (
+                    <span
+                      className="confidence-pill label-small mono"
+                      data-confidence={row.confidence_level ?? undefined}
+                    >
+                      {Math.round(row.confidence_score)}%
+                    </span>
+                  )}
                 </span>
               </button>
             </li>

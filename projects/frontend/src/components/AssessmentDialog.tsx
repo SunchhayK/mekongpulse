@@ -24,6 +24,7 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
   const evidenceT = useTranslations("Evidence");
   const reportsT = useTranslations("FieldReports");
   const communeT = useTranslations("Commune");
+  const tierT = useTranslations("Tier");
   const locale = useLocale();
   const titleId = useId();
   const [assessment, setAssessment] = useState<Assessment | null>(null);
@@ -36,7 +37,7 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
   const requestId = useRef(0);
 
   // Open/close native <dialog> via showModal() so it lives in the browser top layer
-  // above Leaflet panes without manual z-index hacks, focus traps, or Esc handlers.
+  // above map overlays without manual z-index hacks, focus traps, or Esc handlers.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -214,6 +215,39 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
                   leadTimeHours={assessment.lead_time_hours ?? undefined}
                   size="large"
                 />
+                {(assessment.forecast_tier ?? evidence?.forecast_tier) && (
+                  <span
+                    className="forecast-badge label-small"
+                    data-tier={assessment.forecast_tier ?? evidence?.forecast_tier ?? undefined}
+                  >
+                    {(assessment.forecast_lead_days ?? evidence?.forecast_lead_days) != null
+                      ? tierT("forecastDays", {
+                          days: (assessment.forecast_lead_days ?? evidence?.forecast_lead_days)!,
+                          tier: tierT((assessment.forecast_tier ?? evidence?.forecast_tier)!),
+                        })
+                      : tierT("forecast", {
+                          tier: tierT((assessment.forecast_tier ?? evidence?.forecast_tier)!),
+                        })}
+                  </span>
+                )}
+                {(assessment.confidence_score ??
+                  evidence?.confidence_score ??
+                  evidence?.confidence_breakdown?.score) != null && (
+                  <span
+                    className="confidence-pill label-small mono"
+                    data-confidence={
+                      assessment.confidence_level ?? evidence?.confidence ?? undefined
+                    }
+                  >
+                    {tierT("confidencePct", {
+                      pct: Math.round(
+                        (assessment.confidence_score ??
+                          evidence?.confidence_score ??
+                          evidence?.confidence_breakdown?.score)!,
+                      ),
+                    })}
+                  </span>
+                )}
                 {assessment.estimated && (
                   <span className="status-pill label-small">{t("estimated")}</span>
                 )}
@@ -262,6 +296,9 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
                 {evidence && (
                   <span className="disclosure-summary-meta label-small">
                     {evidenceT(`confidence.levels.${evidence.confidence}`)}
+                    {(evidence.confidence_score ?? evidence.confidence_breakdown?.score) != null
+                      ? ` · ${Math.round((evidence.confidence_score ?? evidence.confidence_breakdown?.score)!)}/100`
+                      : ""}
                   </span>
                 )}
               </summary>

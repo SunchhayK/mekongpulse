@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
-import type {
-  Canvas,
-  CircleMarkerOptions,
-  LayerGroup,
-  Map as LeafletMap,
-  TileLayer,
-} from "leaflet";
+import { useLocale, useTranslations } from "next-intl";
 import type { CommuneRiskRow, StationTelemetry } from "@/lib/api";
-import { formatMeters, KH_BBOX, TIER_META, TIER_ORDER } from "@/lib/design";
-import "leaflet/dist/leaflet.css";
+import cambodiaOutline from "@/lib/cambodia-outline.json";
+import { formatMeters, KH_BBOX, TIER_META, TIER_ORDER, tierSeverity } from "@/lib/design";
+import { pointInRings, ringsBBox, type LngLatRing } from "@/lib/geo";
+import {
+  getGoogleMapsApiKey,
+  LIGHT_RIVER_LAB_STYLES,
+  loadGoogleMaps,
+  subscribeGoogleMapsAuthFailure,
+} from "@/lib/google-maps";
 import "./basin-map.css";
 
 export interface BasinMapProps {
@@ -23,42 +23,374 @@ export interface BasinMapProps {
 }
 
 type BasemapStyle = "light" | "streets" | "terrain";
-type LeafletModule = typeof import("leaflet");
+type MapStatus = "loading" | "ready" | "missing-key" | "error";
 type PositionedCommune = CommuneRiskRow & { lat: number; lng: number };
+
+interface TooltipState {
+  text: string;
+  x: number;
+  y: number;
+}
+
+interface ElevatedEntry {
+  row: PositionedCommune;
+  latLng: google.maps.LatLng;
+  color: string;
+  severity: number;
+  tooltip: string;
+}
+
+interface StationEntry {
+  station: StationTelemetry;
+  latLng: google.maps.LatLng;
+  selected: boolean;
+  label: string;
+}
+
+interface OverlayData {
+  normalPoints: google.maps.LatLng[];
+  elevated: ElevatedEntry[];
+  stations: StationEntry[];
+  normalColor: string;
+  outlineColor: string;
+  paperColor: string;
+}
+
+interface BasinOverlayHandle {
+  setMap: (map: google.maps.Map | null) => void;
+  updateData: (next: OverlayData) => void;
+  redraw: () => void;
+  maybeRedrawOnDrift: () => void;
+  hitTestElevated: (
+    latLng: google.maps.LatLng,
+    maxDistancePx: number,
+  ) => { entry: ElevatedEntry; x: number; y: number } | null;
+}
 
 const BASEMAPS: Record<
   BasemapStyle,
-  { labelKey: "basemapLight" | "basemapStreets" | "basemapTerrain"; url: string; attribution: string }
+  {
+    labelKey: "basemapLight" | "basemapStreets" | "basemapTerrain";
+    mapTypeId: "roadmap" | "terrain";
+    styles: google.maps.MapTypeStyle[];
+  }
 > = {
   light: {
     labelKey: "basemapLight",
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-    attribution:
-      "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors",
+    mapTypeId: "roadmap",
+    styles: LIGHT_RIVER_LAB_STYLES,
   },
   streets: {
     labelKey: "basemapStreets",
-    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution: "&copy; OpenStreetMap contributors",
+    mapTypeId: "roadmap",
+    styles: [],
   },
   terrain: {
     labelKey: "basemapTerrain",
-    url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
-    attribution: "&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)",
+    mapTypeId: "terrain",
+    styles: [],
   },
 };
 
 const BASEMAP_ORDER: BasemapStyle[] = ["light", "streets", "terrain"];
 
-const KH_CENTER: [number, number] = [
-  (KH_BBOX.minLat + KH_BBOX.maxLat) / 2,
-  (KH_BBOX.minLng + KH_BBOX.maxLng) / 2,
-];
+const CAMBODIA_RINGS = cambodiaOutline.rings as LngLatRing[];
+
+// Country extent from the outline itself, so the initial view frames the
+// landmass rather than the commune point cloud. KH_BBOX is looser (it spans
+// empty Gulf) and only sets the pan bounds.
+const COUNTRY_BOUNDS = ringsBBox(CAMBODIA_RINGS);
+
+const KH_CENTER = {
+  lat: (KH_BBOX.minLat + KH_BBOX.maxLat) / 2,
+  lng: (KH_BBOX.minLng + KH_BBOX.maxLng) / 2,
+};
+
+// How far past the country edge the user may pan, in degrees.
+const PAN_MARGIN = 0.75;
+
+const MAX_BOUNDS = {
+  south: KH_BBOX.minLat - PAN_MARGIN,
+  west: KH_BBOX.minLng - PAN_MARGIN,
+  north: KH_BBOX.maxLat + PAN_MARGIN,
+  east: KH_BBOX.maxLng + PAN_MARGIN,
+};
 
 function cssColor(value: string): string {
   if (!value.startsWith("var(")) return value;
   const property = value.slice(4, -1).trim();
   return getComputedStyle(document.documentElement).getPropertyValue(property).trim() || value;
+}
+
+function createBasinOverlay(
+  mapsLib: google.maps.MapsLibrary,
+  container: HTMLDivElement,
+  outlineRings: google.maps.LatLng[][],
+  callbacks: {
+    onHoverStation: (label: string, x: number, y: number) => void;
+    onLeaveStation: () => void;
+    onSelectStation: (stationId: string) => void;
+  },
+): BasinOverlayHandle {
+  class BasinOverlay extends mapsLib.OverlayView {
+    private canvas: HTMLCanvasElement | null = null;
+    private stationLayer: HTMLDivElement | null = null;
+    private stationButtons: Array<{
+      latLng: google.maps.LatLng;
+      button: HTMLButtonElement;
+    }> = [];
+    private projectedElevated: Array<{
+      entry: ElevatedEntry;
+      x: number;
+      y: number;
+    }> = [];
+    private lastCenterDiv: { x: number; y: number } | null = null;
+    private data: OverlayData = {
+      normalPoints: [],
+      elevated: [],
+      stations: [],
+      normalColor: "#64748b",
+      outlineColor: "#213a63",
+      paperColor: "#ffffff",
+    };
+
+    onAdd(): void {
+      const panes = this.getPanes();
+      if (!panes) return;
+
+      const canvas = document.createElement("canvas");
+      canvas.style.position = "absolute";
+      canvas.style.pointerEvents = "none";
+      panes.overlayLayer.appendChild(canvas);
+      this.canvas = canvas;
+
+      const stationLayer = document.createElement("div");
+      stationLayer.className = "basin-station-layer";
+      panes.overlayMouseTarget.appendChild(stationLayer);
+      this.stationLayer = stationLayer;
+
+      this.rebuildStations();
+    }
+
+    onRemove(): void {
+      this.canvas?.remove();
+      this.canvas = null;
+      this.stationLayer?.remove();
+      this.stationLayer = null;
+      this.stationButtons = [];
+      this.projectedElevated = [];
+      this.lastCenterDiv = null;
+    }
+
+    updateData(next: OverlayData): void {
+      this.data = next;
+      this.rebuildStations();
+      this.draw();
+    }
+
+    redraw(): void {
+      this.draw();
+    }
+
+    maybeRedrawOnDrift(): void {
+      if (!this.lastCenterDiv) return;
+      const projection = this.getProjection();
+      const map = this.getMap() as google.maps.Map | null;
+      const center = map?.getCenter();
+      if (!projection || !center) return;
+      const centerDiv = projection.fromLatLngToDivPixel(center);
+      if (!centerDiv) return;
+      const maxDriftX = container.clientWidth * 0.35;
+      const maxDriftY = container.clientHeight * 0.35;
+      if (
+        Math.abs(centerDiv.x - this.lastCenterDiv.x) > maxDriftX ||
+        Math.abs(centerDiv.y - this.lastCenterDiv.y) > maxDriftY
+      ) {
+        this.draw();
+      }
+    }
+
+    hitTestElevated(
+      latLng: google.maps.LatLng,
+      maxDistancePx: number,
+    ): { entry: ElevatedEntry; x: number; y: number } | null {
+      const projection = this.getProjection();
+      if (!projection || this.projectedElevated.length === 0) return null;
+      const cursor = projection.fromLatLngToDivPixel(latLng);
+      if (!cursor) return null;
+
+      const maxDistSq = maxDistancePx * maxDistancePx;
+      let best: { entry: ElevatedEntry; distSq: number } | null = null;
+      for (const item of this.projectedElevated) {
+        const dx = item.x - cursor.x;
+        const dy = item.y - cursor.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq > maxDistSq) continue;
+        if (
+          !best ||
+          item.entry.severity > best.entry.severity ||
+          (item.entry.severity === best.entry.severity && distSq < best.distSq)
+        ) {
+          best = { entry: item.entry, distSq };
+        }
+      }
+      if (!best) return null;
+      const containerPt = projection.fromLatLngToContainerPixel(best.entry.latLng);
+      if (!containerPt) return null;
+      return { entry: best.entry, x: containerPt.x, y: containerPt.y };
+    }
+
+    private rebuildStations(): void {
+      const layer = this.stationLayer;
+      if (!layer) return;
+      layer.textContent = "";
+      this.stationButtons = [];
+
+      for (const entry of this.data.stations) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `basin-station-icon${entry.selected ? " is-selected" : ""}`;
+        button.setAttribute("aria-label", entry.label);
+        button.setAttribute("aria-pressed", entry.selected ? "true" : "false");
+        button.title = entry.label;
+
+        const diamond = document.createElement("span");
+        diamond.className = "basin-station-diamond";
+        diamond.setAttribute("aria-hidden", "true");
+        button.appendChild(diamond);
+
+        mapsLib.OverlayView.preventMapHitsAndGesturesFrom(button);
+
+        const showTooltip = () => {
+          const projection = this.getProjection();
+          const pt = projection?.fromLatLngToContainerPixel(entry.latLng);
+          if (pt) callbacks.onHoverStation(entry.label, pt.x, pt.y);
+        };
+        button.addEventListener("mouseenter", showTooltip);
+        button.addEventListener("focus", showTooltip);
+        button.addEventListener("mouseleave", callbacks.onLeaveStation);
+        button.addEventListener("blur", callbacks.onLeaveStation);
+        button.addEventListener("click", () => callbacks.onSelectStation(entry.station.station_id));
+
+        layer.appendChild(button);
+        this.stationButtons.push({ latLng: entry.latLng, button });
+      }
+    }
+
+    draw(): void {
+      const projection = this.getProjection();
+      const map = this.getMap() as google.maps.Map | null;
+      const canvas = this.canvas;
+      if (!projection || !map || !canvas) return;
+
+      const center = map.getCenter();
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (!center || width === 0 || height === 0) return;
+
+      const centerDiv = projection.fromLatLngToDivPixel(center);
+      if (!centerDiv) return;
+      this.lastCenterDiv = { x: centerDiv.x, y: centerDiv.y };
+
+      const padX = width * 0.5;
+      const padY = height * 0.5;
+      const canvasLeft = Math.round(centerDiv.x - width / 2 - padX);
+      const canvasTop = Math.round(centerDiv.y - height / 2 - padY);
+      const canvasW = Math.round(width + padX * 2);
+      const canvasH = Math.round(height + padY * 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.style.left = `${canvasLeft}px`;
+      canvas.style.top = `${canvasTop}px`;
+      canvas.style.width = `${canvasW}px`;
+      canvas.style.height = `${canvasH}px`;
+      canvas.width = Math.round(canvasW * dpr);
+      canvas.height = Math.round(canvasH * dpr);
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, canvasW, canvasH);
+
+      // 1. NORMAL communes (non-interactive background cloud)
+      if (this.data.normalPoints.length > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = this.data.normalColor;
+        ctx.beginPath();
+        for (const latLng of this.data.normalPoints) {
+          const pt = projection.fromLatLngToDivPixel(latLng);
+          if (!pt) continue;
+          const x = pt.x - canvasLeft;
+          const y = pt.y - canvasTop;
+          if (x < -8 || x > canvasW + 8 || y < -8 || y > canvasH + 8) continue;
+          ctx.moveTo(x + 2.5, y);
+          ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+        }
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 2. Cambodia national outline
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = this.data.outlineColor;
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (const ring of outlineRings) {
+        let started = false;
+        for (const latLng of ring) {
+          const pt = projection.fromLatLngToDivPixel(latLng);
+          if (!pt) continue;
+          const x = pt.x - canvasLeft;
+          const y = pt.y - canvasTop;
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // 3. Elevated communes (interactive dots)
+      this.projectedElevated = [];
+      if (this.data.elevated.length > 0) {
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = this.data.paperColor;
+        for (const entry of this.data.elevated) {
+          const pt = projection.fromLatLngToDivPixel(entry.latLng);
+          if (!pt) continue;
+          this.projectedElevated.push({ entry, x: pt.x, y: pt.y });
+          const x = pt.x - canvasLeft;
+          const y = pt.y - canvasTop;
+          if (x < -12 || x > canvasW + 12 || y < -12 || y > canvasH + 12) continue;
+          ctx.beginPath();
+          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = entry.color;
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 4. River station diamond buttons
+      for (const item of this.stationButtons) {
+        const pt = projection.fromLatLngToDivPixel(item.latLng);
+        if (!pt) continue;
+        item.button.style.left = `${pt.x}px`;
+        item.button.style.top = `${pt.y}px`;
+      }
+    }
+  }
+
+  return new BasinOverlay();
 }
 
 export function BasinMap({
@@ -70,19 +402,26 @@ export function BasinMap({
 }: BasinMapProps) {
   const t = useTranslations("Map");
   const tierT = useTranslations("Tier");
+  const locale = useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<LeafletMap | null>(null);
-  const leafletRef = useRef<LeafletModule | null>(null);
-  const tileRef = useRef<TileLayer | null>(null);
-  const markerGroupRef = useRef<LayerGroup | null>(null);
-  const rendererRef = useRef<Canvas | null>(null);
+  const mapRef = useRef<google.maps.Map | null>(null);
+  const overlayRef = useRef<BasinOverlayHandle | null>(null);
   const fittedRef = useRef(false);
+  const pointerActiveRef = useRef(false);
   const handlersRef = useRef({ onSelectCommune, onSelectStation });
   const [mapEpoch, setMapEpoch] = useState(0);
   const [basemap, setBasemap] = useState<BasemapStyle>("light");
+  const [status, setStatus] = useState<MapStatus>(() =>
+    getGoogleMapsApiKey() ? "loading" : "missing-key",
+  );
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
   const positioned = useMemo(
-    () => communes.filter((row): row is PositionedCommune => row.lat != null && row.lng != null),
+    () =>
+      communes.filter(
+        (row): row is PositionedCommune =>
+          row.lat != null && row.lng != null && pointInRings(row.lat, row.lng, CAMBODIA_RINGS),
+      ),
     [communes],
   );
 
@@ -93,67 +432,143 @@ export function BasinMap({
   useEffect(() => {
     const container = containerRef.current;
     if (!container || mapRef.current) return;
+
+    if (!getGoogleMapsApiKey()) {
+      setStatus("missing-key");
+      return;
+    }
+
     let disposed = false;
-    let map: LeafletMap | null = null;
+    const listeners: google.maps.MapsEventListener[] = [];
+    const unsubscribeAuthFailure = subscribeGoogleMapsAuthFailure(() => {
+      if (!disposed) setStatus("error");
+    });
 
     void (async () => {
-      const L = await import("leaflet");
-      if (disposed || mapRef.current) return;
-      leafletRef.current = L;
+      try {
+        const mapsLib = await loadGoogleMaps(locale);
+        if (disposed || mapRef.current) return;
 
-      map = L.map(container, {
-        center: KH_CENTER,
-        zoom: 7,
-        minZoom: 5,
-        maxZoom: 17,
-        zoomControl: false,
-        scrollWheelZoom: false,
-        attributionControl: true,
-      });
-      L.control.zoom({
-        position: "bottomright",
-        zoomInTitle: t("zoomIn"),
-        zoomOutTitle: t("zoomOut"),
-      }).addTo(map);
-      rendererRef.current = L.canvas({ padding: 0.5 }).addTo(map);
-      markerGroupRef.current = L.layerGroup().addTo(map);
-      mapRef.current = map;
-      setMapEpoch((epoch) => epoch + 1);
+        const map = new mapsLib.Map(container, {
+          center: KH_CENTER,
+          zoom: 7,
+          minZoom: 5,
+          maxZoom: 17,
+          restriction: {
+            latLngBounds: MAX_BOUNDS,
+            strictBounds: false,
+          },
+          gestureHandling: "cooperative",
+          disableDefaultUI: true,
+          zoomControl: true,
+          zoomControlOptions: {
+            position: google.maps.ControlPosition.RIGHT_BOTTOM,
+          },
+          clickableIcons: false,
+          backgroundColor: cssColor("var(--map-bg)"),
+          mapTypeId: BASEMAPS.light.mapTypeId,
+          styles: BASEMAPS.light.styles,
+        });
+
+        const outlineRings = CAMBODIA_RINGS.map((ring) =>
+          ring.map(([lng, lat]) => new google.maps.LatLng(lat, lng)),
+        );
+
+        const overlay = createBasinOverlay(mapsLib, container, outlineRings, {
+          onHoverStation: (label, x, y) => setTooltip({ text: label, x, y }),
+          onLeaveStation: () => setTooltip(null),
+          onSelectStation: (stationId) => handlersRef.current.onSelectStation?.(stationId),
+        });
+        overlay.setMap(map);
+
+        const setPointerCursor = (active: boolean) => {
+          if (pointerActiveRef.current === active) return;
+          pointerActiveRef.current = active;
+          map.setOptions({ draggableCursor: active ? "pointer" : null });
+        };
+
+        listeners.push(
+          map.addListener("idle", () => overlay.redraw()),
+          map.addListener("bounds_changed", () => overlay.maybeRedrawOnDrift()),
+          map.addListener("dragstart", () => setTooltip(null)),
+          map.addListener("zoom_changed", () => setTooltip(null)),
+          map.addListener("mouseout", () => {
+            setPointerCursor(false);
+            setTooltip(null);
+          }),
+          map.addListener("mousemove", (event: google.maps.MapMouseEvent) => {
+            if (!event.latLng) {
+              setPointerCursor(false);
+              setTooltip(null);
+              return;
+            }
+            const hit = overlay.hitTestElevated(event.latLng, 10);
+            if (hit) {
+              setPointerCursor(true);
+              setTooltip({ text: hit.entry.tooltip, x: hit.x, y: hit.y });
+            } else {
+              setPointerCursor(false);
+              setTooltip(null);
+            }
+          }),
+          map.addListener("click", (event: google.maps.MapMouseEvent) => {
+            if (!event.latLng) return;
+            const hit = overlay.hitTestElevated(event.latLng, 12);
+            if (hit) {
+              handlersRef.current.onSelectCommune(hit.entry.row.commune_code);
+            }
+          }),
+        );
+
+        if (!fittedRef.current) {
+          const bounds = new google.maps.LatLngBounds(
+            { lat: COUNTRY_BOUNDS.minLat, lng: COUNTRY_BOUNDS.minLng },
+            { lat: COUNTRY_BOUNDS.maxLat, lng: COUNTRY_BOUNDS.maxLng },
+          );
+          map.fitBounds(bounds, 24);
+          google.maps.event.addListenerOnce(map, "idle", () => {
+            if ((map.getZoom() ?? 0) > 8) {
+              map.setZoom(8);
+            }
+          });
+          fittedRef.current = true;
+        }
+
+        mapRef.current = map;
+        overlayRef.current = overlay;
+        setStatus("ready");
+        setMapEpoch((epoch) => epoch + 1);
+      } catch {
+        if (!disposed) setStatus("error");
+      }
     })();
 
     return () => {
       disposed = true;
-      map?.remove();
-      map = null;
+      unsubscribeAuthFailure();
+      listeners.forEach((listener) => listener.remove());
+      overlayRef.current?.setMap(null);
+      overlayRef.current = null;
       mapRef.current = null;
-      leafletRef.current = null;
-      tileRef.current = null;
-      markerGroupRef.current = null;
-      rendererRef.current = null;
       fittedRef.current = false;
+      pointerActiveRef.current = false;
+      setTooltip(null);
     };
-  }, [t]);
+  }, [locale]);
 
   useEffect(() => {
-    const L = leafletRef.current;
     const map = mapRef.current;
-    if (!mapEpoch || !L || !map) return;
+    if (!mapEpoch || !map) return;
     const style = BASEMAPS[basemap];
-    tileRef.current?.remove();
-    tileRef.current = L.tileLayer(style.url, {
-      attribution: style.attribution,
-      maxZoom: 17,
-    }).addTo(map);
+    map.setOptions({
+      mapTypeId: style.mapTypeId,
+      styles: style.styles,
+    });
   }, [mapEpoch, basemap]);
 
   useEffect(() => {
-    const L = leafletRef.current;
-    const map = mapRef.current;
-    const group = markerGroupRef.current;
-    const renderer = rendererRef.current;
-    if (!mapEpoch || !L || !map || !group || !renderer) return;
-
-    group.clearLayers();
+    const overlay = overlayRef.current;
+    if (!mapEpoch || !overlay) return;
 
     const colors = new Map<string, string>();
     const colorOf = (value: string) => {
@@ -163,19 +578,14 @@ export function BasinMap({
       colors.set(value, resolved);
       return resolved;
     };
-    const paper = colorOf("var(--paper)");
+
+    const normalPoints: google.maps.LatLng[] = [];
+    const elevated: ElevatedEntry[] = [];
 
     positioned.forEach((row) => {
+      const latLng = new google.maps.LatLng(row.lat, row.lng);
       if (row.tier === "NORMAL") {
-        L.circleMarker([row.lat, row.lng], {
-          renderer,
-          radius: 2.5,
-          stroke: false,
-          fillColor: colorOf(TIER_META.NORMAL.color),
-          fillOpacity: 0.35,
-          opacity: 0.35,
-          interactive: false,
-        }).addTo(group);
+        normalPoints.push(latLng);
         return;
       }
 
@@ -193,65 +603,57 @@ export function BasinMap({
                 : tierT("forecast", { tier: tierT(row.forecast_tier) })
             }`
           : "";
-      const options: CircleMarkerOptions & { keyboard: boolean } = {
-        renderer,
-        radius: 5.5,
-        fillColor: colorOf(meta.color),
-        fillOpacity: 1,
-        color: paper,
-        weight: 1.5,
-        opacity: 1,
-        interactive: true,
-        keyboard: true,
-        bubblingMouseEvents: false,
-      };
-      const marker = L.circleMarker([row.lat, row.lng], options);
-      marker.bindTooltip(
-        `${row.commune_name_kh} (${row.commune_name_en}) — ${tierT(row.tier)}${lead}${forecast}`,
-        { direction: "top", offset: [0, -6], opacity: 1, className: "basin-tooltip" },
-      );
-      marker.on("click", () => handlersRef.current.onSelectCommune(row.commune_code));
-      marker.addTo(group);
+
+      elevated.push({
+        row,
+        latLng,
+        color: colorOf(meta.color),
+        severity: tierSeverity(row.tier),
+        tooltip: `${row.commune_name_kh} (${row.commune_name_en}) — ${tierT(row.tier)}${lead}${forecast}`,
+      });
     });
 
+    const stationEntries: StationEntry[] = [];
     stations.forEach((station) => {
       const position =
         station.lat != null && station.lng != null
           ? { lat: station.lat, lng: station.lng }
           : STATION_POSITIONS[station.station_id];
       if (!position) return;
-      const selected = station.station_id === selectedStationId;
       const level = formatMeters(station.level_m);
-      const stationLabel = t("stationTooltip", { name: station.name, level });
-      const marker = L.marker([position.lat, position.lng], {
-        icon: L.divIcon({
-          className: `basin-station-icon${selected ? " is-selected" : ""}`,
-          html: '<span class="basin-station-diamond"></span>',
-          iconSize: [18, 18],
-          iconAnchor: [9, 9],
-          tooltipAnchor: [0, -12],
-        }),
-        keyboard: true,
-        title: stationLabel,
-        riseOnHover: true,
+      stationEntries.push({
+        station,
+        latLng: new google.maps.LatLng(position.lat, position.lng),
+        selected: station.station_id === selectedStationId,
+        label: t("stationTooltip", { name: station.name, level }),
       });
-      marker.bindTooltip(stationLabel, {
-        direction: "top",
-        opacity: 1,
-        className: "basin-tooltip",
-      });
-      marker.on("click", () => handlersRef.current.onSelectStation?.(station.station_id));
-      marker.addTo(group);
     });
 
-    if (!fittedRef.current && positioned.length > 0) {
-      map.fitBounds(
-        L.latLngBounds(positioned.map((row) => [row.lat, row.lng] as [number, number])),
-        { padding: [28, 28], maxZoom: 9 },
-      );
-      fittedRef.current = true;
-    }
+    overlay.updateData({
+      normalPoints,
+      elevated,
+      stations: stationEntries,
+      normalColor: colorOf(TIER_META.NORMAL.color),
+      outlineColor: colorOf("var(--navy)"),
+      paperColor: colorOf("var(--paper)"),
+    });
   }, [mapEpoch, positioned, stations, selectedStationId, t, tierT]);
+
+  const clampedTooltipStyle = useMemo(() => {
+    if (!tooltip) return undefined;
+    const width = containerRef.current?.clientWidth ?? 0;
+    const halfMax = 142;
+    const clampedX =
+      width > halfMax * 2
+        ? Math.min(Math.max(tooltip.x, halfMax), width - halfMax)
+        : tooltip.x;
+    return {
+      left: `${clampedX}px`,
+      top: `${tooltip.y}px`,
+    };
+  }, [tooltip]);
+
+  const unavailable = status === "missing-key" || status === "error";
 
   return (
     <div className="map-shell">
@@ -262,19 +664,32 @@ export function BasinMap({
           role="region"
           aria-label={t("aria", { count: positioned.length })}
         />
-        <div className="basemap-switcher" role="group" aria-label={t("basemapAria")}>
-          {BASEMAP_ORDER.map((style) => (
-            <button
-              key={style}
-              type="button"
-              className="basemap-option label-small"
-              aria-pressed={basemap === style}
-              onClick={() => setBasemap(style)}
-            >
-              {t(BASEMAPS[style].labelKey)}
-            </button>
-          ))}
-        </div>
+        {unavailable ? (
+          <div className="basin-map-fallback" role="status">
+            <p className="basin-map-fallback-card body-small">
+              {status === "missing-key" ? t("missingApiKey") : t("loadError")}
+            </p>
+          </div>
+        ) : (
+          <div className="basemap-switcher" role="group" aria-label={t("basemapAria")}>
+            {BASEMAP_ORDER.map((style) => (
+              <button
+                key={style}
+                type="button"
+                className="basemap-option label-small"
+                aria-pressed={basemap === style}
+                onClick={() => setBasemap(style)}
+              >
+                {t(BASEMAPS[style].labelKey)}
+              </button>
+            ))}
+          </div>
+        )}
+        {tooltip && clampedTooltipStyle && (
+          <div className="basin-tooltip" role="tooltip" style={clampedTooltipStyle}>
+            {tooltip.text}
+          </div>
+        )}
       </div>
       <div className="map-legend label-small">
         {TIER_ORDER.map((tier) => (

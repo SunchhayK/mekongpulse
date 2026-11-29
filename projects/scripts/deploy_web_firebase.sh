@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the dashboard as a static export and ship it to Firebase Hosting.
-# The API base URL is baked at build time (NEXT_PUBLIC_API_BASE_URL).
+# The API base URL (NEXT_PUBLIC_API_BASE_URL) and Google Maps key
+# (NEXT_PUBLIC_GOOGLE_MAPS_API_KEY from .env.production or env) are baked at build time.
 #
 # Usage:  ./scripts/deploy_web_firebase.sh [backend_url]
 #         backend_url defaults to PUBLIC_BASE_URL from .env.production.

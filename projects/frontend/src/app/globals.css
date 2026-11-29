@@ -416,6 +416,35 @@ a { color: var(--brand-accent); }
   border-color: var(--brand-deep);
 }
 
+.btn-link-quiet:disabled {
+  opacity: 0.72;
+  cursor: progress;
+}
+
+.btn-link-quiet[data-state="done"] {
+  border-color: var(--tier-normal);
+  color: var(--tier-normal-ink);
+  background: var(--bg-surface);
+}
+
+.btn-link-quiet[data-state="refreshing"] svg,
+.btn[data-state="refreshing"] svg {
+  animation: refresh-spin var(--refresh-spin-duration, 0.8s) linear infinite;
+}
+
+@keyframes refresh-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-link-quiet[data-state="refreshing"] svg,
+  .btn[data-state="refreshing"] svg {
+    --refresh-spin-duration: 4s;
+  }
+}
+
 /* Search + GPS bar inside Hero */
 .hero-search-wrap {
   max-width: 780px;
@@ -908,15 +937,81 @@ a { color: var(--brand-accent); }
 .hydrograph-tooltip {
   position: absolute;
   pointer-events: none;
-  transform: translate(-50%, -130%);
+  transform: translate(-50%, -120%);
   background: var(--brand-deep);
   color: #ffffff;
   border-radius: var(--radius-sm);
-  padding: 5px 10px;
+  padding: 6px 10px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   box-shadow: var(--shadow-1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hydrograph-tooltip[data-kind="forecast"] {
+  background: var(--sky-deep);
+}
+
+.hydrograph-tooltip[data-align="left"] {
+  transform: translate(-8%, -120%);
+}
+
+.hydrograph-tooltip[data-align="right"] {
+  transform: translate(-92%, -120%);
+}
+
+.hydrograph-tooltip-kind {
+  font-family: var(--font-ui);
+  font-weight: 600;
+}
+
+.hydrograph-tooltip-sub {
+  opacity: 0.86;
+  font-size: 0.75rem;
+}
+
+.hydrograph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 10px;
+  color: var(--ink-muted);
+}
+
+.hydrograph-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hydrograph-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+
+.hydrograph-swatch--observed {
+  background: var(--navy);
+}
+
+.hydrograph-swatch--forecast {
+  background: repeating-linear-gradient(
+    to right,
+    var(--sky-deep) 0 6px,
+    transparent 6px 10px
+  );
+}
+
+.hydrograph-swatch--band {
+  height: 10px;
+  background: rgb(14 165 233 / 0.22);
+  border: 1px solid rgb(14 165 233 / 0.4);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1175,6 +1270,36 @@ a { color: var(--brand-accent); }
   border-color: var(--tier-advisory-border);
   background: var(--tier-advisory-wash);
   color: var(--tier-advisory-ink);
+}
+
+.confidence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--navy-deep);
+  white-space: nowrap;
+}
+
+.confidence-pill[data-confidence="high"] {
+  color: var(--tier-normal-ink);
+  background: var(--tier-normal-wash);
+  border-color: var(--tier-normal-border);
+}
+
+.confidence-pill[data-confidence="medium"] {
+  color: var(--tier-advisory-ink);
+  background: var(--tier-advisory-wash);
+  border-color: var(--tier-advisory-border);
+}
+
+.confidence-pill[data-confidence="low"] {
+  color: var(--tier-danger-ink);
+  background: var(--tier-danger-wash);
+  border-color: var(--tier-danger-border);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1554,6 +1679,152 @@ dialog.assessment-dialog::backdrop {
   border-radius: var(--radius-full);
   background: var(--bg-subtle);
   color: var(--ink-muted);
+}
+
+.evidence-sources-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.evidence-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.evidence-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  border: 1px solid rgb(14 165 233 / 0.35);
+  background: var(--sky-soft);
+  color: var(--navy-deep);
+}
+
+.evidence-breakdown-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.confidence-factors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.confidence-factor {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.confidence-factor-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.confidence-factor-nums {
+  color: var(--navy-deep);
+}
+
+.confidence-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--mist-deep);
+  overflow: hidden;
+}
+
+.confidence-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--sky-deep);
+}
+
+.confidence-bar-fill[data-status="strong"] { background: var(--tier-normal); }
+.confidence-bar-fill[data-status="moderate"] { background: var(--sky); }
+.confidence-bar-fill[data-status="weak"] { background: var(--tier-advisory); }
+.confidence-bar-fill[data-status="unavailable"] { background: var(--line-strong); }
+
+.confidence-factor-detail {
+  margin: 0;
+}
+
+.outlook-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+
+.outlook-day {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.outlook-day[data-tier="ADVISORY"] {
+  border-color: var(--tier-advisory-border);
+  background: var(--tier-advisory-wash);
+}
+
+.outlook-day[data-tier="WARNING"] {
+  border-color: var(--tier-warning-border);
+  background: var(--tier-warning-wash);
+}
+
+.outlook-day[data-tier="DANGER"] {
+  border-color: var(--tier-danger-border);
+  background: var(--tier-danger-wash);
+}
+
+.outlook-day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.outlook-day-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.outlook-day-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.75rem;
+}
+
+.outlook-day-conf {
+  color: var(--navy-deep);
+  margin-top: auto;
+  padding-top: 2px;
 }
 
 .evidence-block {

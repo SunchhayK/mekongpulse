@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -138,6 +139,59 @@ class StationSnapshot(BaseModel):
         return round(self.flood_stage_m - self.level_m, 3)
 
 
+class DailyWeatherPoint(BaseModel):
+    """One day of deterministic + ensemble precipitation forecast."""
+
+    forecast_date: date
+    precipitation_mm: float
+    precipitation_probability_max: float | None = None
+    ensemble_p10_mm: float | None = None
+    ensemble_p50_mm: float | None = None
+    ensemble_p90_mm: float | None = None
+    model_agreement: float | None = None
+
+
+class DailyForecastPoint(BaseModel):
+    """One day of hydrological / commune multi-day risk outlook."""
+
+    forecast_date: date
+    lead_day: int = Field(ge=1)
+    tier: RiskTier = RiskTier.NORMAL
+    projected_level_m: float | None = None
+    projected_level_low_m: float | None = None
+    projected_level_high_m: float | None = None
+    discharge_median_m3s: float | None = None
+    discharge_p25_m3s: float | None = None
+    discharge_p75_m3s: float | None = None
+    rain_mm: float | None = None
+    rain_p90_mm: float | None = None
+    confidence_score: int = Field(default=50, ge=0, le=100)
+
+
+class ConfidenceFactor(BaseModel):
+    """One weighted component of the data-driven confidence score."""
+
+    id: str
+    label_en: str
+    label_kh: str
+    weight: float
+    score: float = Field(ge=0.0, le=1.0)
+    status: Literal["strong", "moderate", "weak", "unavailable"]
+    detail_en: str
+    detail_kh: str
+
+
+class ConfidenceBreakdown(BaseModel):
+    """Structured 0-100 confidence score with per-factor attribution."""
+
+    score: int = Field(ge=0, le=100)
+    level: Literal["high", "medium", "low"]
+    calibrated: bool = False
+    sources_used: list[str] = Field(default_factory=list)
+    horizon_days: int = 7
+    factors: list[ConfidenceFactor] = Field(default_factory=list)
+
+
 class WeatherSnapshot(BaseModel):
     """Catchment forecast, aggregated per province (FR-02)."""
 
@@ -149,6 +203,14 @@ class WeatherSnapshot(BaseModel):
     max_rain_24h_mm: float
     soil_moisture_pct: float
     fetched_at: datetime
+    forecast_days: int = 10
+    precipitation_10d_mm: float | None = None
+    max_rain_24h_7d_mm: float | None = None
+    deep_soil_moisture_pct: float | None = None
+    daily_forecast: list[DailyWeatherPoint] = Field(default_factory=list)
+    ensemble_spread_mm: float | None = None
+    ensemble_agreement: float | None = None
+    ensemble_sources: list[str] = Field(default_factory=list)
 
 
 class Commune(BaseModel):
@@ -189,12 +251,17 @@ class CommuneRisk(BaseModel):
     station_level_m: float | None = None
     forecast_tier: RiskTier | None = None
     forecast_lead_days: int | None = None
+    confidence_score: int | None = None
+    confidence_level: str | None = None
+    forecast_horizon_days: int = 7
+    forecast_sources: list[str] = Field(default_factory=list)
+    daily_outlook: list[DailyForecastPoint] = Field(default_factory=list)
     estimated: bool = False  # true when telemetry came from fallback/cache
     updated_at: datetime
 
 
 class FloodForecast(BaseModel):
-    """Multi-day flood forecast (IMP-04, Google Flood Hub)."""
+    """Multi-day flood forecast (IMP-04, GloFAS v4 / Google Flood Hub)."""
 
     station_id: str | None = None
     commune_code: str | None = None
@@ -205,6 +272,11 @@ class FloodForecast(BaseModel):
     forecast_discharge_m3s: float | None = None
     confidence: float | None = None
     source: str = "google_flood_hub"
+    quality_verified: bool | None = None
+    forecast_trend: str | None = None
+    ensemble_iqr_ratio: float | None = None
+    daily_series: list[DailyForecastPoint] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
 
 
 class AudioRef(BaseModel):
@@ -230,6 +302,12 @@ class AssessmentResult(BaseModel):
     audio: AudioRef | None = None
     estimated: bool = False
     generated_at: datetime
+    forecast_tier: RiskTier | None = None
+    forecast_lead_days: int | None = None
+    forecast_horizon_days: int = 7
+    confidence_score: int | None = None
+    confidence_level: str | None = None
+    daily_outlook: list[DailyForecastPoint] = Field(default_factory=list)
 
 
 class Subscription(BaseModel):

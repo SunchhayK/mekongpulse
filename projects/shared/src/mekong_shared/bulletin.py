@@ -39,6 +39,7 @@ _REASON_EN = {
     FloodReason.RIVER_OVERFLOW: "river above alarm level",
     FloodReason.LOCAL_FLASH_FLOOD: "localized flash-flood risk from heavy rain",
 }
+_CONF_LEVEL_KH = {"high": "ខ្ពស់", "medium": "មធ្យម", "low": "ទាប"}
 
 _POLISH_CACHE_TTL_SECONDS = 24 * 3600
 
@@ -135,6 +136,10 @@ class BulletinBuilder:
             kh.append(f"({commune.district_en}, {commune.province_en})")
         kh.append("")
         kh.append(f"កម្រិតហានិភ័យ: {risk.tier.emoji} {risk.tier.label_kh} ({risk.tier.value})")
+        if risk.confidence_score is not None:
+            lvl_kh = _CONF_LEVEL_KH.get(risk.confidence_level or "", "")
+            lvl_suffix = f" ({lvl_kh})" if lvl_kh else ""
+            kh.append(f"កម្រិតទំនុកចិត្ត: {risk.confidence_score}/100{lvl_suffix}")
         if station is not None:
             kh.append(
                 f"ទឹកទន្លេ {station.river} នៅស្ថានីយ៍ {station.name}: {station.level_m:.2f} ម៉ែត្រ"
@@ -150,6 +155,13 @@ class BulletinBuilder:
                 kh.append("កម្រិតទឹកមានស្ថេរភាពប្រហាក់ប្រហែល។")
         if weather is not None:
             kh.append(f"ភ្លៀងព្យាករណ៍ 48 ម៉ោងខាងមុខ: {weather.precipitation_48h_mm:.0f} មីលីម៉ែត្រ។")
+            kh.append(f"ភ្លៀងព្យាករណ៍ 7 ថ្ងៃខាងមុខ: {weather.precipitation_7d_mm:.0f} មីលីម៉ែត្រ។")
+        if risk.forecast_tier is not None and risk.forecast_tier.severity >= RiskTier.ADVISORY.severity:
+            days = risk.forecast_lead_days or risk.forecast_horizon_days
+            kh.append(
+                f"ព្យាករណ៍ច្រើនថ្ងៃ: {risk.forecast_tier.label_kh} ({risk.forecast_tier.value}) "
+                f"ក្នុងរយៈពេល ~{days} ថ្ងៃខាងមុខ។"
+            )
         if risk.lead_time_hours:
             kh.append(f"ប្រហែល {risk.lead_time_hours} ម៉ោងទៀត ទឹកអាចមកដល់។")
         kh.append(f"មូលហេតុ: {_REASON_KH.get(risk.reason, '')}។")
@@ -165,6 +177,9 @@ class BulletinBuilder:
             en.append(f"({commune.district_en}, {commune.province_en})")
         en.append("")
         en.append(f"Risk tier: {risk.tier.emoji} {risk.tier.value} (score {risk.score}/100)")
+        if risk.confidence_score is not None:
+            lvl_en = f" ({risk.confidence_level})" if risk.confidence_level else ""
+            en.append(f"Confidence: {risk.confidence_score}/100{lvl_en}")
         if station is not None:
             en.append(
                 f"{station.river} at {station.name}: {station.level_m:.2f} m "
@@ -173,6 +188,10 @@ class BulletinBuilder:
             )
         if weather is not None:
             en.append(f"Rain forecast next 48h: {weather.precipitation_48h_mm:.0f} mm")
+            en.append(f"Rain forecast next 7 days: {weather.precipitation_7d_mm:.0f} mm")
+        if risk.forecast_tier is not None and risk.forecast_tier.severity >= RiskTier.ADVISORY.severity:
+            days = risk.forecast_lead_days or risk.forecast_horizon_days
+            en.append(f"Multi-day outlook: {risk.forecast_tier.value} expected in ~{days} days")
         if risk.lead_time_hours:
             en.append(f"Estimated time until water arrival: ~{risk.lead_time_hours} hours")
         en.append(f"Reason: {_REASON_EN.get(risk.reason, '')}")
