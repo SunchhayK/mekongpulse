@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
+from mekong_shared.earth_engine import CommuneSatelliteState
 from mekong_shared.evidence import EvidencePayload, build_evidence
 from mekong_shared.logging_utils import log_event
 from mekong_shared.models import (
@@ -237,6 +238,24 @@ async def list_field_reports(
     repo = request.app.state.repo
     reports = await repo.list_field_reports(commune_code, limit=max(1, min(limit, 100)))
     return FieldReportList(reports=reports)
+
+
+@router.get("/{commune_code}/satellite")
+async def commune_satellite(commune_code: str, request: Request) -> CommuneSatelliteState:
+    """Commune boundary geometry + Google Earth Engine satellite/flood overlays."""
+    service = request.app.state.earth_engine
+    gazetteer = request.app.state.pipeline.gazetteer
+    state = await service.get_commune_satellite(gazetteer, commune_code)
+    log_event(
+        log,
+        "COMMUNE_SATELLITE_VIEWED",
+        trace_id=getattr(request.state, "trace_id", None),
+        commune=commune_code,
+        gee_status=state.gee_status,
+        cached=state.cached,
+        flooded_pct=state.stats.flooded_area_pct if state.stats else None,
+    )
+    return state
 
 
 @router.get("/{commune_code}")

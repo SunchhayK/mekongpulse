@@ -192,6 +192,50 @@ export interface AlertLogEntry {
   recipients_count: number;
 }
 
+/* --- Satellite / Earth Engine layer (GET /api/v1/communes/{code}/satellite) --- */
+
+export type SatelliteLayerId = "flood_extent" | "dynamic_world" | "optical_true_color";
+export type GeeStatus = "ready" | "unconfigured" | "unavailable";
+
+export interface SatelliteLayer {
+  id: SatelliteLayerId;
+  tile_url: string | null;
+  acquisition_date: string | null;
+  source: string;
+  available: boolean;
+}
+
+export interface SatelliteStats {
+  total_area_km2: number | null;
+  flooded_area_km2: number | null;
+  flooded_area_pct: number | null;
+  permanent_water_km2: number | null;
+  permanent_water_pct: number | null;
+  total_water_pct: number | null;
+  sar_scene_date: string | null;
+  sar_scene_count: number;
+  optical_scene_date: string | null;
+  optical_cloud_pct: number | null;
+  dynamic_world_date: string | null;
+}
+
+export interface CommuneSatelliteState {
+  commune_code: string;
+  name_en: string;
+  name_kh: string;
+  center: { lat: number; lng: number } | null;
+  bbox: [number, number, number, number] | null;
+  has_boundary: boolean;
+  area_sq_km: number | null;
+  boundary_geojson: Record<string, unknown> | null;
+  gee_status: GeeStatus;
+  gee_message: string | null;
+  cached: boolean;
+  generated_at: string;
+  stats: SatelliteStats | null;
+  layers: SatelliteLayer[];
+}
+
 /* --- Evidence layer (GET /api/v1/communes/{code}/evidence) --------------- */
 
 export type EvidenceConfidence = "high" | "medium" | "low";
@@ -455,6 +499,8 @@ export const api = {
     request<AlertLogEntry[]>(`/api/v1/alerts/log?limit=${limit}`),
   evidence: (communeCode: string) =>
     request<EvidencePayload>(`/api/v1/communes/${communeCode}/evidence`),
+  satellite: (communeCode: string) =>
+    request<CommuneSatelliteState>(`/api/v1/communes/${communeCode}/satellite`),
   reports: (communeCode: string, limit = 20) =>
     request<FieldReportList>(`/api/v1/communes/${communeCode}/reports?limit=${limit}`),
   advisor: (body: AdvisorRequest, session?: string) =>

@@ -543,5 +543,49 @@
   "Offline": {
     "offlineNotice": "របៀបក្រៅបណ្តាញ — កំពុងបង្ហាញសេចក្តីជូនដំណឹងឃុំ និងសារសំឡេងខ្មែរដែលបានរក្សាទុក។",
     "cachedNotice": "កំពុងបង្ហាញទិន្នន័យដែលបានរក្សាទុក — សូមភ្ជាប់អ៊ីនធឺណិតឡើងវិញដើម្បីធ្វើបច្ចុប្បន្នភាព។"
+  },
+  "Satellite": {
+    "title": "រូបភាពផ្កាយរណប និងវិសាលភាពទឹកជំនន់",
+    "subtitle": "ទិន្នន័យរ៉ាដា Sentinel-1 និងរូបភាព Sentinel-2 ជិតពេលវេលាជាក់ស្តែង កាត់តាមព្រំប្រទល់ឃុំតាមរយៈ Google Earth Engine។",
+    "loading": "កំពុងផ្ទុកស្រទាប់ទឹកជំនន់ផ្កាយរណបពី Google Earth Engine…",
+    "loadFailed": "រូបភាពផ្កាយរណបមិនអាចផ្ទុកបានបណ្តោះអាសន្នសម្រាប់ឃុំនេះទេ។",
+    "communeArea": "{area} គម²",
+    "metricsAria": "វិសាលភាពផ្ទៃទឹកដែលសង្កេតឃើញពីផ្កាយរណប",
+    "metricFlooded": "ផ្ទៃដីលិចទឹកដែលរកឃើញ",
+    "metricPermanentWater": "ផ្ទៃទឹកទន្លេ និងបឹងអចិន្ត្រៃយ៍",
+    "metricLatestPass": "ការឆ្លងកាត់ផ្កាយរណបចុងក្រោយ",
+    "areaKm2": "{km2} គម²",
+    "noRadarPass": "គ្មានទិន្នន័យរ៉ាដាថ្មីៗ",
+    "jrcReference": "ផ្ទៃទឹកអចិន្ត្រៃយ៍យោង JRC",
+    "sarPassCaption": "រ៉ាដា Sentinel-1 ({count} ផ្ទាំង)",
+    "opticalPassCaption": "Sentinel-2 / Dynamic World",
+    "layerSwitcherAria": "ស្រទាប់ទឹកជំនន់ផ្កាយរណប",
+    "layers": {
+      "flood_extent": "រ៉ាដាទឹកជំនន់ (SAR)",
+      "dynamic_world": "ផ្ទៃទឹក (AI)",
+      "optical_true_color": "រូបភាពពិតថ្មីៗ (S2)",
+      "none": "ផែនទីមូលដ្ឋានតែប៉ុណ្ណោះ"
+    },
+    "opacityLabel": "កម្រិតថ្លា {pct}%",
+    "opacityAria": "កម្រិតថ្លានៃស្រទាប់ផ្កាយរណប",
+    "mapAria": "ផែនទីផ្កាយរណប និងវិសាលភាពទឹកជំនន់សម្រាប់ {name}",
+    "basemapAria": "រចនាប័ទ្មផែនទីមូលដ្ឋាន",
+    "basemaps": {
+      "hybrid": "ផ្កាយរណប+ផ្លូវ",
+      "satellite": "ផ្កាយរណប",
+      "terrain": "ភូមិសាស្ត្រ",
+      "light": "ស្រាល"
+    },
+    "missingApiKey": "មិនទាន់បានកំណត់ Google Maps API key ទេ។ សូមកំណត់ NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ដើម្បីមើលផែនទីឃុំ។",
+    "mapLoadError": "មិនអាចផ្ទុក Google Maps បាននៅពេលនេះទេ។ សូមពិនិត្យការតភ្ជាប់អ៊ីនធឺណិត ហើយព្យាយាមម្តងទៀត។",
+    "legendFlooded": "ទឹកជំនន់ដែលរកឃើញ (លើសរដូវប្រាំង)",
+    "legendPermanentWater": "ទន្លេ / បឹងអចិន្ត្រៃយ៍",
+    "legendDynamicWorld": "ប្រូបាប៊ីលីតេផ្ទៃទឹក និងរុក្ខជាតិលិចទឹក (១០ ម)",
+    "legendOptical": "រូបភាពពិត Sentinel-2 ({date}, ពពក {cloud})",
+    "legendBoundary": "ព្រំប្រទល់ឃុំ",
+    "estimatedBoundaryNote": "ចំណុចកណ្តាលឃុំប៉ាន់ស្មាន (គ្មានព្រំប្រទល់ផ្លូវការ)",
+    "geeUnconfigured": "កំពុងបង្ហាញផែនទីផ្កាយរណបយោង និងព្រំប្រទល់ឃុំ។ ស្រទាប់ទឹកជំនន់ Earth Engine នឹងដំណើរការនៅពេលកំណត់ EARTH_ENGINE_PROJECT និងសិទ្ធិ Google Cloud នៅផ្នែកខាងក្រោយ។",
+    "geeUnavailable": "កំពុងបង្ហាញផែនទីផ្កាយរណបយោង និងព្រំប្រទល់ឃុំ។ ស្រទាប់ទឹកជំនន់ Earth Engine មិនអាចប្រើបានបណ្តោះអាសន្នទេ។",
+    "attribution": "ផែនទីមូលដ្ឋាន៖ Google Maps (យោង)។ ស្រទាប់ផ្ទៃទឹកជាក់ស្តែង៖ Google Earth Engine (ESA Copernicus Sentinel-1/2 និង Google Dynamic World)។"
   }
 }

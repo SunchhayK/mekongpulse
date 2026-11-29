@@ -2,6 +2,21 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.23.0] — 2026-11-29
+
+Added an interactive commune geographic state & satellite flood-extent view powered by Google Earth Engine (Sentinel-1 SAR all-weather flood detection, Google Dynamic World 10m surface water/flooded vegetation, and Sentinel-2 Harmonized recent optical imagery) clipped to each commune's official boundary polygon over a Google Maps satellite/hybrid basemap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.16.0, `backend` — 0.11.0, `bot` — 0.9.0, `frontend` — 0.17.0.
+
+### Added
+
+- `shared` — 0.16.0 (`earth_engine.py`, `spatial.py`, `config.py`, `pyproject.toml`):
+  - Added `EarthEngineService`, `CommuneSatelliteState`, `SatelliteStats`, and `SatelliteLayer` with lazy thread-safe `ee.Initialize()`, `StateStore` caching, Sentinel-1 SAR flood-vs-dry-baseline + JRC permanent-water analysis, Dynamic World V1 water probability, and Sentinel-2 Harmonized true-color tile generation.
+  - Added `boundary_geometry()`, `boundary_geojson()`, `bbox()`, and `area_sq_km()` on `Gazetteer` (with centroid bbox fallback for post-2018 polygonless communes).
+  - Added `EARTH_ENGINE_*` settings and `resolved_earth_engine_project` on `Settings`, plus `earthengine-api>=1.4` and `google-auth>=2.35` dependencies.
+- `backend` — 0.11.0 (`app.py`, `routers/communes.py`): added `GET /api/v1/communes/{commune_code}/satellite` and wired `app.state.earth_engine` into `create_app()`.
+- `frontend` — 0.17.0 (`CommuneSatelliteMap.tsx`, `commune-satellite-map.css`, `commune/page.tsx`, `lib/api.ts`, `en.json`, `km.json`): added the interactive commune satellite & flood-extent panel with detected flooded area metrics, Google Maps Hybrid/Satellite/Terrain/Light basemap switcher, commune boundary GeoJSON outline, Earth Engine layer switcher + opacity slider, and 1:1 EN/KH translations.
+
 ## [0.22.1] — 2026-11-29
 
 Fixed the Gemini TTS spoken-prompt leak, Khmer pronunciation/joiner handling, stale-cached Markdown rendering on Firebase Hosting, and cut end-to-end voice/dialog latency and API cost. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

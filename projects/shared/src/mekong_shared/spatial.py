@@ -12,9 +12,12 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
+from math import cos, radians
 from pathlib import Path
+from typing import Any
 
-from shapely.geometry import Point, shape
+from shapely.geometry import Point, mapping, shape
+from shapely.geometry.base import BaseGeometry
 from shapely.strtree import STRtree
 
 from .models import Commune
@@ -90,12 +93,15 @@ class Gazetteer:
             (data_dir / "raw" / "mef_commune_boundaries.geojson").read_text(encoding="utf-8")
         )
         self._codes: list[str] = []
-        geometries = []
+        self._geometries: dict[str, BaseGeometry] = {}
+        geometries: list[BaseGeometry] = []
         for feat in bounds["features"]:
             pcode = (feat["properties"].get("ADM3_PCODE") or "")[2:]
             if pcode in self.communes and feat.get("geometry"):
+                geom = shape(feat["geometry"])
                 self._codes.append(pcode)
-                geometries.append(shape(feat["geometry"]))
+                self._geometries[pcode] = geom
+                geometries.append(geom)
         self._tree = STRtree(geometries)
 
     # ---- resolution ------------------------------------------------------
@@ -127,6 +133,52 @@ class Gazetteer:
     # ---- lookup ----------------------------------------------------------
     def get(self, code: str) -> Commune | None:
         return self.communes.get(code)
+
+    def boundary_geometry(self, code: str) -> BaseGeometry | None:
+        return self._geometries.get(code)
+
+    def boundary_geojson(
+        self,
+        code: str,
+        *,
+        simplify_tolerance: float | None = None,
+    ) -> dict[str, Any] | None:
+        geom = self._geometries.get(code)
+        if geom is None:
+            return None
+        if simplify_tolerance is not None and simplify_tolerance > 0:
+            geom = geom.simplify(simplify_tolerance, preserve_topology=True)
+        return dict(mapping(geom))
+
+    def bbox(self, code: str) -> list[float] | None:
+        geom = self._geometries.get(code)
+        if geom is not None:
+            min_lng, min_lat, max_lng, max_lat = geom.bounds
+            return [
+                round(min_lng, 6),
+                round(min_lat, 6),
+                round(max_lng, 6),
+                round(max_lat, 6),
+            ]
+        commune = self.communes.get(code)
+        if commune is not None and commune.lat is not None and commune.lng is not None:
+            pad = 0.025
+            return [
+                round(commune.lng - pad, 6),
+                round(commune.lat - pad, 6),
+                round(commune.lng + pad, 6),
+                round(commune.lat + pad, 6),
+            ]
+        return None
+
+    def area_sq_km(self, code: str) -> float | None:
+        geom = self._geometries.get(code)
+        if geom is None:
+            return None
+        centroid_lat = geom.centroid.y
+        km_per_deg_lat = 111.32
+        km_per_deg_lng = 111.32 * cos(radians(centroid_lat))
+        return round(float(geom.area) * km_per_deg_lat * km_per_deg_lng, 2)
 
     def all_communes(self) -> list[Commune]:
         return list(self.communes.values())

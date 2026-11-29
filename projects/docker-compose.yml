@@ -21,6 +21,7 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@host.docker.internal:5432/mekongpulse_staging
       PUBLIC_BASE_URL: http://localhost:8080
       CORS_ORIGINS: http://localhost:3000
+      EARTH_ENGINE_PROJECT: ${EARTH_ENGINE_PROJECT:-ai-builder-cup-9f8cd}
     <<: *host-postgres
     ports:
       - "8080:8080"

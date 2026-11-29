@@ -543,5 +543,49 @@
   "Offline": {
     "offlineNotice": "Offline mode — showing saved commune bulletins and Khmer audio.",
     "cachedNotice": "Showing saved offline data — reconnect to refresh live river levels."
+  },
+  "Satellite": {
+    "title": "Satellite & flood extent",
+    "subtitle": "Near-real-time Sentinel-1 radar and Sentinel-2 imagery clipped to this commune via Google Earth Engine.",
+    "loading": "Loading satellite flood layers from Google Earth Engine…",
+    "loadFailed": "Satellite imagery is temporarily unavailable for this commune.",
+    "communeArea": "{area} km²",
+    "metricsAria": "Observed satellite water coverage",
+    "metricFlooded": "Detected floodwater",
+    "metricPermanentWater": "Permanent river & water",
+    "metricLatestPass": "Latest satellite pass",
+    "areaKm2": "{km2} km²",
+    "noRadarPass": "No recent radar pass",
+    "jrcReference": "JRC permanent water baseline",
+    "sarPassCaption": "Sentinel-1 SAR ({count, plural, one {# scene} other {# scenes}})",
+    "opticalPassCaption": "Sentinel-2 / Dynamic World",
+    "layerSwitcherAria": "Satellite flood overlay layer",
+    "layers": {
+      "flood_extent": "Flood radar (SAR)",
+      "dynamic_world": "Surface water (AI)",
+      "optical_true_color": "Recent optical (S2)",
+      "none": "Base map only"
+    },
+    "opacityLabel": "Overlay {pct}%",
+    "opacityAria": "Satellite overlay opacity",
+    "mapAria": "Satellite and flood extent map for {name}",
+    "basemapAria": "Base map style",
+    "basemaps": {
+      "hybrid": "Hybrid",
+      "satellite": "Satellite",
+      "terrain": "Terrain",
+      "light": "Light"
+    },
+    "missingApiKey": "Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY to view the interactive commune map.",
+    "mapLoadError": "Could not load Google Maps right now. Check your connection and try again.",
+    "legendFlooded": "Detected floodwater (above dry baseline)",
+    "legendPermanentWater": "Permanent river / lake",
+    "legendDynamicWorld": "Water & flooded vegetation probability (10m)",
+    "legendOptical": "Sentinel-2 true color ({date}, cloud cover {cloud})",
+    "legendBoundary": "Commune boundary",
+    "estimatedBoundaryNote": "Approximate commune center (no official polygon)",
+    "geeUnconfigured": "Showing reference satellite map and commune boundary. Live Earth Engine flood overlays activate once EARTH_ENGINE_PROJECT and Google Cloud credentials are configured on the backend.",
+    "geeUnavailable": "Showing reference satellite map and commune boundary. Live Earth Engine overlays are temporarily unavailable.",
+    "attribution": "Base imagery: Google Maps (reference). Observed water overlays: Google Earth Engine (ESA Copernicus Sentinel-1/2 & Google Dynamic World)."
   }
 }
