@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { BottomNav } from "@/components/BottomNav";
 import { CommuneSatelliteMap } from "@/components/CommuneSatelliteMap";
 import { EvidencePanel } from "@/components/EvidencePanel";
 import { FieldReportsList } from "@/components/FieldReportsList";
@@ -534,6 +535,8 @@ function CommuneView() {
           </>
         )}
       </main>
+
+      <BottomNav communeCode={code || null} />
     </div>
   );
 }

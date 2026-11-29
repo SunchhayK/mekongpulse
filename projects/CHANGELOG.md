@@ -4,9 +4,9 @@ All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https:
 
 ## [0.24.0] — 2026-11-29
 
-Expanded Cambodia's hydrological gauge network and watershed gating (FR-01), hardened multi-crop agronomic directives (FR-02), hardened Sentinel dispatch reliability (FR-06), and hardened backend authentication, rate limits, and input bounds (NFR-01). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+Expanded Cambodia's hydrological gauge network and watershed gating (FR-01), hardened multi-crop agronomic directives (FR-02), hardened Sentinel dispatch reliability (FR-06), hardened mobile GIS, hydrograph, nav, and CSV exports (FR-07), and hardened backend authentication, rate limits, and input bounds (NFR-01). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
 
-Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `frontend` — 0.17.0.
+Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `frontend` — 0.18.0.
 
 ### Added
 
@@ -21,6 +21,9 @@ Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `
   - Added atomic `acquire_lock()` / `release_lock()` on `StateStore`, single-flight locking in `SentinelPatrol.run()`, optional `crop_type` and `crop_stage` on `SentinelAlert`, `update_patrol_run()` across all repository adapters, and int-compatible `DispatchResult`.
 - `backend` — 0.12.0 (`routers/communes.py`, `problems.py`): added per-IP rate limiting with `Retry-After` on `POST /api/v1/communes/{code}/assess` (general + tighter audio tier) and `GET /api/v1/communes/{code}/satellite`.
 - `bot` — 0.10.0 (`dispatcher.py`): added tag-aware Telegram HTML truncation with plain-text fallback on `BadRequest`, bounded async retry on `429 RetryAfter`, and automatic `Forbidden` dead-chat subscription pruning.
+- `frontend` — 0.18.0 (`basin-map-utils.ts`, `hydrograph-utils.ts`, `risk-list-utils.ts`, `BottomNav.tsx`, `src/lib/__tests__/*.test.ts`, `package.json`):
+  - Added `bun test` unit test suite (`csv.test.ts`, `risk-list.test.ts`, `basin-map.test.ts`, `hydrograph.test.ts`) and `"test": "bun test"`.
+  - Extracted shared mobile `BottomNav` rendered on `/`, `/commune`, and `/assistant`, added low-zoom (`<= 8`) elevated commune clustering on `BasinMap`, and added 1:1 EN/KH keys (`Map.clusterTooltip`, `RiskList.loadMore`, `RiskList.showingOf`).
 
 ### Changed
 
@@ -28,19 +31,18 @@ Package versions: `shared` — 0.17.0, `backend` — 0.12.0, `bot` — 0.10.0, `
 - `shared` — 0.17.0 (`agronomy.py`, `sentinel.py`, `adk_tools.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`): extended `_multiday_prep_directive()` to 3–14 days, forwarded `rain_7d_mm` to `_evaluate_livestock()`, interpolated rainfall/lead-time figures into Khmer directives, persisted `PatrolRun` before dispatch, grouped by `(crop_type, crop_stage)`, restricted `touch_notified()` to confirmed deliveries, and added optional `crop_type` to `evaluate_crop_directive()`.
 - `backend` — 0.12.0 (`app.py`, `routers/communes.py`, `routers/alerts.py`, `routers/patrol.py`): added optional `crop_type` on `AssessRequest`, reused `find_stage_advances()` in `/digest/stage-advance`, shared `StateStore` across `Pipeline` and `SentinelPatrol`, and returned clean `skipped` responses for overlapping patrol runs.
 - `bot` — 0.10.0 (`service.py`, `dispatcher.py`): forwarded subscriber `crop_type` in `/risk`, included `crop_type`/`crop_stage` in Cloud Tasks dispatch `dedup_key`s, and returned `DispatchResult`.
+- `frontend` — 0.18.0 (`BasinMap.tsx`, `basin-map.css`, `page.tsx`, `RiskList.tsx`, `HydrographChart.tsx`, `csv.ts`): wired `tierFilter` into `BasinMap`, made `NORMAL` communes tappable with 22 px hit radius and 44x44 px station targets, added `RiskList` pagination beyond 100 rows and filtered CSV export with forecast/confidence/reason/drivers columns and UTF-8 BOM, and added responsive DPR sizing, pointer/touch scrub, and `drawRoundRect` fallback to `HydrographChart`.
 
 ### Security
 
-- `backend` — 0.12.0 (`deps.py`, `officer_auth.py`, `routers/officer.py`, `routers/telegram.py`):
-  - Hardened `client_ip_for()` to prefer `CF-Connecting-IP` and otherwise select the rightmost proxy-appended `X-Forwarded-For` hop.
-  - Enforced Firebase officer authorization via boolean `officer`/`admin` custom claims or verified `OFFICER_ALLOWED_EMAILS` allowlist membership.
-  - Made `require_admin()` fail closed (`503`) in `ENVIRONMENT=production` when neither `ADMIN_TOKEN` nor OIDC is configured while keeping `ENVIRONMENT=development` open.
-  - Derived officer session HMAC keys via a domain-separated SHA-256 subkey from `ADMIN_TOKEN`, stopped trusting client-supplied `officer_id`/`email` on `/api/v1/officer/login`, guarded `PasscodeRateLimiter` async writes with an `asyncio.Lock`, and switched Telegram webhook secret checks to `hmac.compare_digest`.
+- `backend` — 0.12.0 (`deps.py`, `officer_auth.py`, `routers/officer.py`, `routers/telegram.py`): hardened `client_ip_for()` (`CF-Connecting-IP` / rightmost `X-Forwarded-For` hop), enforced Firebase `officer`/`admin` claims or `OFFICER_ALLOWED_EMAILS`, made `require_admin()` fail closed (`503`) in production, domain-separated session HMAC subkey, ignored client-spoofed login identity, locked `PasscodeRateLimiter`, and used `hmac.compare_digest` for Telegram webhook secrets.
+- `frontend` — 0.18.0 (`csv.ts`): neutralized CSV formula injection (`=`, `+`, `-`, `@`, `\t`, `\r` prefixed with `'`).
 
 ### Fixed
 
 - `shared` — 0.17.0 (`agronomy.py`, `digest.py`, `memory_repo.py`, `firestore_repo.py`, `postgres_repo.py`): lowered `HOLD_CHEMICAL_FERTILIZER` volumetric soil saturation threshold to `>= 42.0`, skipped future planting dates (`days < 0`), cleared `crop_stage` when switching off `RICE`, and preserved `subscribed_at` on Firestore updates.
-- `backend` — 0.12.0 (`routers/communes.py`, `routers/telemetry.py`, `app.py`): bounded `FieldReportCreate` (`note <= 1000`, `reporter_label <= 120`), `/communes/search` (`q <= 120`, `1 <= limit <= 50`), and `/telemetry/hydrograph/{station_id}` (`1 <= hours <= 720`); shared the single `app.state.state_store` instance with `Pipeline`.
+- `backend` — 0.12.0 (`routers/communes.py`, `routers/telemetry.py`, `app.py`): bounded `FieldReportCreate`, `/communes/search`, and `/telemetry/hydrograph/{station_id}`; shared a single `StateStore` with `Pipeline`.
+- `frontend` — 0.18.0 (`CommuneSatelliteMap.tsx`): preserved pan/zoom when switching basemaps and updated Earth Engine overlay opacity via `ImageMapType.setOpacity()`.
 
 ## [0.23.0] — 2026-11-29
 

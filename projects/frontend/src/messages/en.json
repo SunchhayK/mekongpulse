@@ -84,6 +84,7 @@
     "floodArrival": "water expected in ~{hours} h",
     "stationTooltip": "{name}: {level} m",
     "stationLegend": "River station",
+    "clusterTooltip": "{count, plural, one {# elevated commune} other {# elevated communes}} — tap to zoom in",
     "missingApiKey": "Google Maps API key is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY to load the map, or use search and Areas to watch.",
     "loadError": "Could not load Google Maps right now. Check your connection or use search and Areas to watch."
   },
@@ -119,7 +120,9 @@
     "rowAria": "Open flood bulletin for {name}, {tier}",
     "showAll": "Show all communes ({count})",
     "showElevated": "Show areas to watch only",
-    "countSummary": "{count} communes shown"
+    "countSummary": "{count} communes shown",
+    "loadMore": "Load more ({remaining} left)",
+    "showingOf": "Showing {shown} of {total} communes"
   },
   "RiskTable": {
     "commune": "Commune",

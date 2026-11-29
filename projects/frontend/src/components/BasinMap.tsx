@@ -2,7 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import type { CommuneRiskRow, StationTelemetry } from "@/lib/api";
+import type { CommuneRiskRow, FloodRiskTier, StationTelemetry } from "@/lib/api";
+import {
+  clusterElevatedPoints,
+  COMMUNE_HIT_RADIUS_PX,
+  filterCommunesByTier,
+  hitTestCandidates,
+  type HitCandidate,
+  type ProjectedPoint,
+} from "@/lib/basin-map-utils";
 import cambodiaOutline from "@/lib/cambodia-outline.json";
 import { formatMeters, KH_BBOX, TIER_META, TIER_ORDER, tierSeverity } from "@/lib/design";
 import { pointInRings, ringsBBox, type LngLatRing } from "@/lib/geo";
@@ -17,6 +25,7 @@ import "./basin-map.css";
 export interface BasinMapProps {
   communes: CommuneRiskRow[];
   stations: StationTelemetry[];
+  tierFilter?: FloodRiskTier | null;
   selectedStationId?: string;
   onSelectCommune: (communeCode: string) => void;
   onSelectStation?: (stationId: string) => void;
@@ -32,7 +41,7 @@ interface TooltipState {
   y: number;
 }
 
-interface ElevatedEntry {
+interface CommuneEntry {
   row: PositionedCommune;
   latLng: google.maps.LatLng;
   color: string;
@@ -47,13 +56,27 @@ interface StationEntry {
   label: string;
 }
 
+type HitPayload =
+  | {
+      type: "commune";
+      entry: CommuneEntry;
+    }
+  | {
+      type: "cluster";
+      count: number;
+      latLng: google.maps.LatLng;
+      tooltip: string;
+    };
+
 interface OverlayData {
-  normalPoints: google.maps.LatLng[];
-  elevated: ElevatedEntry[];
+  normal: CommuneEntry[];
+  elevated: CommuneEntry[];
   stations: StationEntry[];
+  emphasizeNormal: boolean;
   normalColor: string;
   outlineColor: string;
   paperColor: string;
+  formatClusterTooltip: (count: number) => string;
 }
 
 interface BasinOverlayHandle {
@@ -61,10 +84,10 @@ interface BasinOverlayHandle {
   updateData: (next: OverlayData) => void;
   redraw: () => void;
   maybeRedrawOnDrift: () => void;
-  hitTestElevated: (
+  hitTest: (
     latLng: google.maps.LatLng,
-    maxDistancePx: number,
-  ) => { entry: ElevatedEntry; x: number; y: number } | null;
+    maxDistancePx?: number,
+  ) => { payload: HitPayload; x: number; y: number } | null;
 }
 
 const BASEMAPS: Record<
@@ -139,19 +162,17 @@ function createBasinOverlay(
       latLng: google.maps.LatLng;
       button: HTMLButtonElement;
     }> = [];
-    private projectedElevated: Array<{
-      entry: ElevatedEntry;
-      x: number;
-      y: number;
-    }> = [];
+    private projectedCandidates: HitCandidate<HitPayload>[] = [];
     private lastCenterDiv: { x: number; y: number } | null = null;
     private data: OverlayData = {
-      normalPoints: [],
+      normal: [],
       elevated: [],
       stations: [],
+      emphasizeNormal: false,
       normalColor: "#64748b",
       outlineColor: "#213a63",
       paperColor: "#ffffff",
+      formatClusterTooltip: (count) => `${count}`,
     };
 
     onAdd(): void {
@@ -178,7 +199,7 @@ function createBasinOverlay(
       this.stationLayer?.remove();
       this.stationLayer = null;
       this.stationButtons = [];
-      this.projectedElevated = [];
+      this.projectedCandidates = [];
       this.lastCenterDiv = null;
     }
 
@@ -210,34 +231,30 @@ function createBasinOverlay(
       }
     }
 
-    hitTestElevated(
+    hitTest(
       latLng: google.maps.LatLng,
-      maxDistancePx: number,
-    ): { entry: ElevatedEntry; x: number; y: number } | null {
+      maxDistancePx = COMMUNE_HIT_RADIUS_PX,
+    ): { payload: HitPayload; x: number; y: number } | null {
       const projection = this.getProjection();
-      if (!projection || this.projectedElevated.length === 0) return null;
+      if (!projection || this.projectedCandidates.length === 0) return null;
       const cursor = projection.fromLatLngToDivPixel(latLng);
       if (!cursor) return null;
 
-      const maxDistSq = maxDistancePx * maxDistancePx;
-      let best: { entry: ElevatedEntry; distSq: number } | null = null;
-      for (const item of this.projectedElevated) {
-        const dx = item.x - cursor.x;
-        const dy = item.y - cursor.y;
-        const distSq = dx * dx + dy * dy;
-        if (distSq > maxDistSq) continue;
-        if (
-          !best ||
-          item.entry.severity > best.entry.severity ||
-          (item.entry.severity === best.entry.severity && distSq < best.distSq)
-        ) {
-          best = { entry: item.entry, distSq };
-        }
-      }
-      if (!best) return null;
-      const containerPt = projection.fromLatLngToContainerPixel(best.entry.latLng);
+      const hit = hitTestCandidates(
+        this.projectedCandidates,
+        cursor.x,
+        cursor.y,
+        maxDistancePx,
+      );
+      if (!hit) return null;
+
+      const targetLatLng =
+        hit.candidate.payload.type === "cluster"
+          ? hit.candidate.payload.latLng
+          : hit.candidate.payload.entry.latLng;
+      const containerPt = projection.fromLatLngToContainerPixel(targetLatLng);
       if (!containerPt) return null;
-      return { entry: best.entry, x: containerPt.x, y: containerPt.y };
+      return { payload: hit.candidate.payload, x: containerPt.x, y: containerPt.y };
     }
 
     private rebuildStations(): void {
@@ -312,20 +329,30 @@ function createBasinOverlay(
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, canvasW, canvasH);
 
-      // 1. NORMAL communes (non-interactive background cloud)
-      if (this.data.normalPoints.length > 0) {
+      const candidates: HitCandidate<HitPayload>[] = [];
+
+      // 1. NORMAL communes (tappable dots)
+      if (this.data.normal.length > 0) {
+        const radius = this.data.emphasizeNormal ? 4.2 : 3;
         ctx.save();
-        ctx.globalAlpha = 0.35;
+        ctx.globalAlpha = this.data.emphasizeNormal ? 0.85 : 0.42;
         ctx.fillStyle = this.data.normalColor;
         ctx.beginPath();
-        for (const latLng of this.data.normalPoints) {
-          const pt = projection.fromLatLngToDivPixel(latLng);
+        for (const entry of this.data.normal) {
+          const pt = projection.fromLatLngToDivPixel(entry.latLng);
           if (!pt) continue;
+          candidates.push({
+            kind: "normal",
+            x: pt.x,
+            y: pt.y,
+            severity: 0,
+            payload: { type: "commune", entry },
+          });
           const x = pt.x - canvasLeft;
           const y = pt.y - canvasTop;
           if (x < -8 || x > canvasW + 8 || y < -8 || y > canvasH + 8) continue;
-          ctx.moveTo(x + 2.5, y);
-          ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+          ctx.moveTo(x + radius, y);
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
         }
         ctx.fill();
         ctx.restore();
@@ -357,28 +384,86 @@ function createBasinOverlay(
       ctx.stroke();
       ctx.restore();
 
-      // 3. Elevated communes (interactive dots)
-      this.projectedElevated = [];
+      // 3. Elevated communes (clustered at zoom <= 8, individual dots above)
       if (this.data.elevated.length > 0) {
-        ctx.save();
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = this.data.paperColor;
+        const projectedElevated: ProjectedPoint<CommuneEntry>[] = [];
         for (const entry of this.data.elevated) {
           const pt = projection.fromLatLngToDivPixel(entry.latLng);
           if (!pt) continue;
-          this.projectedElevated.push({ entry, x: pt.x, y: pt.y });
-          const x = pt.x - canvasLeft;
-          const y = pt.y - canvasTop;
-          if (x < -12 || x > canvasW + 12 || y < -12 || y > canvasH + 12) continue;
-          ctx.beginPath();
-          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
-          ctx.fillStyle = entry.color;
-          ctx.fill();
-          ctx.stroke();
+          projectedElevated.push({
+            item: entry,
+            x: pt.x,
+            y: pt.y,
+            severity: entry.severity,
+          });
+        }
+
+        const zoom = map.getZoom() ?? 7;
+        const clusters = clusterElevatedPoints(projectedElevated, zoom);
+
+        ctx.save();
+        ctx.globalAlpha = 1;
+        for (const cluster of clusters) {
+          const x = cluster.x - canvasLeft;
+          const y = cluster.y - canvasTop;
+          const onCanvas = x >= -24 && x <= canvasW + 24 && y >= -24 && y <= canvasH + 24;
+
+          if (cluster.count === 1) {
+            const entry = cluster.representative;
+            candidates.push({
+              kind: "elevated",
+              x: cluster.x,
+              y: cluster.y,
+              severity: entry.severity,
+              payload: { type: "commune", entry },
+            });
+            if (!onCanvas) continue;
+            ctx.beginPath();
+            ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+            ctx.fillStyle = entry.color;
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = this.data.paperColor;
+            ctx.stroke();
+          } else {
+            const avgLat =
+              cluster.items.reduce((sum, item) => sum + item.row.lat, 0) / cluster.items.length;
+            const avgLng =
+              cluster.items.reduce((sum, item) => sum + item.row.lng, 0) / cluster.items.length;
+            const clusterLatLng = new google.maps.LatLng(avgLat, avgLng);
+            candidates.push({
+              kind: "cluster",
+              x: cluster.x,
+              y: cluster.y,
+              severity: cluster.maxSeverity,
+              payload: {
+                type: "cluster",
+                count: cluster.count,
+                latLng: clusterLatLng,
+                tooltip: this.data.formatClusterTooltip(cluster.count),
+              },
+            });
+            if (!onCanvas) continue;
+            const badgeRadius = cluster.count >= 100 ? 15 : cluster.count >= 10 ? 13 : 11;
+            ctx.beginPath();
+            ctx.arc(x, y, badgeRadius, 0, Math.PI * 2);
+            ctx.fillStyle = cluster.representative.color;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = this.data.paperColor;
+            ctx.stroke();
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "700 11px 'IBM Plex Mono', ui-monospace, monospace";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(String(cluster.count), x, y + 0.5);
+          }
         }
         ctx.restore();
       }
+
+      this.projectedCandidates = candidates;
 
       // 4. River station diamond buttons
       for (const item of this.stationButtons) {
@@ -396,6 +481,7 @@ function createBasinOverlay(
 export function BasinMap({
   communes,
   stations,
+  tierFilter = null,
   selectedStationId,
   onSelectCommune,
   onSelectStation,
@@ -416,14 +502,13 @@ export function BasinMap({
   );
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
-  const positioned = useMemo(
-    () =>
-      communes.filter(
-        (row): row is PositionedCommune =>
-          row.lat != null && row.lng != null && pointInRings(row.lat, row.lng, CAMBODIA_RINGS),
-      ),
-    [communes],
-  );
+  const positioned = useMemo(() => {
+    const insideCambodia = communes.filter(
+      (row): row is PositionedCommune =>
+        row.lat != null && row.lng != null && pointInRings(row.lat, row.lng, CAMBODIA_RINGS),
+    );
+    return filterCommunesByTier(insideCambodia, tierFilter);
+  }, [communes, tierFilter]);
 
   useEffect(() => {
     handlersRef.current = { onSelectCommune, onSelectStation };
@@ -502,10 +587,14 @@ export function BasinMap({
               setTooltip(null);
               return;
             }
-            const hit = overlay.hitTestElevated(event.latLng, 10);
+            const hit = overlay.hitTest(event.latLng, COMMUNE_HIT_RADIUS_PX);
             if (hit) {
               setPointerCursor(true);
-              setTooltip({ text: hit.entry.tooltip, x: hit.x, y: hit.y });
+              const text =
+                hit.payload.type === "cluster"
+                  ? hit.payload.tooltip
+                  : hit.payload.entry.tooltip;
+              setTooltip({ text, x: hit.x, y: hit.y });
             } else {
               setPointerCursor(false);
               setTooltip(null);
@@ -513,10 +602,15 @@ export function BasinMap({
           }),
           map.addListener("click", (event: google.maps.MapMouseEvent) => {
             if (!event.latLng) return;
-            const hit = overlay.hitTestElevated(event.latLng, 12);
-            if (hit) {
-              handlersRef.current.onSelectCommune(hit.entry.row.commune_code);
+            const hit = overlay.hitTest(event.latLng, COMMUNE_HIT_RADIUS_PX);
+            if (!hit) return;
+            if (hit.payload.type === "cluster") {
+              setTooltip(null);
+              map.panTo(hit.payload.latLng);
+              map.setZoom(Math.min((map.getZoom() ?? 7) + 2, 11));
+              return;
             }
+            handlersRef.current.onSelectCommune(hit.payload.entry.row.commune_code);
           }),
         );
 
@@ -579,16 +673,11 @@ export function BasinMap({
       return resolved;
     };
 
-    const normalPoints: google.maps.LatLng[] = [];
-    const elevated: ElevatedEntry[] = [];
+    const normal: CommuneEntry[] = [];
+    const elevated: CommuneEntry[] = [];
 
     positioned.forEach((row) => {
       const latLng = new google.maps.LatLng(row.lat, row.lng);
-      if (row.tier === "NORMAL") {
-        normalPoints.push(latLng);
-        return;
-      }
-
       const meta = TIER_META[row.tier];
       const lead =
         row.lead_time_hours != null ? `, ${t("floodArrival", { hours: row.lead_time_hours })}` : "";
@@ -604,13 +693,19 @@ export function BasinMap({
             }`
           : "";
 
-      elevated.push({
+      const entry: CommuneEntry = {
         row,
         latLng,
         color: colorOf(meta.color),
         severity: tierSeverity(row.tier),
         tooltip: `${row.commune_name_kh} (${row.commune_name_en}) — ${tierT(row.tier)}${lead}${forecast}`,
-      });
+      };
+
+      if (row.tier === "NORMAL") {
+        normal.push(entry);
+      } else {
+        elevated.push(entry);
+      }
     });
 
     const stationEntries: StationEntry[] = [];
@@ -630,14 +725,16 @@ export function BasinMap({
     });
 
     overlay.updateData({
-      normalPoints,
+      normal,
       elevated,
       stations: stationEntries,
+      emphasizeNormal: tierFilter === "NORMAL",
       normalColor: colorOf(TIER_META.NORMAL.color),
       outlineColor: colorOf("var(--navy)"),
       paperColor: colorOf("var(--paper)"),
+      formatClusterTooltip: (count) => t("clusterTooltip", { count }),
     });
-  }, [mapEpoch, positioned, stations, selectedStationId, t, tierT]);
+  }, [mapEpoch, positioned, stations, selectedStationId, tierFilter, t, tierT]);
 
   const clampedTooltipStyle = useMemo(() => {
     if (!tooltip) return undefined;
