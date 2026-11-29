@@ -434,15 +434,13 @@ export const api = {
   assess: (
     communeCode: string,
     cropStage?: CropStage,
-    options?: { force?: boolean; session?: string },
+    options?: { withAudio?: boolean; force?: boolean; session?: string },
   ) =>
     request<Assessment>(`/api/v1/communes/${communeCode}/assess`, {
       method: "POST",
-      // The Khmer voice bulletin is the product's core output for low-literacy
-      // listeners; synthesis adds ~20-40s and the dialog waits for it.
       body: JSON.stringify({
         ...(cropStage ? { crop_stage: cropStage } : {}),
-        with_audio: true,
+        with_audio: options?.withAudio ?? true,
         ...(options?.force ? { force: true } : {}),
       }),
       ...(options?.force && options.session

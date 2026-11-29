@@ -67,7 +67,7 @@ from .weather import (
 log = logging.getLogger("mekongpulse.pipeline")
 
 # Bump when the TTS voice/model or signature semantics change.
-AUDIO_CACHE_VERSION = "v4"
+AUDIO_CACHE_VERSION = "v5"
 _FUSED_FORECAST_TTL_SECONDS = 3600
 
 
@@ -720,24 +720,28 @@ class Pipeline:
                 web_base_url=self.settings.web_base_url,
             )
 
+            voice_script_kh = self.bulletin.build_voice_script_template(  # type: ignore[union-attr]
+                commune, risk, directives, station, weather
+            )
+            cache_sig = audio_cache_signature(
+                commune_code, crop_stage, risk, station, weather, directives
+            )
             audio = None
             if with_audio:
-                voice_script_kh = await self.bulletin.build_voice_script(  # type: ignore[union-attr]
-                    commune, risk, directives, station, weather, force_polish=force_audio
-                )
                 audio = await self._synthesize_audio(
                     commune_code,
                     risk,
                     voice_script_kh,
-                    audio_cache_signature(
-                        commune_code, crop_stage, risk, station, weather, directives
-                    ),
+                    cache_sig,
                     force=force_audio,
                 )
-            else:
-                voice_script_kh = self.bulletin.build_voice_script_template(  # type: ignore[union-attr]
-                    commune, risk, directives, station, weather
-                )
+            elif self.audio_store is not None:
+                # Zero-cost cache probe so already-synthesized audio plays immediately.
+                key = f"{commune_code}/{AUDIO_CACHE_VERSION}-{cache_sig}.mp3"
+                try:
+                    audio = await self.audio_store.head(key)
+                except Exception:  # noqa: BLE001 - cache probe must never break assessment
+                    audio = None
 
             return AssessmentResult(
                 commune_code=commune.code,

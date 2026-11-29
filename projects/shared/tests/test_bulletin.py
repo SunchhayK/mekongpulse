@@ -157,16 +157,19 @@ def test_voice_script_is_100_percent_khmer_with_zero_latin():
     assert BRAND_SPOKEN_KH in script
     assert "Mekong" not in script
     assert not re.search(r"[A-Za-z]", script), f"Found Latin in TTS script: {script}"
+    assert "\n" in script  # natural line pauses for clean Khmer pronunciation
+    assert len(script) <= 380  # concise ~15-20s spoken clip for fast TTS
     assert "ទីមួយ" in script and "ទីពីរ" in script
     assert "84" not in script and "៨៤" not in script  # confidence omitted from spoken audio
 
 
-def test_sanitize_khmer_tts_strips_latin_urls_and_converts_digits():
-    raw = "Mekong Pulse (មេគង្គភលស៍) នៅ Koh Khel 15.50 m [link](https://example.com/a_b) **WARNING**"
+def test_sanitize_khmer_tts_strips_latin_urls_and_preserves_zwj_and_newlines():
+    raw = "Mekong Pulse (មេគង្គភលស៍)\nនៅ Koh Khel\u200d 15.50 m [link](https://example.com/a_b) **WARNING**"
     cleaned = sanitize_khmer_tts(raw)
     assert not re.search(r"[A-Za-z]", cleaned)
-    assert "មេគង្គភលស៍" in cleaned
-    assert "កោះខែល" in cleaned
+    assert BRAND_SPOKEN_KH in cleaned
+    assert "កោះខែល\u200d" in cleaned  # ZWJ preserved
+    assert "\n" in cleaned  # sentence break preserved
     assert "១៥ ក្បៀស ៥" in cleaned
     assert "https://" not in cleaned
 
@@ -200,14 +203,26 @@ class FakeTextClient:
         return self.reply or text
 
 
-async def test_voice_script_polish_is_used_when_available():
+async def test_voice_script_skips_llm_polish_by_default():
     engine = AgriDecisionEngine()
     directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-    builder = BulletinBuilder(FakeTextClient(reply="សារសំឡេងខ្មែរថ្មីពី មេគង្គភលស៍"))  # type: ignore[arg-type]
+    client = CountingTextClient()
+    builder = BulletinBuilder(client)  # type: ignore[arg-type]
     spoken = await builder.build_voice_script(
         _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
     )
-    assert spoken == "សារសំឡេងខ្មែរថ្មីពី មេគង្គភលស៍"
+    assert client.calls == 0
+    assert BRAND_SPOKEN_KH in spoken
+
+
+async def test_voice_script_polish_is_used_when_opted_in():
+    engine = AgriDecisionEngine()
+    directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
+    builder = BulletinBuilder(FakeTextClient(reply="សារសំឡេងខ្មែរថ្មីពី មេគង្គ ភលស៍"))  # type: ignore[arg-type]
+    spoken = await builder.build_voice_script(
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
+    )
+    assert spoken == "សារសំឡេងខ្មែរថ្មីពី មេគង្គ ភលស៍"
 
 
 async def test_voice_script_polish_failure_falls_back_to_template():
@@ -215,7 +230,7 @@ async def test_voice_script_polish_failure_falls_back_to_template():
     directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
     builder = BulletinBuilder(FakeTextClient(boom=True))  # type: ignore[arg-type]
     spoken = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
     )
     assert BRAND_SPOKEN_KH in spoken
     assert not re.search(r"[A-Za-z]", spoken)
@@ -237,17 +252,17 @@ async def test_voice_script_polish_is_cached_for_identical_templates():
 
     warning = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
     first = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather()
+        _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather(), polish=True
     )
     second = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather()
+        _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather(), polish=True
     )
     assert client.calls == 1
     assert second == first
 
     danger = engine.evaluate(RiskTier.DANGER, CropStage.RIPENING)
     await builder.build_voice_script(
-        _commune(), _risk(RiskTier.DANGER), danger, _station(), _weather()
+        _commune(), _risk(RiskTier.DANGER), danger, _station(), _weather(), polish=True
     )
     assert client.calls == 2
 
@@ -306,13 +321,13 @@ async def test_voice_polish_cache_shares_via_state_store():
     client1 = CountingTextClient()
     builder1 = BulletinBuilder(client1, state_store=store)  # type: ignore[arg-type]
     first = await builder1.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
     )
 
     client2 = CountingTextClient()
     builder2 = BulletinBuilder(client2, state_store=store)  # type: ignore[arg-type]
     second = await builder2.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
+        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
     )
 
     assert client1.calls == 1

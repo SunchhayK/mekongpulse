@@ -65,9 +65,13 @@ def wav_to_mp3(wav_bytes: bytes, bit_rate: int = 64) -> tuple[bytes, float]:
 
 
 def synth_tts_prompt(bulletin_text: str) -> str:
-    """Spoken payload for the TTS model: one short Khmer style line + pure Khmer script."""
+    """Spoken payload for the TTS model: one short English style line + pure Khmer script.
+
+    Keep the directorial instruction in English so Gemini TTS treats it as style
+    guidance instead of speaking it aloud alongside the Khmer transcript.
+    """
     return (
-        "សូមអានសារជូនដំណឹងខាងក្រោមជាភាសាខ្មែរតែមួយគត់ ដោយសំឡេងស្ងប់ស្ងាត់ ច្បាស់លាស់ និងយឺតៗ:"
+        "Read this aloud in Khmer with a calm, reassuring tone, slowly and clearly:"
         f"\n\n{bulletin_text}"
     )
 

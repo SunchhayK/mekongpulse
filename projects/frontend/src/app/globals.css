@@ -1494,6 +1494,8 @@ dialog.assessment-dialog::backdrop {
 .voice-player .transcript { margin: 8px 0 0; line-height: 1.75; }
 .voice-player .transcript p { margin: 0 0 6px; white-space: pre-wrap; }
 .voice-player .transcript p:last-child { margin-bottom: 0; }
+.voice-player .transcript ul, .voice-player .transcript ol { margin: 0 0 8px; padding-inline-start: 1.3em; }
+.voice-player .transcript li { margin: 0 0 4px; }
 .voice-player .transcript strong { color: #ffffff; font-weight: 600; }
 .voice-player .transcript a { color: #7cc7f2; text-decoration: underline; }
 .voice-player .transcript-km { color: #e8eefb; }

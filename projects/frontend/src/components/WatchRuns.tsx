@@ -330,13 +330,13 @@ export function WatchRuns({
                     <summary className="body-small muted">{t("draft")}</summary>
                     <div className="body-small watch-draft-text assistant-md" lang="km">
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {run.draft_khmer}
+                        {run.draft_khmer.replace(/^•\s+/gm, "- ")}
                       </ReactMarkdown>
                     </div>
                     {run.draft_english && (
                       <div className="body-small muted watch-draft-text assistant-md" lang="en">
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {run.draft_english}
+                          {run.draft_english.replace(/^•\s+/gm, "- ")}
                         </ReactMarkdown>
                       </div>
                     )}

@@ -32,7 +32,7 @@ from .models import (
 log = logging.getLogger("mekongpulse.bulletin")
 
 BRAND_WRITTEN = "Mekong Pulse (មេគង្គភលស៍)"
-BRAND_SPOKEN_KH = "មេគង្គភលស៍"
+BRAND_SPOKEN_KH = "មេគង្គ ភលស៍"
 BILINGUAL_SEPARATOR = "━━━━━━━━━━━━━━━"
 DEFAULT_WEB_BASE_URL = "https://ai-builder-cup-9f8cd.web.app"
 
@@ -142,6 +142,21 @@ _STATION_KH_BY_NAME = {
 _KH_ORDINALS = ("ទីមួយ", "ទីពីរ", "ទីបី", "ទីបួន")
 _KH_DIGITS = str.maketrans("0123456789", "០១២៣៤៥៦៧៨៩")
 
+_SPOKEN_ACTION_KH: dict[str, str] = {
+    "EMERGENCY_HARVEST_ACCELERATION": "ប្រញាប់ប្រមូលផលស្រូវទុំមុនទឹកលិចស្រែ",
+    "HOLD_CHEMICAL_FERTILIZER": "ផ្អាកការបាចជីគីមីសិន ព្រោះភ្លៀងធ្ងន់នឹងលាងជីអស់",
+    "SLUICE_OPEN": "បើកទ្វារទឹក និងសម្អាតប្រឡាយបង្ហូរទឹកចេញពីស្រែ",
+    "PROTECT_ASSETS_HIGH_GROUND": "ផ្លាស់គ្រាប់ពូជ ជី និងសត្វពាហនៈទៅទីទួលខ្ពស់",
+    "MULTIDAY_FLOOD_PREPARATION": "ត្រៀមគ្រឿងចក្រច្រូតកាត់ និងសម្អាតប្រឡាយទុកជាមុន",
+    "MONITOR_NORMAL_OPERATIONS": "បន្តការងារកសិកម្មធម្មតាបានដោយសុវត្ថិភាព",
+    "VEGETABLE_EARLY_HARVEST": "ប្រញាប់ប្រមូលផលបន្លែនៅមាត់ទន្លេមុនទឹកលិចរង",
+    "VEGETABLE_RAISED_BED_DRAINAGE": "សម្អាតប្រឡាយបង្ហូរទឹក និងលើកម៉ាស៊ីនបូមទឹកទៅទីខ្ពស់",
+    "VEGETABLE_HOLD_SPRAY_AND_MULCH": "ផ្អាកការបាចជី និងគ្របការពារកូនបន្លែពីភ្លៀងធ្ងន់",
+    "LIVESTOCK_EVACUATE_HIGH_GROUND": "ជម្លៀសសត្វពាហនៈទៅទីទួលសុវត្ថិភាពជាបន្ទាន់",
+    "LIVESTOCK_PREPARE_RELOCATION": "ត្រៀមផ្លូវជម្លៀសសត្វ និងស្តុកចំណីស្ងួតនៅទីខ្ពស់",
+    "LIVESTOCK_SECURE_SHELTER_AND_WATER": "លើកទ្រុងសត្វឱ្យខ្ពស់ និងស្តុកទឹកស្អាតទុកជាមុន",
+}
+
 _POLISH_CACHE_TTL_SECONDS = 24 * 3600
 
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
@@ -150,8 +165,9 @@ _MD_ITALIC_RE = re.compile(r"(^|[\s(>])_([^_\n]+)_(?=$|[\s).,!?:;<])", re.MULTIL
 _DECIMAL_RE = re.compile(r"(\d+)\.(\d+)")
 _URL_RE = re.compile(r"https?://\S+")
 _ASCII_LATIN_RE = re.compile(r"[A-Za-z]+")
+# Preserve Khmer ZWJ (\u200D) and ZWSP (\u200B) so consonant clusters never split.
 _EMOJI_AND_SYMBOL_RE = re.compile(
-    r"[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F\u200D*_#•|~`^<>=\[\](){}\\/]+"
+    r"[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F*_#•|~`^<>=\[\](){}\\/]+"
 )
 
 
@@ -279,9 +295,19 @@ def to_khmer_digits(text: str) -> str:
 
 
 def sanitize_khmer_tts(text: str) -> str:
-    """Guarantee 100% pure Khmer spoken text (zero Latin letters, emojis, or markdown)."""
+    """Guarantee 100% pure Khmer spoken text (zero Latin letters, emojis, or markdown).
+
+    Preserves Khmer joiners (ZWJ/ZWSP) and newline sentence breaks so Gemini TTS
+    pauses naturally and pronounces Khmer clusters accurately.
+    """
     cleaned = text or ""
-    cleaned = re.sub(r"Mekong\s*Pulse\s*(?:\(\s*មេគង្គភលស៍\s*\))?", BRAND_SPOKEN_KH, cleaned, flags=re.I)
+    cleaned = re.sub(
+        r"Mekong\s*Pulse\s*(?:\(\s*មេគង្គ\s*ភលស៍\s*\))?",
+        BRAND_SPOKEN_KH,
+        cleaned,
+        flags=re.I,
+    )
+    cleaned = cleaned.replace("មេគង្គភលស៍", BRAND_SPOKEN_KH)
     for eng, kh in _STATION_KH_BY_NAME.items():
         cleaned = re.sub(rf"\b{re.escape(eng)}\b", kh, cleaned, flags=re.I)
     for eng, kh in _RIVER_KH.items():
@@ -291,8 +317,8 @@ def sanitize_khmer_tts(text: str) -> str:
     cleaned = _EMOJI_AND_SYMBOL_RE.sub(" ", cleaned)
     cleaned = to_khmer_digits(cleaned)
     cleaned = _ASCII_LATIN_RE.sub("", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in cleaned.splitlines()]
+    return "\n".join(line for line in lines if line)
 
 
 def _rain_intensity_48h(mm: float) -> tuple[str, str]:
@@ -604,68 +630,50 @@ class BulletinBuilder:
         station: StationSnapshot | None,
         weather: WeatherSnapshot | None,
     ) -> str:
-        """Build a 100% pure Khmer spoken radio-style script with zero Latin characters."""
+        """Build a concise (~15-20s), 100% pure Khmer spoken script with line pauses."""
         loc_bits = [f"ឃុំ{commune.name_kh}"]
-        if commune.district_kh:
-            loc_bits.append(f"ស្រុក{commune.district_kh}")
         if commune.province_kh:
             loc_bits.append(f"ខេត្ត{commune.province_kh}")
         loc_phrase = " ".join(loc_bits)
 
-        sentences: list[str] = [
-            f"សួស្តីបងប្អូនកសិករនៅ{loc_phrase}។ នេះជាសារជូនដំណឹងពី {BRAND_SPOKEN_KH}។"
+        lines: list[str] = [
+            f"សួស្តីបងប្អូននៅ{loc_phrase}។ នេះជាសារពី {BRAND_SPOKEN_KH}។"
         ]
 
+        status_parts: list[str] = []
         if risk.tier is RiskTier.NORMAL:
-            sentences.append(
-                "ពេលនេះស្ថានភាពទឹកនៅឃុំរបស់បងប្អូនស្ថិតក្នុងកម្រិតធម្មតា និងមានសុវត្ថិភាព។"
-            )
+            status_parts.append("ពេលនេះស្ថានភាពទឹកនៅឃុំរបស់បងប្អូនមានសុវត្ថិភាព និងធម្មតា។")
         else:
-            sentences.append(
-                f"ពេលនេះឃុំរបស់បងប្អូនស្ថិតក្នុងកម្រិត{risk.tier.label_kh}ទឹកជំនន់។"
-            )
-
-        if station is not None:
-            r_kh = river_name_kh(station.river)
-            s_kh = station_name_kh(station)
-            if station.rate_of_rise_m_per_hr >= 0.08:
-                sentences.append(f"ទឹកទន្លេ{r_kh}នៅស្ថានីយ៍{s_kh}កំពុងឡើងលឿន។")
-            elif station.rate_of_rise_m_per_hr > 0.01:
-                sentences.append(f"ទឹកទន្លេ{r_kh}នៅស្ថានីយ៍{s_kh}កំពុងឡើងថ្នមៗ។")
-            elif station.level_m >= station.alarm_stage_m:
-                sentences.append(f"ទឹកទន្លេ{r_kh}នៅស្ថានីយ៍{s_kh}បានឡើងដល់កម្រិតខ្ពស់ហើយ។")
-
-        if risk.lead_time_hours:
-            sentences.append(
-                f"ទឹកអាចមកដល់វាលស្រែក្នុងប្រហែល {risk.lead_time_hours} ម៉ោងទៀត។"
-            )
-
-        if weather is not None and weather.precipitation_48h_mm >= 40.0:
-            sentences.append("ក្នុងពីរថ្ងៃខាងមុខ នឹងមានភ្លៀងធ្លាក់ច្រើនផងដែរ។")
-
-        if (
-            risk.forecast_tier is not None
-            and risk.forecast_tier.severity >= RiskTier.WARNING.severity
-        ):
-            days = risk.forecast_lead_days or risk.forecast_horizon_days
-            sentences.append(
-                f"ក្នុងប្រហែល {days} ថ្ងៃខាងមុខ ស្ថានភាពទឹកអាចឈានដល់កម្រិត{risk.forecast_tier.label_kh}។"
-            )
+            status_parts.append(f"ពេលនេះឃុំរបស់បងប្អូនមានកម្រិត{risk.tier.label_kh}ទឹកជំនន់។")
+            if station is not None:
+                r_kh = river_name_kh(station.river)
+                if station.rate_of_rise_m_per_hr >= 0.08:
+                    status_parts.append(f"ទឹកទន្លេ{r_kh}កំពុងឡើងលឿន។")
+                elif station.rate_of_rise_m_per_hr > 0.01:
+                    status_parts.append(f"ទឹកទន្លេ{r_kh}កំពុងឡើងថ្នមៗ។")
+            if risk.lead_time_hours:
+                status_parts.append(f"ទឹកអាចមកដល់ក្នុងប្រហែល {risk.lead_time_hours} ម៉ោងទៀត។")
+            elif weather is not None and weather.precipitation_48h_mm >= 40.0:
+                status_parts.append("ក្នុងពីរថ្ងៃខាងមុខ នឹងមានភ្លៀងធ្លាក់ច្រើន។")
+        lines.append(" ".join(status_parts))
 
         spoken_directives = directives[:3]
         if spoken_directives:
             if len(spoken_directives) == 1:
-                sentences.append(spoken_directives[0].instruction_kh)
+                phrase = _SPOKEN_ACTION_KH.get(
+                    spoken_directives[0].action_code, spoken_directives[0].title_kh
+                )
+                lines.append(f"សូមបងប្អូន{phrase}។")
             else:
-                sentences.append("សូមបងប្អូនអនុវត្តសកម្មភាពសំខាន់ៗដូចខាងក្រោម។")
+                step_parts: list[str] = []
                 for idx, d in enumerate(spoken_directives):
                     ordinal = _KH_ORDINALS[idx] if idx < len(_KH_ORDINALS) else ""
-                    sentences.append(f"{ordinal} {d.instruction_kh}".strip())
+                    phrase = _SPOKEN_ACTION_KH.get(d.action_code, d.title_kh)
+                    step_parts.append(f"{ordinal} {phrase}។".strip())
+                lines.append(" ".join(step_parts))
 
-        sentences.append(
-            f"សូមបងប្អូនប្រុងប្រយ័ត្ន រក្សាសុវត្ថិភាព និងតាមដានសារបន្ទាប់ពី {BRAND_SPOKEN_KH}។"
-        )
-        return sanitize_khmer_tts(" ".join(sentences))
+        lines.append("សូមបងប្អូនរក្សាសុវត្ថិភាព និងតាមដានសារបន្ទាប់។")
+        return sanitize_khmer_tts("\n".join(lines))
 
     async def build_voice_script(
         self,
@@ -675,11 +683,12 @@ class BulletinBuilder:
         station: StationSnapshot | None,
         weather: WeatherSnapshot | None,
         *,
+        polish: bool = False,
         force_polish: bool = False,
     ) -> str:
-        """Build (and optionally Gemini-polish) the 100% pure Khmer spoken voice script."""
+        """Build the 100% pure Khmer spoken voice script (deterministic by default)."""
         script = self.build_voice_script_template(commune, risk, directives, station, weather)
-        if self._text is not None:
+        if polish and self._text is not None:
             cache_key = hashlib.sha256(script.encode("utf-8")).hexdigest()
             cached: str | None = None
             if not force_polish:

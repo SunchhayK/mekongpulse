@@ -407,13 +407,13 @@ function CommuneView() {
                   <div className="commune-bulletin">
                     <div className="body-medium transcript assistant-md" lang="km">
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {assessment.khmer_bulletin}
+                        {assessment.khmer_bulletin.replace(/^•\s+/gm, "- ")}
                       </ReactMarkdown>
                     </div>
                     {assessment.english_bulletin && (
                       <div className="body-small muted transcript assistant-md" lang="en">
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {assessment.english_bulletin}
+                          {assessment.english_bulletin.replace(/^•\s+/gm, "- ")}
                         </ReactMarkdown>
                       </div>
                     )}

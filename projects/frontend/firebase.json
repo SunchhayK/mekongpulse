@@ -9,6 +9,14 @@
     "rewrites": [{ "source": "/", "destination": "/km/index.html" }],
     "headers": [
       {
+        "source": "**/*.html",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }]
+      },
+      {
+        "source": "{/,/km,/km/,/en,/en/,/km/commune,/km/commune/,/en/commune,/en/commune/,/km/assistant,/km/assistant/,/en/assistant,/en/assistant/}",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }]
+      },
+      {
         "source": "/_next/static/**",
         "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
       },
