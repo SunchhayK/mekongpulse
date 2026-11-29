@@ -1,43 +1,68 @@
-# MekongPulse (មេគង្គភព)
+# MekongPulse (មេគង្គភលស៍)
 
-> Autonomous, hyper-localized early-warning intelligence and stage-specific agricultural advisory system for Cambodian lowland communes along the Mekong, Bassac, and Tonle Sap rivers.
+> Autonomous, commune-level flood early warning and crop-specific agricultural advisory system for Cambodia across the Mekong, Bassac, Tonle Sap, Sekong, and western tributary basins (monorepo v0.24.0).
 
 ---
 
-## Architecture Overview
+## Architecture overview
 
 ```
-                      ┌────────────────────────────────────────┐
-                      │    Upstream River Telemetry Sources    │
-                      │  MRC Telemetry & Google Flood Hub APIs │
-                      └──────────────────┬─────────────────────┘
-                                         │
-                                         ▼
-                      ┌────────────────────────────────────────┐
-                      │     projects/shared (Domain Engine)    │
-                      │  • Autonomous 4-Agent Pipeline         │
-                      │  • Khmer Spoken Audio Synthesis Engine │
-                      │  • Spatial Reasoner (1,661 Communes)   │
-                      │  • Agronomic Decision Engine           │
-                      └────────────┬──────────────┬────────────┘
-                                   │              │
-                   ┌───────────────┘              └───────────────┐
-                   ▼                                              ▼
-┌──────────────────────────────────────┐      ┌──────────────────────────────────────┐
-│     projects/backend (FastAPI)       │      │        projects/bot (Telegram)       │
-│ • Hydrological Ingestion & Sentinel  │      │ • Bilingual Welcome (Khmer/English)  │
-│ • PostgreSQL (dev) / Firestore (prod)│      │ • GPS Pin & Fuzzy Search             │
-│ • Audible Voice & Advisory Dispatch  │      │ • Stage-Specific Action Cards        │
-└──────────────────┬───────────────────┘      └──────────────────────────────────────┘
-                   │
-                   ▼
-┌──────────────────────────────────────┐
-│       projects/frontend (Next.js 14) │
-│ • Google Maps Web GIS Map            │
-│ • Risk Tiers, Alert Log, CSV Export  │
-│ • Audible Khmer Directives Player    │
-└──────────────────────────────────────┘
+                      ┌──────────────────────────────────────────────────┐
+                      │   Upstream Hydrological, Weather & EO Sources    │
+                      │ • MRC Telemetry (11 Cambodian Gauges)            │
+                      │ • Open-Meteo (10d Rain, Soil, Multi-Model Ens.)  │
+                      │ • GloFAS v4 & Google Flood Hub (7–14d Forecasts) │
+                      │ • Google Earth Engine (Sentinel-1/2, Dyn. World) │
+                      └────────────────────────┬─────────────────────────┘
+                                               │
+                                               ▼
+                      ┌──────────────────────────────────────────────────┐
+                      │        projects/shared (Domain Engine)           │
+                      │ • 15-min Ingestion, Sensor QC & Gauge Failover   │
+                      │ • Spatial Risk Reasoner (1,661/1,661 Communes)   │
+                      │ • 6-Factor Data-Driven Confidence (0–100)        │
+                      │ • Multi-Crop Agronomy (Rice, Vegetables, Stock)  │
+                      │ • Pure-Khmer Cached TTS (v5) & Gemini STT        │
+                      │ • Sentinel Patrol, Daily Digest & Watch Runs     │
+                      │ • Earth Engine Satellite Clip & BigQuery Export  │
+                      └───────────────┬──────────────────┬───────────────┘
+                                      │                  │
+                      ┌───────────────┘                  └───────────────┐
+                      ▼                                                  ▼
+┌─────────────────────────────────────────────┐    ┌───────────────────────────────────────────┐
+│        projects/backend (FastAPI)           │    │          projects/bot (Telegram)          │
+│ • REST API, Evidence, Field Reports, GEE    │    │ • Bilingual Khmer/English Onboarding      │
+│ • Officer Auth (Passcode HMAC / Firebase)   │    │ • GPS Pin, Fuzzy Search, Multi-Crop Sub   │
+│ • Officer Assistant, Watch Inbox & Rate Lim │    │ • HTML Broadcasts, Voice Notes & /report  │
+│ • PostgreSQL (dev/stg) / Firestore (prod)   │    │ • One-Tap /watch Picker & Officer Approve │
+│ • Redis StateStore, Cloud Tasks, OTel Trace │    │ • Polling (dev/stg) & Webhook (prod)      │
+└──────────────────────┬──────────────────────┘    └───────────────────────────────────────────┘
+                       │
+                       ▼
+┌─────────────────────────────────────────────┐
+│       projects/frontend (Next.js 14 PWA)    │
+│ • Google Maps Basin Risk Map & Clustering   │
+│ • 7–14d Hydrographs w/ P25–P75 & Rain Bars  │
+│ • Commune Satellite Flood Inspector (GEE)   │
+│ • Khmer Voice Player, Evidence & CSV Export │
+│ • Officer Assistant + Watch Approval Inbox  │
+│ • Rural 3G Service Worker & Offline Banner  │
+└─────────────────────────────────────────────┘
 ```
+
+---
+
+## Key features
+
+- **11-gauge telemetry with failover and QC.** Polls 11 live Cambodian MRC river gauges every 15 minutes with pre-classification range/spike QC, adjacent-station failover using 7-day refreshed 30-day empirical hydraulic offsets, and a 72-hour cached fallback cap.
+- **7–14 day multi-source flood forecasts and confidence scoring.** Combines Open-Meteo 10-day precipitation, deep soil moisture, and WeatherNext 3 / ECMWF IFS / GFS ensembles with fused GloFAS v4 and Google Flood Hub forecasts. Scores all 1,661 MEF communes across four risk tiers with coastal/80 km watershed gating and a deterministic 0–100 6-factor confidence breakdown.
+- **Multi-crop, stage-aware directives.** Produces deterministic Khmer and English field actions for rice (`TILLERING`, `VEGETATIVE`, `FLOWERING`, `RIPENING`, or derived from a planting date with weekly stage-advance reminders), vegetables, and livestock, including 3–14 day flood prep and `ADVISORY` watch actions.
+- **Pure-Khmer spoken bulletins and structured broadcasts.** Generates content-addressed Khmer MP3 voice notes (`AUDIO_CACHE_VERSION = v5`, ~15–20 s) via Gemini TTS (`gemini-3.8-flash-lite-tts` + `lameenc`), paired with structured Markdown transcripts and safe Telegram HTML broadcasts linking straight to each commune page.
+- **Autonomous sentinel patrol and daily digests.** Runs single-flight locked patrols on a 15-minute schedule, groups alerts by `(crop_type, crop_stage)`, enforces 6-hour per-commune debouncing while letting strict escalations (`WARNING` to `DANGER`) break through, prunes dead Telegram chats, and sends a 07:00 ICT bilingual daily digest.
+- **Google Maps GIS console and Earth Engine satellite inspector.** Provides a bilingual (`km`/`en`) Next.js PWA with a clustered Google Maps basin view, tappable commune markers, 7–14 day hydrographs with P25–P75 bands and rainfall bars, paginated risk lists with formula-safe CSV export, and a per-commune Google Earth Engine view (Sentinel-1 SAR flood extent, Dynamic World 10m water probability, and Sentinel-2 optical imagery).
+- **Rural 3G PWA offline resilience.** Caches app shells, API reads, and spoken Khmer MP3s via `public/sw.js` (`v3`), drops CORS preflight headers on `GET` requests, applies `AbortController` timeouts, switches to a light basemap under `Save-Data`, and falls back to local cached commune search with an offline status banner.
+- **Officer assistant and human-in-the-loop watch inbox.** Offers a tool-calling Gemini/ADK officer assistant with Khmer/English voice input (Gemini STT) and a watch inbox that queues deterministic bilingual drafts plus agent tool traces for officer approval (via HMAC passcode session or Firebase Auth role/email allowlist) before posting to Telegram.
+- **Verification and threshold calibration.** Includes ground-truth field reports (Telegram `/report` and web), BigQuery telemetry/alert exports, SQL/API threshold calibration (`/api/v1/analytics/*`), and a Sentinel-1 SAR CLI verifier (`projects/analytics/gee_sar_verify.py`).
 
 ---
 
@@ -45,11 +70,11 @@
 
 MekongPulse supports three operating environments out-of-the-box. All scripts, environment presets, and container definitions live under `projects/`, and the commands below run from the repository root:
 
-| Environment | Database | Storage | Bot Mode | Network / Port | Primary Use Case |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`development`** | Local PostgreSQL (`pg_db:5432`) | Local | Polling | Localhost (`:8080`, `:3000`) | Rapid local code changes with auto-reload |
-| **`staging`** | Host PostgreSQL (`host.docker.internal`) | Local / GCS | Polling | Docker Network | Containerized multi-service integration |
-| **`production`** | Cloud Firestore Native | GCS Audio Bucket | Webhook | Cloud Run API (`:8080`) + Firebase Hosting | Scalable serverless cloud deployment |
+| Environment       | Database                                 | Storage          | Bot Mode | Network / Port                             | Primary Use Case                          |
+| :---------------- | :--------------------------------------- | :--------------- | :------- | :----------------------------------------- | :---------------------------------------- |
+| **`development`** | Local PostgreSQL (`pg_db:5432`)          | Local            | Polling  | Localhost (`:8080`, `:3000`)               | Rapid local code changes with auto-reload |
+| **`staging`**     | Host PostgreSQL (`host.docker.internal`) | Local / GCS      | Polling  | Docker Network                             | Containerized multi-service integration   |
+| **`production`**  | Cloud Firestore Native                   | GCS Audio Bucket | Webhook  | Cloud Run API (`:8080`) + Firebase Hosting | Scalable serverless cloud deployment      |
 
 ### Switching Environments with 1 Command
 
@@ -160,33 +185,33 @@ One-time ingress, secrets, and schedule (already configured on `labyrinth`):
 
 - Cloudflare Zero Trust → Networks → Tunnels → public hostname `mekongpulse-api.labyrinth.buzz` → `http://127.0.0.1:8080`.
 - Server-only `.env.staging` (in `~/mekongpulse/projects/`) and `~/mekongpulse/secrets/vertex-sa.json` (mounted read-only via `docker-compose.vertex.yml`).
-- Cron every 15 minutes mirrors the Cloud Scheduler jobs: `/home/ruined/mekongpulse/projects/scripts/server_sync.sh` (telemetry sync + sentinel patrol, logging to `~/mekongpulse/cron.log`).
+- Cron every 15 minutes mirrors the Cloud Scheduler jobs: `/home/ruined/mekongpulse/projects/scripts/server_sync.sh` (patrol run, which executes telemetry sync first, logging to `~/mekongpulse/cron.log`).
 - Daily 07:00 Asia/Phnom_Penh cron posts the bilingual digest: `scripts/server_digest.sh`.
-- The console's officer assistant publishes with the server's `ADMIN_TOKEN` entered as the officer token; `WEB_BASE_URL` (default the Firebase site) is what channel posts and drafts link (`{WEB_BASE_URL}/km/commune?code=...`).
+- Officers sign in on the assistant page via `POST /api/v1/officer/login` with `OFFICER_PASSCODE` (falling back to `ADMIN_TOKEN` when unset) or Firebase Auth (`officer`/`admin` claims or `OFFICER_ALLOWED_EMAILS`) to receive a signed session token for watch approvals and channel publishing. `WEB_BASE_URL` (defaulting to the Firebase site) sets the commune links in channel posts and drafts (`{WEB_BASE_URL}/km/commune?code=...`), and `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` enables the Google Maps basin and satellite views at frontend build time.
 
 ```bash
 # Publish the dashboard to Firebase Hosting against the hosted API
 cd projects && DRY_RUN=0 ./scripts/deploy_web_firebase.sh https://mekongpulse-api.labyrinth.buzz
 ```
 
-Caveats: the stack runs with `ENVIRONMENT=staging` (PostgreSQL + local audio; no GCS needed), `restart: unless-stopped` keeps it up across server reboots, and the Telegram bot runs as a single polling instance under `--profile bot` (keep only one process per bot token).
+Caveats: the stack runs with `ENVIRONMENT=staging` (PostgreSQL + local audio; no GCS needed), `restart: unless-stopped` keeps it up across server reboots, and the Telegram bot runs as a single polling instance under `--profile bot` (keep only one process per bot token). Optional cloud add-ons (`REDIS_URL`, Cloud Tasks queues, Google Earth Engine service account, and BigQuery calibration exports) degrade gracefully when unconfigured.
 
 ---
 
-## Testing Across Projects
+## Testing across projects
 
-Run automated test suites across all projects:
+Run automated test suites and frontend build verification across all packages (488 tests total):
 
 ```bash
-# 1. Shared Domain Engine (156 tests)
+# 1. Shared Domain Engine (269 tests)
 cd projects/shared && uv run pytest
 
-# 2. Telegram Bot Service (44 tests)
+# 2. Telegram Bot Service (57 tests)
 cd projects/bot && uv run pytest
 
-# 3. FastAPI Backend (90 tests)
+# 3. FastAPI Backend (128 tests)
 cd projects/backend && uv run pytest
 
-# 4. Frontend Compilation
-cd projects/frontend && bun run build
+# 4. Frontend unit tests (34 tests), typecheck, and standalone + static export builds
+cd projects/frontend && bun test && bun run typecheck && bun run build && NEXT_OUTPUT=export bun run build
 ```
