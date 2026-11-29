@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from mekong_shared.cache import create_state_store
 from mekong_shared.config import Settings, get_settings
+from mekong_shared.earth_engine import EarthEngineService
 from mekong_shared.logging_utils import configure_logging, log_event
 from mekong_shared.models import RiskTier, SentinelAlert
 from mekong_shared.pipeline import Pipeline
@@ -54,6 +55,7 @@ def create_app(
     telegram_app=None,
     state_store=None,
     task_queue=None,
+    earth_engine: EarthEngineService | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     logger = configure_logging("mekong-backend")
@@ -63,6 +65,10 @@ def create_app(
         app.state.settings = app_settings
         store = state_store or create_state_store(app_settings)
         app.state.state_store = store
+        app.state.earth_engine = earth_engine or EarthEngineService(
+            settings=app_settings,
+            state_store=store,
+        )
 
         repository = repo or create_repository(app_settings)
         await repository.init()

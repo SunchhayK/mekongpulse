@@ -136,6 +136,7 @@ SERVICES=(
   storage.googleapis.com
   firebasehosting.googleapis.com
   aiplatform.googleapis.com
+  earthengine.googleapis.com
   cloudtrace.googleapis.com
   monitoring.googleapis.com
   logging.googleapis.com
@@ -214,7 +215,7 @@ fi
 
 echo
 echo "--- 6. deploy backend (Cloud Run) ---"
-BASE_ENV="^|^ENVIRONMENT=production|USE_VERTEX_AI=${USE_VERTEX_AI}|VERTEX_PROJECT=${PROJECT_ID}|VERTEX_LOCATION=${VERTEX_LOCATION:-${REGION}}|ENABLE_CLOUD_TRACE=${ENABLE_CLOUD_TRACE}|FIREBASE_PROJECT_ID=${FIREBASE_PROJECT}"
+BASE_ENV="^|^ENVIRONMENT=production|USE_VERTEX_AI=${USE_VERTEX_AI}|VERTEX_PROJECT=${PROJECT_ID}|VERTEX_LOCATION=${VERTEX_LOCATION:-${REGION}}|EARTH_ENGINE_PROJECT=${PROJECT_ID}|ENABLE_CLOUD_TRACE=${ENABLE_CLOUD_TRACE}|FIREBASE_PROJECT_ID=${FIREBASE_PROJECT}"
 if [[ "$USE_CLOUD_SQL" == "1" ]]; then
   BASE_ENV="${BASE_ENV}|REPOSITORY_BACKEND=postgres"
 else

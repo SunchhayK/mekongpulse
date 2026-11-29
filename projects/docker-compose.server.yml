@@ -41,6 +41,7 @@ services:
       # Public origin of this API; used for audio URLs (/audio/<key>).
       PUBLIC_BASE_URL: https://mekongpulse-api.labyrinth.buzz
       CORS_ORIGINS: https://ai-builder-cup-9f8cd.web.app,https://ai-builder-cup-9f8cd.firebaseapp.com
+      EARTH_ENGINE_PROJECT: ai-builder-cup-9f8cd
     ports:
       # Loopback only: the Cloudflare tunnel on this host is the sole ingress.
       - "127.0.0.1:8080:8080"

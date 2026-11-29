@@ -8,6 +8,7 @@ PostgreSQL for development/staging, Firestore + GCS for production.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -59,6 +60,14 @@ class Settings(BaseSettings):
     enable_ensemble_weather: bool = True
     http_timeout_seconds: float = 10.0
     weather_refresh_minutes: int = 60  # forecasts update hourly; syncs run every 15 min
+
+    # --- google earth engine ----------------------------------------------
+    earth_engine_enabled: bool = True
+    earth_engine_project: str | None = None
+    earth_engine_service_account_file: str | None = None
+    earth_engine_cache_ttl_seconds: int = 3600
+    earth_engine_sar_window_days: int = 14
+    earth_engine_optical_window_days: int = 30
 
     # --- telegram ---------------------------------------------------------
     telegram_bot_token: str | None = None
@@ -134,6 +143,19 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def resolved_earth_engine_project(self) -> str | None:
+        for candidate in (
+            self.earth_engine_project,
+            self.vertex_project,
+            self.firestore_project,
+            os.getenv("GOOGLE_CLOUD_PROJECT"),
+            os.getenv("GCP_PROJECT"),
+        ):
+            if candidate and candidate.strip():
+                return candidate.strip()
+        return None
 
 
 @lru_cache(maxsize=1)

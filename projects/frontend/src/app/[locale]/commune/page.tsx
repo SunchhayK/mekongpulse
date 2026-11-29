@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CommuneSatelliteMap } from "@/components/CommuneSatelliteMap";
 import { EvidencePanel } from "@/components/EvidencePanel";
 import { FieldReportsList } from "@/components/FieldReportsList";
 import { HydrographChart, type HydroObservation } from "@/components/HydrographChart";
@@ -485,6 +486,8 @@ function CommuneView() {
                 </ol>
               </section>
             )}
+
+            <CommuneSatelliteMap communeCode={code} />
 
             {evidence && hydroObservations.length >= 2 && (
               <section className="surface surface--padded" aria-label={hydroT("communeChartTitle")}>

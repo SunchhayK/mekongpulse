@@ -1,6 +1,6 @@
 [project]
 name = "mekong-shared"
-version = "0.15.1"
+version = "0.16.0"
 description = "MekongPulse shared domain engine: telemetry, weather, spatial reasoner, agronomy, Khmer synthesis, persistence."
 requires-python = ">=3.12"
 dependencies = [
@@ -10,9 +10,11 @@ dependencies = [
     "shapely>=2.0",
     "asyncpg>=0.29",
     "lameenc>=1.7",
+    "google-auth>=2.35",
     "google-genai>=1.0",
     "google-cloud-firestore>=2.19",
     "google-cloud-storage>=2.18",
+    "earthengine-api>=1.4",
 ]
 
 [project.optional-dependencies]
