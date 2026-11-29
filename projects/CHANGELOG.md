@@ -2,6 +2,25 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.24.0] — 2026-11-29
+
+Hardened the MekongPulse PWA for rural 3G and intermittent connectivity: eliminated unnecessary CORS preflights on read-only GET requests, added bounded fetch timeouts and live-recovery banner clearing, upgraded the service worker cache to `v3` with assistant precaching, `with_audio`/`crop_type`-scoped `/assess` cache keys, bounded cache eviction, Save-Data light basemap defaults, deferred alert-log fetching, offline commune search fallback, and installable 192×192 / 512×512 PNG PWA icons. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.16.0, `backend` — 0.11.0, `bot` — 0.9.0, `frontend` — 0.18.0.
+
+### Added
+
+- `frontend` — 0.18.0 (`public/icon-192.png`, `public/icon-512.png`, `src/lib/pwa-utils.ts`, `src/lib/__tests__/*.test.ts`, `package.json`):
+  - Generated 192×192 and 512×512 Byte Lab PNG PWA icons from `public/icon.svg` and wired them into `public/manifest.webmanifest`.
+  - Added `pwa-utils.ts` (`defaultBasemap`, `isSaveDataEnabled`, `searchCommunesLocally`) and a zero-dependency `bun test` suite (`npm test` / `bun test`) covering API client headers/timeouts/events, service worker caching/eviction, PWA manifest/icons, Save-Data basemap selection, and local offline commune search.
+
+### Changed
+
+- `frontend` — 0.18.0 (`src/lib/api.ts`, `public/sw.js`, `src/app/[locale]/layout.tsx`, `src/app/[locale]/page.tsx`, `src/components/OfflineBanner.tsx`, `src/components/AlertLog.tsx`, `src/components/CommuneSatelliteMap.tsx`, `src/components/CommuneSearch.tsx`):
+  - Omitted `content-type` header on `GET` requests in `api.ts` (avoiding CORS `OPTIONS` preflight round-trips on rural 3G), added `AbortController` timeouts (15s default, 60s for slow audio/AI/GEE requests), and dispatched `mekongpulse:online-live` on successful live responses.
+  - Upgraded `public/sw.js` to `CACHE_VERSION = "v3"`, precached `/km/assistant/` and `/en/assistant/` with locale-aware navigation fallback, added `/api/v1/alerts/log` and `/api/v1/communes/search` to `isCacheableGetApi`, scoped `POST /assess` cache keys by `crop_stage`, `crop_type`, and `with_audio`, added bounded eviction (`MAX_DATA_ENTRIES = 120`, `MAX_AUDIO_ENTRIES = 30`), and safely exposed testable helpers when `module.exports` exists.
+  - Aligned `layout.tsx` `viewport.themeColor` (`#213a63`) with `manifest.webmanifest`; updated `OfflineBanner` to clear cached-data state on `mekongpulse:online-live`; deferred `AlertLog` fetch until `<details>` opens; defaulted `CommuneSatelliteMap` to `"light"` when `navigator.connection?.saveData` is enabled; passed `riskRows` to `CommuneSearch` as an offline fallback.
+
 ## [0.23.0] — 2026-11-29
 
 Added an interactive commune geographic state & satellite flood-extent view powered by Google Earth Engine (Sentinel-1 SAR all-weather flood detection, Google Dynamic World 10m surface water/flooded vegetation, and Sentinel-2 Harmonized recent optical imagery) clipped to each commune's official boundary polygon over a Google Maps satellite/hybrid basemap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

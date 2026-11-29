@@ -2,16 +2,23 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { api, ApiError, type SearchHit } from "@/lib/api";
+import { api, ApiError, type CommuneRiskRow, type SearchHit } from "@/lib/api";
+import { searchCommunesLocally } from "@/lib/pwa-utils";
 import { MapPinIcon, SearchIcon } from "./icons";
 
 export interface CommuneSearchProps {
   onPick: (communeCode: string) => void;
   /** Compact panel variant used inside Assistant focus picker. */
   compact?: boolean;
+  /** Cached commune risk rows used as an offline search fallback when network lookup fails. */
+  fallbackRows?: CommuneRiskRow[];
 }
 
-export function CommuneSearch({ onPick, compact = false }: CommuneSearchProps) {
+export function CommuneSearch({
+  onPick,
+  compact = false,
+  fallbackRows,
+}: CommuneSearchProps) {
   const t = useTranslations("Search");
   const inputId = useId();
   const [query, setQuery] = useState("");
@@ -19,6 +26,8 @@ export function CommuneSearch({ onPick, compact = false }: CommuneSearchProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
+  const fallbackRowsRef = useRef<CommuneRiskRow[] | undefined>(fallbackRows);
+  fallbackRowsRef.current = fallbackRows;
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -36,12 +45,18 @@ export function CommuneSearch({ onPick, compact = false }: CommuneSearchProps) {
         if (requestId.current === id) setResults(hits);
       } catch (err) {
         if (requestId.current === id) {
-          setResults([]);
-          setError(
-            err instanceof ApiError && err.status >= 500
-              ? t("errorLookup")
-              : t("errorLookup"),
-          );
+          const cachedRows = fallbackRowsRef.current;
+          if (cachedRows && cachedRows.length > 0) {
+            setResults(searchCommunesLocally(cachedRows, trimmed));
+            setError(null);
+          } else {
+            setResults([]);
+            setError(
+              err instanceof ApiError && err.status >= 500
+                ? t("errorLookup")
+                : t("errorLookup"),
+            );
+          }
         }
       } finally {
         if (requestId.current === id) setBusy(false);

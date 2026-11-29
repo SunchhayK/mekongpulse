@@ -14,22 +14,31 @@ export function AlertLog({ refreshTick = 0 }: { refreshTick?: number }) {
   const t = useTranslations("AlertLog");
   const tierT = useTranslations("Tier");
   const locale = useLocale();
+  const [isOpen, setIsOpen] = useState(false);
   const [entries, setEntries] = useState<AlertLogEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [loadedTick, setLoadedTick] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!isOpen) return;
+    if (loadedTick === refreshTick) return;
     let cancelled = false;
+    setLoading(true);
     api
       .alertLog(LOG_LIMIT)
       .then((next) => {
         if (!cancelled) {
           setEntries(next);
           setFailed(false);
+          setLoadedTick(refreshTick);
         }
       })
       .catch(() => {
-        if (!cancelled) setFailed(true);
+        if (!cancelled) {
+          setFailed(true);
+          setLoadedTick(refreshTick);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -37,19 +46,25 @@ export function AlertLog({ refreshTick = 0 }: { refreshTick?: number }) {
     return () => {
       cancelled = true;
     };
-  }, [refreshTick]);
+  }, [isOpen, refreshTick, loadedTick]);
 
   return (
-    <details className="disclosure alerts-disclosure" id="alerts">
+    <details
+      className="disclosure alerts-disclosure"
+      id="alerts"
+      onToggle={(event) => setIsOpen(event.currentTarget.open)}
+    >
       <summary className="label-large">
         <span>{t("title")}</span>
-        <span className="disclosure-summary-meta label-small">
-          {loading
-            ? t("loading")
-            : failed
-              ? t("unavailableShort")
-              : t("count", { count: entries.length })}
-        </span>
+        {(loading || failed || loadedTick !== null) && (
+          <span className="disclosure-summary-meta label-small">
+            {loading
+              ? t("loading")
+              : failed
+                ? t("unavailableShort")
+                : t("count", { count: entries.length })}
+          </span>
+        )}
       </summary>
       <div className="disclosure-body">
         {loading ? (
