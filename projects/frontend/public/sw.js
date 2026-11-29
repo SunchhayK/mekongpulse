@@ -6,7 +6,7 @@
  * - Spoken Khmer MP3 bulletins (/audio/* and GCS/CDN *.mp3): cache-first
  */
 
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const SHELL_CACHE = `mekongpulse-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `mekongpulse-data-${CACHE_VERSION}`;
 const AUDIO_CACHE = `mekongpulse-audio-${CACHE_VERSION}`;

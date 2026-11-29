@@ -67,7 +67,8 @@ def test_synth_prompt_is_one_style_line_plus_the_bulletin():
     assert spoken == bulletin  # the spoken payload is the bulletin, verbatim
     assert "\n" not in directive
     assert directive.endswith(":")
-    assert not re.search(r"[A-Za-z]", directive)  # Khmer-only style prompt, no English priming
+    # Keep the style directive in English so Gemini TTS never speaks it aloud in Khmer.
+    assert not re.search(r"[\u1780-\u17FF]", directive)
     assert len(directive.split()) <= 16  # short style line, not a role-play preamble
 
 

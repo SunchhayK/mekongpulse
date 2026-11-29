@@ -19,6 +19,10 @@ export interface VoicePlayerProps {
   autoPlay?: boolean;
 }
 
+function normalizeBullets(text: string): string {
+  return text.replace(/^•\s+/gm, "- ");
+}
+
 function formatClock(seconds: number): string {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
   const minutes = Math.floor(safe / 60);
@@ -140,7 +144,7 @@ export function VoicePlayer({
                   ),
                 }}
               >
-                {transcriptKhmer}
+                {normalizeBullets(transcriptKhmer)}
               </ReactMarkdown>
             </div>
             {transcriptEnglish && (
@@ -155,7 +159,7 @@ export function VoicePlayer({
                     ),
                   }}
                 >
-                  {transcriptEnglish}
+                  {normalizeBullets(transcriptEnglish)}
                 </ReactMarkdown>
               </div>
             )}

@@ -2,6 +2,17 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.22.1] — 2026-11-29
+
+Fixed the Gemini TTS spoken-prompt leak, Khmer pronunciation/joiner handling, stale-cached Markdown rendering on Firebase Hosting, and cut end-to-end voice/dialog latency and API cost. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.15.1, `backend` — 0.10.0, `bot` — 0.9.0, `frontend` — 0.16.1.
+
+### Fixed
+
+- `shared` — 0.15.1 (`tts.py`, `bulletin.py`, `pipeline.py`, `sentinel.py`): restored the concise English TTS directorial line so Gemini TTS never speaks the instruction aloud in Khmer; removed `\u200D` (ZWJ) stripping and preserved newline sentence pauses in `sanitize_khmer_tts()`; spaced `មេគង្គ ភលស៍` for clean Khmer tokenization; shortened the spoken Khmer voice script to ~15–20 seconds and skipped the redundant `polish_khmer` LLM hop on the hot path; bumped `AUDIO_CACHE_VERSION` to `v5`, added a zero-cost `audio_store.head()` probe when `with_audio=False`, and raised `MAX_PREWARM_COMMUNES` from `3` to `15`.
+- `frontend` — 0.16.1 (`AssessmentDialog.tsx`, `lib/api.ts`, `VoicePlayer.tsx`, `WatchRuns.tsx`, `AlertLog.tsx`, `commune/page.tsx`, `globals.css`, `firebase.json`, `public/sw.js`): made commune map popups load text and cached audio immediately (`withAudio: false`, ~150ms) with on-demand voice synthesis; normalized `• ` bullets to Markdown `- ` lists for semantic `<ul><li>` rendering; added `Cache-Control: no-cache, must-revalidate` for HTML pages in `firebase.json` and bumped `sw.js` `CACHE_VERSION` to `v2`.
+
 ## [0.22.0] — 2026-11-29
 
 Restructured flood bulletins, Telegram broadcasts, and Khmer voice synthesis for strict language purity, plain-language readability for farmers and officers, direct commune deeplinks, and zero English voice-switching in Khmer audio. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

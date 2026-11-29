@@ -7,7 +7,7 @@ import { FieldReportsList } from "@/components/FieldReportsList";
 import { Link } from "@/i18n/navigation";
 import { api, ApiError, type Assessment, type EvidencePayload } from "@/lib/api";
 import { formatDateTime } from "@/lib/design";
-import { CloseIcon } from "./icons";
+import { CloseIcon, VolumeIcon } from "./icons";
 import { RiskBadge } from "./RiskBadge";
 import { VoicePlayer } from "./VoicePlayer";
 
@@ -29,6 +29,7 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
   const titleId = useId();
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [loading, setLoading] = useState(false);
+  const [generatingAudio, setGeneratingAudio] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [evidence, setEvidence] = useState<EvidencePayload | null>(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
@@ -76,14 +77,16 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
   useEffect(() => {
     if (!communeCode) {
       setAssessment(null);
+      setGeneratingAudio(false);
       setError(null);
       return;
     }
     const id = ++requestId.current;
     setLoading(true);
+    setGeneratingAudio(false);
     setError(null);
     api
-      .assess(communeCode)
+      .assess(communeCode, undefined, { withAudio: false })
       .then((result) => {
         if (requestId.current !== id) return;
         setAssessment(result);
@@ -104,6 +107,22 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
         if (requestId.current === id) setLoading(false);
       });
   }, [communeCode, onAssessment, t]);
+
+  async function generateVoice() {
+    if (!communeCode || generatingAudio) return;
+    const id = requestId.current;
+    setGeneratingAudio(true);
+    try {
+      const result = await api.assess(communeCode, undefined, { withAudio: true });
+      if (requestId.current !== id) return;
+      setAssessment(result);
+      onAssessment?.(result);
+    } catch {
+      // keep existing text assessment visible
+    } finally {
+      if (requestId.current === id) setGeneratingAudio(false);
+    }
+  }
 
   useEffect(() => {
     if (!communeCode) {
@@ -254,6 +273,19 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
               </div>
 
               <div className="voice-card">
+                {!assessment.audio && (
+                  <div style={{ marginBottom: 10 }}>
+                    <button
+                      type="button"
+                      className="btn btn--filled label-medium"
+                      onClick={() => void generateVoice()}
+                      disabled={generatingAudio}
+                    >
+                      <VolumeIcon />
+                      <span>{generatingAudio ? communeT("listenLoading") : communeT("listen")}</span>
+                    </button>
+                  </div>
+                )}
                 <VoicePlayer
                   audioSrc={assessment.audio?.url}
                   durationSeconds={assessment.audio?.duration_seconds ?? undefined}

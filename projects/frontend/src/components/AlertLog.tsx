@@ -103,7 +103,7 @@ export function AlertLog({ refreshTick = 0 }: { refreshTick?: number }) {
                           <summary className="muted">{t("bulletin")}</summary>
                           <div lang="km" className="muted assistant-md" style={{ margin: "6px 0 0" }}>
                             <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                              {entry.bulletin_text}
+                              {entry.bulletin_text.replace(/^•\s+/gm, "- ")}
                             </ReactMarkdown>
                           </div>
                         </details>

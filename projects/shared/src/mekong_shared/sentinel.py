@@ -32,7 +32,7 @@ from .pipeline import Pipeline, RiskTransition
 log = logging.getLogger("mekongpulse.sentinel")
 
 PATROL_DISPATCH_CONCURRENCY = 5
-MAX_PREWARM_COMMUNES = 3
+MAX_PREWARM_COMMUNES = 15
 
 Dispatcher = Callable[[SentinelAlert, list[Subscription], bool], Awaitable[int]]
 
