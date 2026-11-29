@@ -34,6 +34,7 @@ class MemoryRepository:
         self.stations: dict[str, StationConfig] = {}
         self.observations: dict[str, list[StationSnapshot]] = {}
         self.offsets: dict[str, float] = {}
+        self.offset_updated_at: dict[str, datetime] = {}
         self.weather: dict[str, WeatherSnapshot] = {}
         self.communes: dict[str, Commune] = {}
         self.risks: dict[str, CommuneRisk] = {}
@@ -83,9 +84,13 @@ class MemoryRepository:
         self, station_id: str, fallback_id: str, offset_m: float
     ) -> None:
         self.offsets[station_id] = offset_m
+        self.offset_updated_at[station_id] = datetime.now(timezone.utc)
 
     async def get_failover_offset(self, station_id: str) -> float | None:
         return self.offsets.get(station_id)
+
+    async def get_failover_offset_updated_at(self, station_id: str) -> datetime | None:
+        return self.offset_updated_at.get(station_id)
 
     async def last_sync_age_minutes(self) -> int | None:
         newest: datetime | None = None

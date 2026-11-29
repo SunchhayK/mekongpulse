@@ -16,7 +16,7 @@ import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .agronomy import AgriDecisionEngine, primary_directive
 from .bulletin import BulletinBuilder, GeminiTextClient
@@ -69,6 +69,8 @@ log = logging.getLogger("mekongpulse.pipeline")
 # Bump when the TTS voice/model or signature semantics change.
 AUDIO_CACHE_VERSION = "v5"
 _FUSED_FORECAST_TTL_SECONDS = 3600
+FAILOVER_OFFSET_MAX_AGE_DAYS = 7
+CACHE_FALLBACK_MAX_AGE_HOURS = 72
 
 
 def _risk_changed(prev: CommuneRisk | None, current: CommuneRisk) -> bool:
@@ -520,23 +522,43 @@ class Pipeline:
 
         cached = await self.repo.latest_observation(cfg.id)
         if cached is not None:
-            cached = cached.model_copy(
-                update={
-                    "is_stale_fallback": True,
-                    "source": "cache",
-                    "staleness_minutes": cached.staleness_minutes or 0,
-                }
-            )
+            rec_at = cached.recorded_at
+            if rec_at.tzinfo is None:
+                rec_at = rec_at.replace(tzinfo=timezone.utc)
+            age_seconds = max(0.0, (now - rec_at).total_seconds())
+            if age_seconds <= CACHE_FALLBACK_MAX_AGE_HOURS * 3600:
+                staleness_minutes = int(age_seconds // 60)
+                cached = cached.model_copy(
+                    update={
+                        "is_stale_fallback": True,
+                        "source": "cache",
+                        "staleness_minutes": staleness_minutes,
+                    }
+                )
+                warnings.append(
+                    TelemetryWarning(
+                        station_id=cfg.id,
+                        kind="CACHE_USED",
+                        detail=(
+                            f"live and fallback unavailable; cached reading from "
+                            f"{cached.recorded_at.isoformat()} ({staleness_minutes} min old)"
+                        ),
+                        created_at=now,
+                    )
+                )
+                emit_gauge_failover(cfg.id, "cache")
+                return cached, warnings
             warnings.append(
                 TelemetryWarning(
                     station_id=cfg.id,
-                    kind="CACHE_USED",
-                    detail=f"live and fallback unavailable; cached reading from {cached.recorded_at.isoformat()}",
+                    kind="CACHE_EXPIRED",
+                    detail=(
+                        f"cached reading from {cached.recorded_at.isoformat()} exceeds "
+                        f"{CACHE_FALLBACK_MAX_AGE_HOURS}h cap; rejecting stale cache"
+                    ),
                     created_at=now,
                 )
             )
-            emit_gauge_failover(cfg.id, "cache")
-            return cached, warnings
 
         warnings.append(
             TelemetryWarning(
@@ -581,13 +603,29 @@ class Pipeline:
         snapshots: dict[str, StationSnapshot],
         warnings: list[TelemetryWarning],
     ) -> None:
-        """Compute any missing failover offsets while stations are healthy."""
+        """Compute missing or stale (>7 days) failover offsets while stations are healthy."""
+        now = datetime.now(timezone.utc)
+        max_age = timedelta(days=FAILOVER_OFFSET_MAX_AGE_DAYS)
+        get_updated_at = getattr(self.repo, "get_failover_offset_updated_at", None)
         for cfg in stations.values():
             if not cfg.fallback_id or cfg.fallback_id not in stations:
                 continue
             if await self.repo.get_failover_offset(cfg.id) is not None:
-                continue
-            if cfg.id not in snapshots or cfg.fallback_id not in snapshots:
+                updated_at = await get_updated_at(cfg.id) if get_updated_at is not None else None
+                if updated_at is None:
+                    continue
+                if updated_at.tzinfo is None:
+                    updated_at = updated_at.replace(tzinfo=timezone.utc)
+                if now - updated_at < max_age:
+                    continue
+            primary_snap = snapshots.get(cfg.id)
+            fallback_snap = snapshots.get(cfg.fallback_id)
+            if (
+                primary_snap is None
+                or fallback_snap is None
+                or primary_snap.is_stale_fallback
+                or fallback_snap.is_stale_fallback
+            ):
                 continue
             try:
                 primary_series = await self.mrc.fetch_series(cfg.id)  # type: ignore[union-attr]
@@ -678,7 +716,11 @@ class Pipeline:
                 cfg = stations.get(commune.nearest_station_id)
                 if cfg is None:
                     raise AssessmentUnavailable(f"station {commune.nearest_station_id} not configured")
-                live = await self.mrc.fetch_station(cfg.id)  # type: ignore[union-attr]
+                live = await self.mrc.fetch_station(  # type: ignore[union-attr]
+                    cfg.id,
+                    fallback_alarm_stage_m=cfg.alarm_stage_m,
+                    fallback_flood_stage_m=cfg.flood_stage_m,
+                )
                 await self.repo.save_observation(live)
                 station = live
 

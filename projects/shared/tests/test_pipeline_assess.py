@@ -87,8 +87,17 @@ async def test_assess_unknown_commune_raises(repo, settings, make_pipeline):
 
 
 async def test_assess_commune_without_station_raises(repo, settings, make_pipeline, gazetteer):
+    from mekong_shared.models import Commune
+
     pipeline = make_pipeline(repo, healthy_handlers())
-    orphan = next(c for c in gazetteer.all_communes() if not c.nearest_station_id)
+    orphan = Commune(
+        code="999001",
+        name_kh="ឃុំសាកល្បង",
+        name_en="Orphan Test",
+        nearest_station_id=None,
+        distance_to_station_km=None,
+    )
+    await repo.seed_communes([orphan])
     with pytest.raises(AssessmentUnavailable):
         await pipeline.assess_commune(orphan.code, CropStage.RIPENING)
 

@@ -1,16 +1,17 @@
 {
- "version": "1.0.0",
- "generated_at": "2026-11-25T15:29:22Z",
+ "version": "1.1.0",
+ "generated_at": "2026-11-29T14:27:06Z",
  "sources": {
   "names": "Cambodia Commune / District / Province List 2025 - MEF DataEF public portal (data.mef.gov.kh)",
-  "boundaries": "Cambodia Commune Boundaries - MLMUPC Dept. of Geography, published via MEF DataEF (OCHA lineage, validOn 2018-10-04)",
-  "elevation": "Open-Meteo Elevation API (Copernicus DEM GLO-90), sampled at commune representative points"
+  "boundaries": "Cambodia Commune Boundaries - MLMUPC Dept. of Geography, published via MEF DataEF (OCHA lineage, validOn 2018-10-04); post-2018 communes backfilled via district/province representative centroids",
+  "elevation": "Open-Meteo Elevation API (Copernicus DEM GLO-90), sampled at commune representative points (with district/province median fallback)"
  },
  "stats": {
   "communes": 1661,
   "with_boundary": 1544,
   "without_boundary": 117,
-  "with_elevation": 1544
+  "backfilled_centroids": 117,
+  "with_elevation": 1661
  },
  "communes": [
   {
@@ -27,8 +28,8 @@
    "lng": 103.035034,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 162.57
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 75.31
   },
   {
    "code": "010202",
@@ -44,8 +45,8 @@
    "lng": 102.955343,
    "has_boundary": true,
    "ground_elevation_m": 13.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 172.12
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 72.08
   },
   {
    "code": "010203",
@@ -61,8 +62,8 @@
    "lng": 102.874791,
    "has_boundary": true,
    "ground_elevation_m": 15.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 174.59
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 60.37
   },
   {
    "code": "010204",
@@ -78,8 +79,8 @@
    "lng": 103.122513,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 153.23
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 81.05
   },
   {
    "code": "010205",
@@ -95,8 +96,8 @@
    "lng": 103.100793,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 162.18
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 85.81
   },
   {
    "code": "010206",
@@ -112,8 +113,8 @@
    "lng": 103.009232,
    "has_boundary": true,
    "ground_elevation_m": 15.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 163.13
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 71.44
   },
   {
    "code": "010207",
@@ -129,8 +130,8 @@
    "lng": 103.043694,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 156.6
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 70.9
   },
   {
    "code": "010208",
@@ -146,8 +147,8 @@
    "lng": 102.954613,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 169.18
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 68.48
   },
   {
    "code": "010209",
@@ -163,8 +164,8 @@
    "lng": 103.037428,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 166.72
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 80.07
   },
   {
    "code": "010210",
@@ -180,8 +181,8 @@
    "lng": 103.20556,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 144.66
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 87.01
   },
   {
    "code": "010211",
@@ -197,8 +198,8 @@
    "lng": 102.800141,
    "has_boundary": true,
    "ground_elevation_m": 17.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 179.41
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 52.32
   },
   {
    "code": "010212",
@@ -214,8 +215,8 @@
    "lng": 103.098357,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 158.16
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 81.56
   },
   {
    "code": "010213",
@@ -231,8 +232,8 @@
    "lng": 103.0941,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 160.04
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 82.66
   },
   {
    "code": "010301",
@@ -248,8 +249,8 @@
    "lng": 103.392062,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 171.87
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 135.01
   },
   {
    "code": "010302",
@@ -265,8 +266,8 @@
    "lng": 103.290592,
    "has_boundary": true,
    "ground_elevation_m": 17.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 173.16
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 123.29
   },
   {
    "code": "010303",
@@ -282,8 +283,8 @@
    "lng": 103.223335,
    "has_boundary": true,
    "ground_elevation_m": 18.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 176.13
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 117.11
   },
   {
    "code": "010304",
@@ -299,8 +300,8 @@
    "lng": 103.39606,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 155.18
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 122.49
   },
   {
    "code": "010305",
@@ -316,8 +317,8 @@
    "lng": 103.3032,
    "has_boundary": true,
    "ground_elevation_m": 13.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 161.23
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 114.79
   },
   {
    "code": "010306",
@@ -333,8 +334,8 @@
    "lng": 103.369214,
    "has_boundary": true,
    "ground_elevation_m": 15.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 159.28
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 122.07
   },
   {
    "code": "010401",
@@ -350,8 +351,8 @@
    "lng": 103.094051,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 166.92
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 89.43
   },
   {
    "code": "010402",
@@ -367,8 +368,8 @@
    "lng": 103.165257,
    "has_boundary": true,
    "ground_elevation_m": 40.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 166.28
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 99.66
   },
   {
    "code": "010403",
@@ -384,8 +385,8 @@
    "lng": 103.275858,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 145.67
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 98.68
   },
   {
    "code": "010404",
@@ -401,8 +402,8 @@
    "lng": 103.359893,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 134.86
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 102.91
   },
   {
    "code": "010405",
@@ -418,8 +419,8 @@
    "lng": 103.168043,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 156.25
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 90.93
   },
   {
    "code": "010406",
@@ -435,8 +436,8 @@
    "lng": 103.240692,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 153.05
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 99.22
   },
   {
    "code": "010407",
@@ -452,8 +453,8 @@
    "lng": 103.231314,
    "has_boundary": true,
    "ground_elevation_m": 13.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 164.54
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 107.63
   },
   {
    "code": "010408",
@@ -469,8 +470,8 @@
    "lng": 103.386505,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 146.2
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 114.77
   },
   {
    "code": "010409",
@@ -486,8 +487,8 @@
    "lng": 103.076326,
    "has_boundary": true,
    "ground_elevation_m": 15.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 174.41
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 94.45
   },
   {
    "code": "010501",
@@ -503,8 +504,8 @@
    "lng": 102.893695,
    "has_boundary": true,
    "ground_elevation_m": 15.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 186.19
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 79.18
   },
   {
    "code": "010502",
@@ -520,8 +521,8 @@
    "lng": 102.773019,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 194.47
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 70.07
   },
   {
    "code": "010503",
@@ -537,8 +538,8 @@
    "lng": 102.754906,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 191.77
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 62.56
   },
   {
    "code": "010505",
@@ -554,8 +555,8 @@
    "lng": 102.825071,
    "has_boundary": true,
    "ground_elevation_m": 16.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 184.33
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 64.48
   },
   {
    "code": "010506",
@@ -571,8 +572,8 @@
    "lng": 102.825035,
    "has_boundary": true,
    "ground_elevation_m": 22.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 192.1
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 75.66
   },
   {
    "code": "010507",
@@ -588,8 +589,8 @@
    "lng": 102.845167,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 195.83
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 84.19
   },
   {
    "code": "010509",
@@ -605,8 +606,8 @@
    "lng": 102.731159,
    "has_boundary": true,
    "ground_elevation_m": 36.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 206.85
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 81.81
   },
   {
    "code": "010602",
@@ -622,8 +623,8 @@
    "lng": 102.969572,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 178.12
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 81.69
   },
   {
    "code": "010603",
@@ -639,8 +640,8 @@
    "lng": 103.029495,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 169.81
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 82.08
   },
   {
    "code": "010604",
@@ -656,8 +657,8 @@
    "lng": 102.963292,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 182.52
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 85.96
   },
   {
    "code": "010605",
@@ -673,8 +674,8 @@
    "lng": 102.930367,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 176.62
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 73.18
   },
   {
    "code": "010606",
@@ -690,8 +691,8 @@
    "lng": 103.036719,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 171.24
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 84.82
   },
   {
    "code": "010607",
@@ -707,8 +708,8 @@
    "lng": 102.986714,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 173.87
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 79.53
   },
   {
    "code": "010608",
@@ -724,8 +725,8 @@
    "lng": 102.911421,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 179.34
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 73.31
   },
   {
    "code": "010701",
@@ -741,8 +742,8 @@
    "lng": 103.011369,
    "has_boundary": true,
    "ground_elevation_m": 74.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 216.07
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 132.0
   },
   {
    "code": "010702",
@@ -758,8 +759,8 @@
    "lng": 102.899061,
    "has_boundary": true,
    "ground_elevation_m": 50.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 209.66
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 110.17
   },
   {
    "code": "010703",
@@ -775,8 +776,8 @@
    "lng": 103.050412,
    "has_boundary": true,
    "ground_elevation_m": 33.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 192.24
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 110.12
   },
   {
    "code": "010704",
@@ -792,8 +793,8 @@
    "lng": 103.118142,
    "has_boundary": true,
    "ground_elevation_m": 48.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 195.16
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 122.27
   },
   {
    "code": "010705",
@@ -809,8 +810,8 @@
    "lng": 103.152304,
    "has_boundary": true,
    "ground_elevation_m": 27.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 185.2
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 116.45
   },
   {
    "code": "010706",
@@ -826,8 +827,8 @@
    "lng": 103.030286,
    "has_boundary": true,
    "ground_elevation_m": 42.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 202.02
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 118.41
   },
   {
    "code": "010801",
@@ -843,8 +844,8 @@
    "lng": 103.13246,
    "has_boundary": true,
    "ground_elevation_m": 25.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 180.62
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 109.08
   },
   {
    "code": "010802",
@@ -860,8 +861,8 @@
    "lng": 103.11786,
    "has_boundary": true,
    "ground_elevation_m": 22.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 177.84
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 104.16
   },
   {
    "code": "010803",
@@ -877,8 +878,8 @@
    "lng": 102.844201,
    "has_boundary": true,
    "ground_elevation_m": 47.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 198.67
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 87.92
   },
   {
    "code": "010804",
@@ -894,8 +895,8 @@
    "lng": 102.85887,
    "has_boundary": true,
    "ground_elevation_m": 38.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 204.17
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 97.49
   },
   {
    "code": "010805",
@@ -911,8 +912,8 @@
    "lng": 102.972023,
    "has_boundary": true,
    "ground_elevation_m": 22.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 188.64
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 94.7
   },
   {
    "code": "010806",
@@ -928,8 +929,8 @@
    "lng": 103.05151,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 182.09
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 99.03
   },
   {
    "code": "010807",
@@ -945,8 +946,8 @@
    "lng": 102.979747,
    "has_boundary": true,
    "ground_elevation_m": 34.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 196.2
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 104.84
   },
   {
    "code": "010808",
@@ -962,8 +963,8 @@
    "lng": 102.983912,
    "has_boundary": true,
    "ground_elevation_m": 27.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 190.45
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 98.62
   },
   {
    "code": "010901",
@@ -979,8 +980,8 @@
    "lng": 102.371236,
    "has_boundary": true,
    "ground_elevation_m": 119.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 225.22
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 53.67
   },
   {
    "code": "010902",
@@ -996,8 +997,8 @@
    "lng": 102.394087,
    "has_boundary": true,
    "ground_elevation_m": 118.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 223.53
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 54.13
   },
   {
    "code": "010903",
@@ -1013,8 +1014,8 @@
    "lng": 102.495597,
    "has_boundary": true,
    "ground_elevation_m": 95.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 213.7
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 52.52
   },
   {
    "code": "010904",
@@ -1030,8 +1031,8 @@
    "lng": 102.43288,
    "has_boundary": true,
    "ground_elevation_m": 81.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 219.62
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 52.95
   },
   {
    "code": "010905",
@@ -1047,8 +1048,8 @@
    "lng": 102.581531,
    "has_boundary": true,
    "ground_elevation_m": 42.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 206.84
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 55.55
   },
   {
    "code": "010906",
@@ -1064,8 +1065,8 @@
    "lng": 102.716615,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 192.4
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 56.15
   },
   {
    "code": "011001",
@@ -1081,8 +1082,8 @@
    "lng": 102.69483,
    "has_boundary": true,
    "ground_elevation_m": 26.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 202.45
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 68.79
   },
   {
    "code": "011002",
@@ -1098,8 +1099,8 @@
    "lng": 102.57878,
    "has_boundary": true,
    "ground_elevation_m": 49.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 215.06
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 70.05
   },
   {
    "code": "011003",
@@ -1115,8 +1116,8 @@
    "lng": 102.623212,
    "has_boundary": true,
    "ground_elevation_m": 57.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 210.79
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 70.24
   },
   {
    "code": "011004",
@@ -1128,12 +1129,12 @@
    "province_code": "01",
    "province_en": "Banteay Meanchey",
    "province_kh": "បន្ទាយមានជ័យ",
-   "lat": null,
-   "lng": null,
+   "lat": 13.648804,
+   "lng": 102.652993,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 33.0,
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 68.5
   },
   {
    "code": "011005",
@@ -1145,12 +1146,12 @@
    "province_code": "01",
    "province_en": "Banteay Meanchey",
    "province_kh": "បន្ទាយមានជ័យ",
-   "lat": null,
-   "lng": null,
+   "lat": 13.648804,
+   "lng": 102.652993,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 33.0,
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 68.5
   },
   {
    "code": "020101",
@@ -1166,8 +1167,8 @@
    "lng": 103.168023,
    "has_boundary": true,
    "ground_elevation_m": 25.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 117.84
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 69.76
   },
   {
    "code": "020102",
@@ -1183,8 +1184,8 @@
    "lng": 103.121781,
    "has_boundary": true,
    "ground_elevation_m": 28.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 124.33
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 63.85
   },
   {
    "code": "020103",
@@ -1200,8 +1201,8 @@
    "lng": 103.1774,
    "has_boundary": true,
    "ground_elevation_m": 20.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 120.12
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 69.44
   },
   {
    "code": "020104",
@@ -1217,8 +1218,8 @@
    "lng": 103.136692,
    "has_boundary": true,
    "ground_elevation_m": 20.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 125.38
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 64.92
   },
   {
    "code": "020105",
@@ -1234,8 +1235,8 @@
    "lng": 103.083219,
    "has_boundary": true,
    "ground_elevation_m": 32.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 125.96
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 61.57
   },
   {
    "code": "020106",
@@ -1251,8 +1252,8 @@
    "lng": 103.082045,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 131.88
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 59.04
   },
   {
    "code": "020107",
@@ -1268,8 +1269,8 @@
    "lng": 103.038654,
    "has_boundary": true,
    "ground_elevation_m": 22.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 133.66
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 54.61
   },
   {
    "code": "020108",
@@ -1285,8 +1286,8 @@
    "lng": 102.997842,
    "has_boundary": true,
    "ground_elevation_m": 86.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 142.65
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 50.55
   },
   {
    "code": "020201",
@@ -1302,8 +1303,8 @@
    "lng": 103.187462,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 135.59
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 76.96
   },
   {
    "code": "020202",
@@ -1319,8 +1320,8 @@
    "lng": 103.154388,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 141.02
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 75.64
   },
   {
    "code": "020203",
@@ -1336,8 +1337,8 @@
    "lng": 103.112416,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 136.67
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 65.46
   },
   {
    "code": "020204",
@@ -1353,8 +1354,8 @@
    "lng": 103.097158,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 134.81
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 62.01
   },
   {
    "code": "020205",
@@ -1370,8 +1371,8 @@
    "lng": 102.986376,
    "has_boundary": true,
    "ground_elevation_m": 18.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 147.47
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 51.61
   },
   {
    "code": "020206",
@@ -1387,8 +1388,8 @@
    "lng": 103.113031,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 146.79
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 73.59
   },
   {
    "code": "020207",
@@ -1404,8 +1405,8 @@
    "lng": 103.037045,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 154.99
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 68.25
   },
   {
    "code": "020208",
@@ -1421,8 +1422,8 @@
    "lng": 103.066698,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 145.0
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 63.89
   },
   {
    "code": "020209",
@@ -1438,8 +1439,8 @@
    "lng": 103.022811,
    "has_boundary": true,
    "ground_elevation_m": 15.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 149.32
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 59.89
   },
   {
    "code": "020210",
@@ -1455,8 +1456,8 @@
    "lng": 102.98545,
    "has_boundary": true,
    "ground_elevation_m": 18.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 153.84
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 57.43
   },
   {
    "code": "020301",
@@ -1472,8 +1473,8 @@
    "lng": 103.186369,
    "has_boundary": true,
    "ground_elevation_m": 16.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 125.22
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 71.13
   },
   {
    "code": "020302",
@@ -1489,8 +1490,8 @@
    "lng": 103.213329,
    "has_boundary": true,
    "ground_elevation_m": 17.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 122.04
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 73.84
   },
   {
    "code": "020303",
@@ -1506,8 +1507,8 @@
    "lng": 103.213555,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 123.0
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 74.17
   },
   {
    "code": "020304",
@@ -1523,8 +1524,8 @@
    "lng": 103.173192,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 127.84
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 70.23
   },
   {
    "code": "020305",
@@ -1540,8 +1541,8 @@
    "lng": 103.195599,
    "has_boundary": true,
    "ground_elevation_m": 13.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 126.16
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 72.79
   },
   {
    "code": "020306",
@@ -1557,8 +1558,8 @@
    "lng": 103.187168,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 127.79
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 72.27
   },
   {
    "code": "020307",
@@ -1574,8 +1575,8 @@
    "lng": 103.123657,
    "has_boundary": true,
    "ground_elevation_m": 13.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 130.13
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 64.02
   },
   {
    "code": "020308",
@@ -1591,8 +1592,8 @@
    "lng": 103.172901,
    "has_boundary": true,
    "ground_elevation_m": 16.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 124.79
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 69.19
   },
   {
    "code": "020309",
@@ -1608,8 +1609,8 @@
    "lng": 103.163402,
    "has_boundary": true,
    "ground_elevation_m": 13.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 127.97
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 68.87
   },
   {
    "code": "020310",
@@ -1625,8 +1626,8 @@
    "lng": 103.196813,
    "has_boundary": true,
    "ground_elevation_m": 17.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 124.19
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 72.24
   },
   {
    "code": "020401",
@@ -1642,8 +1643,8 @@
    "lng": 102.889847,
    "has_boundary": true,
    "ground_elevation_m": 23.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 161.75
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 47.53
   },
   {
    "code": "020402",
@@ -1659,8 +1660,8 @@
    "lng": 102.937844,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 156.04
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 50.53
   },
   {
    "code": "020403",
@@ -1676,8 +1677,8 @@
    "lng": 102.936059,
    "has_boundary": true,
    "ground_elevation_m": 18.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 161.56
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 56.43
   },
   {
    "code": "020404",
@@ -1693,8 +1694,8 @@
    "lng": 102.822265,
    "has_boundary": true,
    "ground_elevation_m": 21.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 173.01
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 47.66
   },
   {
    "code": "020405",
@@ -1710,8 +1711,8 @@
    "lng": 102.769554,
    "has_boundary": true,
    "ground_elevation_m": 28.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 175.08
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 39.17
   },
   {
    "code": "020406",
@@ -1727,8 +1728,8 @@
    "lng": 102.810739,
    "has_boundary": true,
    "ground_elevation_m": 31.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 165.94
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 35.79
   },
   {
    "code": "020407",
@@ -1744,8 +1745,8 @@
    "lng": 102.826291,
    "has_boundary": true,
    "ground_elevation_m": 32.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 161.03
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 33.26
   },
   {
    "code": "020408",
@@ -1761,8 +1762,8 @@
    "lng": 102.72157,
    "has_boundary": true,
    "ground_elevation_m": 30.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 183.44
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 41.79
   },
   {
    "code": "020409",
@@ -1774,12 +1775,12 @@
    "province_code": "02",
    "province_en": "Battambang",
    "province_kh": "បាត់ដំបង",
-   "lat": null,
-   "lng": null,
+   "lat": 13.217407,
+   "lng": 102.821854,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 28.0,
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 39.44
   },
   {
    "code": "020501",
@@ -1795,8 +1796,8 @@
    "lng": 103.263459,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 124.89
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 82.27
   },
   {
    "code": "020502",
@@ -1812,8 +1813,8 @@
    "lng": 103.247882,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 121.46
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 78.43
   },
   {
    "code": "020503",
@@ -1829,8 +1830,8 @@
    "lng": 103.286438,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 119.73
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 83.24
   },
   {
    "code": "020504",
@@ -1846,8 +1847,8 @@
    "lng": 103.332861,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 118.54
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 89.37
   },
   {
    "code": "020505",
@@ -1863,8 +1864,8 @@
    "lng": 103.195206,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 130.87
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 75.13
   },
   {
    "code": "020506",
@@ -1880,8 +1881,8 @@
    "lng": 103.387691,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 119.74
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 97.81
   },
   {
    "code": "020507",
@@ -2033,8 +2034,8 @@
    "lng": 103.372929,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 97.93
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 91.14
   },
   {
    "code": "020609",
@@ -2067,8 +2068,8 @@
    "lng": 102.959141,
    "has_boundary": true,
    "ground_elevation_m": 82.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 140.84
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 46.69
   },
   {
    "code": "020702",
@@ -2084,8 +2085,8 @@
    "lng": 102.995959,
    "has_boundary": true,
    "ground_elevation_m": 51.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 134.4
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 53.94
   },
   {
    "code": "020703",
@@ -2101,8 +2102,8 @@
    "lng": 102.836161,
    "has_boundary": true,
    "ground_elevation_m": 146.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 150.95
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 40.4
   },
   {
    "code": "020704",
@@ -2118,8 +2119,8 @@
    "lng": 102.860075,
    "has_boundary": true,
    "ground_elevation_m": 66.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 150.21
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 37.69
   },
   {
    "code": "020705",
@@ -2135,8 +2136,8 @@
    "lng": 102.79561,
    "has_boundary": true,
    "ground_elevation_m": 59.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 161.13
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 28.04
   },
   {
    "code": "020801",
@@ -2152,8 +2153,8 @@
    "lng": 103.313918,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 112.13
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 84.58
   },
   {
    "code": "020802",
@@ -2169,8 +2170,8 @@
    "lng": 103.247673,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 120.4
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 78.02
   },
   {
    "code": "020803",
@@ -2186,8 +2187,8 @@
    "lng": 103.416366,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 109.03
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 97.27
   },
   {
    "code": "020804",
@@ -2203,8 +2204,8 @@
    "lng": 103.391364,
    "has_boundary": true,
    "ground_elevation_m": 8.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 106.93
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 93.35
   },
   {
    "code": "020805",
@@ -2220,8 +2221,8 @@
    "lng": 103.437295,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 99.77
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 97.74
   },
   {
    "code": "020806",
@@ -2237,8 +2238,8 @@
    "lng": 103.410912,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 98.02
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 94.64
   },
   {
    "code": "020807",
@@ -2254,8 +2255,8 @@
    "lng": 103.259347,
    "has_boundary": true,
    "ground_elevation_m": 16.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 111.29
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 78.4
   },
   {
    "code": "020808",
@@ -2271,8 +2272,8 @@
    "lng": 103.224614,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 118.61
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 74.57
   },
   {
    "code": "020809",
@@ -2288,8 +2289,8 @@
    "lng": 103.25469,
    "has_boundary": true,
    "ground_elevation_m": 13.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 116.09
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 77.88
   },
   {
    "code": "020810",
@@ -2305,8 +2306,8 @@
    "lng": 103.197552,
    "has_boundary": true,
    "ground_elevation_m": 15.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 119.92
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 71.52
   },
   {
    "code": "020901",
@@ -2322,8 +2323,8 @@
    "lng": 102.83656,
    "has_boundary": true,
    "ground_elevation_m": 226.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 150.02
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 69.33
   },
   {
    "code": "020902",
@@ -2339,8 +2340,8 @@
    "lng": 102.926654,
    "has_boundary": true,
    "ground_elevation_m": 187.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 139.55
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 65.7
   },
   {
    "code": "020903",
@@ -2356,8 +2357,8 @@
    "lng": 102.954555,
    "has_boundary": true,
    "ground_elevation_m": 74.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 137.33
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 54.8
   },
   {
    "code": "020904",
@@ -2373,8 +2374,8 @@
    "lng": 102.782501,
    "has_boundary": true,
    "ground_elevation_m": 187.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 155.14
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 52.59
   },
   {
    "code": "020905",
@@ -2390,8 +2391,8 @@
    "lng": 102.701141,
    "has_boundary": true,
    "ground_elevation_m": 342.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 164.01
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 45.95
   },
   {
    "code": "020906",
@@ -2407,8 +2408,8 @@
    "lng": 102.762719,
    "has_boundary": true,
    "ground_elevation_m": 135.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 157.82
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 41.29
   },
   {
    "code": "020907",
@@ -2424,8 +2425,8 @@
    "lng": 102.875269,
    "has_boundary": true,
    "ground_elevation_m": 103.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 145.18
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 54.73
   },
   {
    "code": "021001",
@@ -2441,8 +2442,8 @@
    "lng": 102.59734,
    "has_boundary": true,
    "ground_elevation_m": 55.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 196.84
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 38.86
   },
   {
    "code": "021002",
@@ -2458,8 +2459,8 @@
    "lng": 102.472973,
    "has_boundary": true,
    "ground_elevation_m": 151.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 208.26
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 35.95
   },
   {
    "code": "021003",
@@ -2475,8 +2476,8 @@
    "lng": 102.524246,
    "has_boundary": true,
    "ground_elevation_m": 102.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 205.62
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 41.27
   },
   {
    "code": "021004",
@@ -2492,8 +2493,8 @@
    "lng": 102.522964,
    "has_boundary": true,
    "ground_elevation_m": 83.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 206.52
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 42.97
   },
   {
    "code": "021005",
@@ -2509,8 +2510,8 @@
    "lng": 102.521698,
    "has_boundary": true,
    "ground_elevation_m": 81.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 207.39
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 44.57
   },
   {
    "code": "021006",
@@ -2526,8 +2527,8 @@
    "lng": 102.522063,
    "has_boundary": true,
    "ground_elevation_m": 124.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 208.29
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 46.55
   },
   {
    "code": "021101",
@@ -2543,8 +2544,8 @@
    "lng": 102.523848,
    "has_boundary": true,
    "ground_elevation_m": 86.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 200.47
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 29.26
   },
   {
    "code": "021102",
@@ -2560,8 +2561,8 @@
    "lng": 102.537915,
    "has_boundary": true,
    "ground_elevation_m": 103.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 194.9
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 18.78
   },
   {
    "code": "021104",
@@ -2577,8 +2578,8 @@
    "lng": 102.621349,
    "has_boundary": true,
    "ground_elevation_m": 63.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 192.7
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 35.85
   },
   {
    "code": "021105",
@@ -2594,8 +2595,8 @@
    "lng": 102.527552,
    "has_boundary": true,
    "ground_elevation_m": 92.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 197.92
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 23.8
   },
   {
    "code": "021106",
@@ -2607,12 +2608,12 @@
    "province_code": "02",
    "province_en": "Battambang",
    "province_kh": "បាត់ដំបង",
-   "lat": null,
-   "lng": null,
+   "lat": 13.284515,
+   "lng": 102.519251,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 92.0,
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 26.03
   },
   {
    "code": "021201",
@@ -2628,8 +2629,8 @@
    "lng": 102.537481,
    "has_boundary": true,
    "ground_elevation_m": 118.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 188.2
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 2.84
   },
   {
    "code": "021202",
@@ -2645,8 +2646,8 @@
    "lng": 102.457989,
    "has_boundary": true,
    "ground_elevation_m": 88.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 198.58
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 6.2
   },
   {
    "code": "021203",
@@ -2662,8 +2663,8 @@
    "lng": 102.551189,
    "has_boundary": true,
    "ground_elevation_m": 63.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 189.29
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 7.93
   },
   {
    "code": "021204",
@@ -2679,8 +2680,8 @@
    "lng": 102.461291,
    "has_boundary": true,
    "ground_elevation_m": 95.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 199.76
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 10.31
   },
   {
    "code": "021205",
@@ -2696,8 +2697,8 @@
    "lng": 102.464132,
    "has_boundary": true,
    "ground_elevation_m": 99.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 200.58
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 13.51
   },
   {
    "code": "021206",
@@ -2713,8 +2714,8 @@
    "lng": 102.678268,
    "has_boundary": true,
    "ground_elevation_m": 43.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 177.95
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 22.12
   },
   {
    "code": "021301",
@@ -2730,8 +2731,8 @@
    "lng": 103.254348,
    "has_boundary": true,
    "ground_elevation_m": 19.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 108.41
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 79.25
   },
   {
    "code": "021302",
@@ -2747,8 +2748,8 @@
    "lng": 103.272871,
    "has_boundary": true,
    "ground_elevation_m": 24.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 104.04
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 83.73
   },
   {
    "code": "021303",
@@ -2764,8 +2765,8 @@
    "lng": 103.316488,
    "has_boundary": true,
    "ground_elevation_m": 16.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 100.41
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 87.07
   },
   {
    "code": "021304",
@@ -2781,8 +2782,8 @@
    "lng": 103.275399,
    "has_boundary": true,
    "ground_elevation_m": 35.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 102.36
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 87.1
   },
   {
    "code": "021305",
@@ -2798,8 +2799,8 @@
    "lng": 103.158607,
    "has_boundary": true,
    "ground_elevation_m": 32.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 116.5
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 71.48
   },
   {
    "code": "021306",
@@ -2815,8 +2816,8 @@
    "lng": 103.155594,
    "has_boundary": true,
    "ground_elevation_m": 83.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 114.67
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 80.33
   },
   {
    "code": "021401",
@@ -2900,8 +2901,8 @@
    "lng": 103.281828,
    "has_boundary": true,
    "ground_elevation_m": 148.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 100.96
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 93.92
   },
   {
    "code": "030101",
@@ -5650,12 +5651,12 @@
    "province_code": "04",
    "province_en": "Kampong Chhnang",
    "province_kh": "កំពង់ឆ្នាំង",
-   "lat": null,
-   "lng": null,
+   "lat": 12.21051,
+   "lng": 104.610763,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 39.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 49.26
   },
   {
    "code": "040701",
@@ -5956,12 +5957,12 @@
    "province_code": "04",
    "province_en": "Kampong Chhnang",
    "province_kh": "កំពង់ឆ្នាំង",
-   "lat": null,
-   "lng": null,
+   "lat": 12.058716,
+   "lng": 104.411681,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 78.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 51.04
   },
   {
    "code": "050101",
@@ -6823,12 +6824,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.31189,
+   "lng": 104.254183,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 80.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 79.31
   },
   {
    "code": "050701",
@@ -7214,12 +7215,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "050902",
@@ -7231,12 +7232,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "050903",
@@ -7248,12 +7249,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "050904",
@@ -7265,12 +7266,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "050905",
@@ -7282,12 +7283,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051001",
@@ -7299,12 +7300,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051002",
@@ -7316,12 +7317,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051003",
@@ -7333,12 +7334,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051004",
@@ -7350,12 +7351,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051005",
@@ -7367,12 +7368,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051006",
@@ -7384,12 +7385,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051007",
@@ -7401,12 +7402,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051008",
@@ -7418,12 +7419,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051009",
@@ -7435,12 +7436,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "051010",
@@ -7452,12 +7453,12 @@
    "province_code": "05",
    "province_en": "Kampong Speu",
    "province_kh": "កំពង់ស្ពឺ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.577698,
+   "lng": 104.143536,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 106.0,
+   "nearest_station_id": "020102",
+   "distance_to_station_km": 76.74
   },
   {
    "code": "060101",
@@ -8710,12 +8711,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "060902",
@@ -8727,12 +8728,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "060903",
@@ -8744,12 +8745,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "060904",
@@ -8761,12 +8762,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "060905",
@@ -8778,12 +8779,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "060906",
@@ -8795,12 +8796,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "060907",
@@ -8812,12 +8813,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "060908",
@@ -8829,12 +8830,12 @@
    "province_code": "06",
    "province_en": "Kampong Thom",
    "province_kh": "កំពង់ធំ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.903107,
+   "lng": 105.012184,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 23.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 94.1
   },
   {
    "code": "070101",
@@ -10376,12 +10377,12 @@
    "province_code": "07",
    "province_en": "Kampot",
    "province_kh": "កំពត",
-   "lat": null,
-   "lng": null,
+   "lat": 10.789917,
+   "lng": 104.427194,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 24.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 83.34
   },
   {
    "code": "070902",
@@ -10393,12 +10394,12 @@
    "province_code": "07",
    "province_en": "Kampot",
    "province_kh": "កំពត",
-   "lat": null,
-   "lng": null,
+   "lat": 10.789917,
+   "lng": 104.427194,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 24.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 83.34
   },
   {
    "code": "070903",
@@ -10410,12 +10411,12 @@
    "province_code": "07",
    "province_en": "Kampot",
    "province_kh": "កំពត",
-   "lat": null,
-   "lng": null,
+   "lat": 10.789917,
+   "lng": 104.427194,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 24.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 83.34
   },
   {
    "code": "080101",
@@ -12263,12 +12264,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.456512,
+   "lng": 104.941695,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 11.86
   },
   {
    "code": "081108",
@@ -12280,12 +12281,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.456512,
+   "lng": 104.941695,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 11.86
   },
   {
    "code": "081109",
@@ -12297,12 +12298,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.456512,
+   "lng": 104.941695,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 11.86
   },
   {
    "code": "081110",
@@ -12314,12 +12315,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.456512,
+   "lng": 104.941695,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 11.86
   },
   {
    "code": "081201",
@@ -12331,12 +12332,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081202",
@@ -12348,12 +12349,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081203",
@@ -12365,12 +12366,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081204",
@@ -12382,12 +12383,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081205",
@@ -12399,12 +12400,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081301",
@@ -12416,12 +12417,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081302",
@@ -12433,12 +12434,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081303",
@@ -12450,12 +12451,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081304",
@@ -12467,12 +12468,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081305",
@@ -12484,12 +12485,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081306",
@@ -12501,12 +12502,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081307",
@@ -12518,12 +12519,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081308",
@@ -12535,12 +12536,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081309",
@@ -12552,12 +12553,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081310",
@@ -12569,12 +12570,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "081311",
@@ -12586,12 +12587,12 @@
    "province_code": "08",
    "province_en": "Kandal",
    "province_kh": "កណ្ដាល",
-   "lat": null,
-   "lng": null,
+   "lat": 11.40332,
+   "lng": 105.144647,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 21.48
   },
   {
    "code": "090101",
@@ -12794,8 +12795,8 @@
    "lng": 103.032045,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 167.31
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 163.17
   },
   {
    "code": "090402",
@@ -12811,8 +12812,8 @@
    "lng": 102.979089,
    "has_boundary": true,
    "ground_elevation_m": 4.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 172.33
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 162.23
   },
   {
    "code": "090403",
@@ -12828,8 +12829,8 @@
    "lng": 103.002908,
    "has_boundary": true,
    "ground_elevation_m": 3.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 172.49
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 166.23
   },
   {
    "code": "090501",
@@ -12845,8 +12846,8 @@
    "lng": 103.033414,
    "has_boundary": true,
    "ground_elevation_m": 355.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 155.2
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 144.7
   },
   {
    "code": "090502",
@@ -12862,8 +12863,8 @@
    "lng": 103.000742,
    "has_boundary": true,
    "ground_elevation_m": 0.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 175.47
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 170.23
   },
   {
    "code": "090503",
@@ -13657,12 +13658,12 @@
    "province_code": "10",
    "province_en": "Kratie",
    "province_kh": "ក្រចេះ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.230103,
+   "lng": 106.482814,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 69.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 57.78
   },
   {
    "code": "100601",
@@ -13844,12 +13845,12 @@
    "province_code": "10",
    "province_en": "Kratie",
    "province_kh": "ក្រចេះ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.590973,
+   "lng": 106.048138,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 30.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 12.69
   },
   {
    "code": "100702",
@@ -13861,12 +13862,12 @@
    "province_code": "10",
    "province_en": "Kratie",
    "province_kh": "ក្រចេះ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.590973,
+   "lng": 106.048138,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 30.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 12.69
   },
   {
    "code": "100703",
@@ -13878,12 +13879,12 @@
    "province_code": "10",
    "province_en": "Kratie",
    "province_kh": "ក្រចេះ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.590973,
+   "lng": 106.048138,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 30.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 12.69
   },
   {
    "code": "100704",
@@ -13895,12 +13896,12 @@
    "province_code": "10",
    "province_en": "Kratie",
    "province_kh": "ក្រចេះ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.590973,
+   "lng": 106.048138,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 30.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 12.69
   },
   {
    "code": "100705",
@@ -13912,12 +13913,12 @@
    "province_code": "10",
    "province_en": "Kratie",
    "province_kh": "ក្រចេះ",
-   "lat": null,
-   "lng": null,
+   "lat": 12.590973,
+   "lng": 106.048138,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 30.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 12.69
   },
   {
    "code": "110101",
@@ -14018,8 +14019,8 @@
    "lng": 107.182063,
    "has_boundary": true,
    "ground_elevation_m": 130.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 137.86
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 131.7
   },
   {
    "code": "110202",
@@ -14035,8 +14036,8 @@
    "lng": 107.41833,
    "has_boundary": true,
    "ground_elevation_m": 141.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 162.02
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 147.45
   },
   {
    "code": "110203",
@@ -14086,8 +14087,8 @@
    "lng": 107.284119,
    "has_boundary": true,
    "ground_elevation_m": 165.0,
-   "nearest_station_id": "014901",
-   "distance_to_station_km": 152.55
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 150.69
   },
   {
    "code": "110206",
@@ -15102,12 +15103,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.507721,
+   "lng": 104.927555,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 9.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 6.2
   },
   {
    "code": "120609",
@@ -15119,12 +15120,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.507721,
+   "lng": 104.927555,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 9.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 6.2
   },
   {
    "code": "120610",
@@ -15136,12 +15137,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.507721,
+   "lng": 104.927555,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 9.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 6.2
   },
   {
    "code": "120611",
@@ -15153,12 +15154,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.507721,
+   "lng": 104.927555,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 9.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 6.2
   },
   {
    "code": "120612",
@@ -15170,12 +15171,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.507721,
+   "lng": 104.927555,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 9.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 6.2
   },
   {
    "code": "120703",
@@ -15272,12 +15273,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.624786,
+   "lng": 104.894354,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 10.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 8.19
   },
   {
    "code": "120714",
@@ -15289,12 +15290,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.624786,
+   "lng": 104.894354,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 10.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 8.19
   },
   {
    "code": "120801",
@@ -15374,12 +15375,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.597198,
+   "lng": 104.862608,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 12.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 8.78
   },
   {
    "code": "120809",
@@ -15391,12 +15392,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.597198,
+   "lng": 104.862608,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 12.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 8.78
   },
   {
    "code": "120911",
@@ -15425,12 +15426,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566101,
+   "lng": 104.738933,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 15.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 21.39
   },
   {
    "code": "120914",
@@ -15442,12 +15443,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566101,
+   "lng": 104.738933,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 15.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 21.39
   },
   {
    "code": "120915",
@@ -15459,12 +15460,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566101,
+   "lng": 104.738933,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 15.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 21.39
   },
   {
    "code": "120916",
@@ -15476,12 +15477,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566101,
+   "lng": 104.738933,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 15.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 21.39
   },
   {
    "code": "120917",
@@ -15493,12 +15494,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566101,
+   "lng": 104.738933,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 15.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 21.39
   },
   {
    "code": "120918",
@@ -15510,12 +15511,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566101,
+   "lng": 104.738933,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 15.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 21.39
   },
   {
    "code": "121001",
@@ -15612,12 +15613,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.649902,
+   "lng": 104.908807,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 10.08
   },
   {
    "code": "121007",
@@ -15629,12 +15630,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.649902,
+   "lng": 104.908807,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 10.08
   },
   {
    "code": "121008",
@@ -15646,12 +15647,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.649902,
+   "lng": 104.908807,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 10.08
   },
   {
    "code": "121101",
@@ -15833,12 +15834,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121302",
@@ -15850,12 +15851,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121303",
@@ -15867,12 +15868,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121304",
@@ -15884,12 +15885,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121305",
@@ -15901,12 +15902,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121306",
@@ -15918,12 +15919,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121307",
@@ -15935,12 +15936,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121401",
@@ -15952,12 +15953,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121402",
@@ -15969,12 +15970,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121403",
@@ -15986,12 +15987,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121404",
@@ -16003,12 +16004,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121405",
@@ -16020,12 +16021,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121406",
@@ -16037,12 +16038,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "121407",
@@ -16054,12 +16055,12 @@
    "province_code": "12",
    "province_en": "Phnom Penh",
    "province_kh": "រាជធានីភ្នំពេញ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.579224,
+   "lng": 104.884307,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 8.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 5.84
   },
   {
    "code": "130101",
@@ -18417,12 +18418,12 @@
    "province_code": "14",
    "province_en": "Prey Veng",
    "province_kh": "ព្រៃវែង",
-   "lat": null,
-   "lng": null,
+   "lat": 11.476898,
+   "lng": 105.337244,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "019806",
+   "distance_to_station_km": 25.01
   },
   {
    "code": "141104",
@@ -18502,12 +18503,12 @@
    "province_code": "14",
    "province_en": "Prey Veng",
    "province_kh": "ព្រៃវែង",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566803,
+   "lng": 105.180914,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 5.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 26.76
   },
   {
    "code": "141110",
@@ -18519,12 +18520,12 @@
    "province_code": "14",
    "province_en": "Prey Veng",
    "province_kh": "ព្រៃវែង",
-   "lat": null,
-   "lng": null,
+   "lat": 11.566803,
+   "lng": 105.180914,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 5.0,
+   "nearest_station_id": "033401",
+   "distance_to_station_km": 26.76
   },
   {
    "code": "141201",
@@ -19628,8 +19629,8 @@
    "lng": 103.177745,
    "has_boundary": true,
    "ground_elevation_m": 506.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 123.91
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 120.91
   },
   {
    "code": "150602",
@@ -19645,8 +19646,8 @@
    "lng": 103.271397,
    "has_boundary": true,
    "ground_elevation_m": 160.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 103.12
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 100.35
   },
   {
    "code": "150603",
@@ -19662,8 +19663,8 @@
    "lng": 102.97352,
    "has_boundary": true,
    "ground_elevation_m": 300.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 138.83
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 93.92
   },
   {
    "code": "150604",
@@ -19696,8 +19697,8 @@
    "lng": 102.811821,
    "has_boundary": true,
    "ground_elevation_m": 771.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 157.79
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 93.64
   },
   {
    "code": "150701",
@@ -19709,12 +19710,12 @@
    "province_code": "15",
    "province_en": "Pursat",
    "province_kh": "ពោធិ៍សាត់",
-   "lat": null,
-   "lng": null,
+   "lat": 12.427216,
+   "lng": 104.070714,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 160.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 22.56
   },
   {
    "code": "150702",
@@ -19726,12 +19727,12 @@
    "province_code": "15",
    "province_en": "Pursat",
    "province_kh": "ពោធិ៍សាត់",
-   "lat": null,
-   "lng": null,
+   "lat": 12.427216,
+   "lng": 104.070714,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 160.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 22.56
   },
   {
    "code": "160101",
@@ -19747,8 +19748,8 @@
    "lng": 107.270401,
    "has_boundary": true,
    "ground_elevation_m": 148.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 147.04
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 99.54
   },
   {
    "code": "160103",
@@ -19764,8 +19765,8 @@
    "lng": 107.368012,
    "has_boundary": true,
    "ground_elevation_m": 268.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 160.37
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 107.1
   },
   {
    "code": "160104",
@@ -19781,8 +19782,8 @@
    "lng": 107.240673,
    "has_boundary": true,
    "ground_elevation_m": 113.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 146.14
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 94.33
   },
   {
    "code": "160201",
@@ -19798,8 +19799,8 @@
    "lng": 107.032724,
    "has_boundary": true,
    "ground_elevation_m": 255.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 117.9
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 85.89
   },
   {
    "code": "160202",
@@ -19815,8 +19816,8 @@
    "lng": 106.983439,
    "has_boundary": true,
    "ground_elevation_m": 323.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 113.79
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 77.26
   },
   {
    "code": "160203",
@@ -19832,8 +19833,8 @@
    "lng": 107.042668,
    "has_boundary": true,
    "ground_elevation_m": 372.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 119.86
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 83.3
   },
   {
    "code": "160204",
@@ -19849,8 +19850,8 @@
    "lng": 106.980112,
    "has_boundary": true,
    "ground_elevation_m": 314.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 113.77
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 76.02
   },
   {
    "code": "160301",
@@ -19866,8 +19867,8 @@
    "lng": 107.179617,
    "has_boundary": true,
    "ground_elevation_m": 281.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 135.28
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 94.01
   },
   {
    "code": "160302",
@@ -19883,8 +19884,8 @@
    "lng": 107.257152,
    "has_boundary": true,
    "ground_elevation_m": 256.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 144.04
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 100.62
   },
   {
    "code": "160303",
@@ -19900,8 +19901,8 @@
    "lng": 107.180603,
    "has_boundary": true,
    "ground_elevation_m": 314.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 134.17
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 97.6
   },
   {
    "code": "160304",
@@ -19917,8 +19918,8 @@
    "lng": 107.139076,
    "has_boundary": true,
    "ground_elevation_m": 237.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 129.16
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 96.22
   },
   {
    "code": "160305",
@@ -19934,8 +19935,8 @@
    "lng": 107.243587,
    "has_boundary": true,
    "ground_elevation_m": 285.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 140.31
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 106.45
   },
   {
    "code": "160306",
@@ -19951,8 +19952,8 @@
    "lng": 107.11216,
    "has_boundary": true,
    "ground_elevation_m": 335.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 127.38
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 89.4
   },
   {
    "code": "160401",
@@ -19968,8 +19969,8 @@
    "lng": 106.810661,
    "has_boundary": true,
    "ground_elevation_m": 99.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 94.75
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 94.24
   },
   {
    "code": "160402",
@@ -20002,8 +20003,8 @@
    "lng": 106.911958,
    "has_boundary": true,
    "ground_elevation_m": 149.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 105.74
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 72.49
   },
   {
    "code": "160404",
@@ -20019,8 +20020,8 @@
    "lng": 106.822793,
    "has_boundary": true,
    "ground_elevation_m": 175.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 95.93
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 66.58
   },
   {
    "code": "160405",
@@ -20036,8 +20037,8 @@
    "lng": 106.79506,
    "has_boundary": true,
    "ground_elevation_m": 115.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 91.51
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 73.73
   },
   {
    "code": "160406",
@@ -20053,8 +20054,8 @@
    "lng": 106.618999,
    "has_boundary": true,
    "ground_elevation_m": 96.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 72.94
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 60.52
   },
   {
    "code": "160501",
@@ -20070,8 +20071,8 @@
    "lng": 106.981472,
    "has_boundary": true,
    "ground_elevation_m": 123.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 113.41
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 106.58
   },
   {
    "code": "160502",
@@ -20087,8 +20088,8 @@
    "lng": 107.094204,
    "has_boundary": true,
    "ground_elevation_m": 146.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 123.94
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 104.98
   },
   {
    "code": "160503",
@@ -20104,8 +20105,8 @@
    "lng": 106.972425,
    "has_boundary": true,
    "ground_elevation_m": 119.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 110.93
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 83.78
   },
   {
    "code": "160504",
@@ -20121,8 +20122,8 @@
    "lng": 106.961939,
    "has_boundary": true,
    "ground_elevation_m": 162.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 110.28
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 79.97
   },
   {
    "code": "160505",
@@ -20138,8 +20139,8 @@
    "lng": 106.964951,
    "has_boundary": true,
    "ground_elevation_m": 111.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 109.74
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 88.32
   },
   {
    "code": "160506",
@@ -20155,8 +20156,8 @@
    "lng": 107.251302,
    "has_boundary": true,
    "ground_elevation_m": 141.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 140.97
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 118.63
   },
   {
    "code": "160601",
@@ -20172,8 +20173,8 @@
    "lng": 106.933866,
    "has_boundary": true,
    "ground_elevation_m": 228.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 109.37
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 70.66
   },
   {
    "code": "160602",
@@ -20189,8 +20190,8 @@
    "lng": 107.054746,
    "has_boundary": true,
    "ground_elevation_m": 305.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 127.1
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 74.92
   },
   {
    "code": "160603",
@@ -20206,8 +20207,8 @@
    "lng": 107.098063,
    "has_boundary": true,
    "ground_elevation_m": 335.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 126.57
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 86.25
   },
   {
    "code": "160604",
@@ -20223,8 +20224,8 @@
    "lng": 106.94602,
    "has_boundary": true,
    "ground_elevation_m": 150.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 113.42
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 66.76
   },
   {
    "code": "160605",
@@ -20240,8 +20241,8 @@
    "lng": 106.998279,
    "has_boundary": true,
    "ground_elevation_m": 283.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 117.71
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 73.5
   },
   {
    "code": "160606",
@@ -20257,8 +20258,8 @@
    "lng": 107.12739,
    "has_boundary": true,
    "ground_elevation_m": 224.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 131.44
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 85.81
   },
   {
    "code": "160607",
@@ -20274,8 +20275,8 @@
    "lng": 107.065786,
    "has_boundary": true,
    "ground_elevation_m": 304.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 125.84
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 78.52
   },
   {
    "code": "160701",
@@ -20291,8 +20292,8 @@
    "lng": 107.356661,
    "has_boundary": true,
    "ground_elevation_m": 152.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 152.22
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 126.46
   },
   {
    "code": "160702",
@@ -20308,8 +20309,8 @@
    "lng": 107.313436,
    "has_boundary": true,
    "ground_elevation_m": 222.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 148.7
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 109.4
   },
   {
    "code": "160703",
@@ -20325,8 +20326,8 @@
    "lng": 107.53292,
    "has_boundary": true,
    "ground_elevation_m": 204.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 171.64
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 133.67
   },
   {
    "code": "160704",
@@ -20342,8 +20343,8 @@
    "lng": 107.454308,
    "has_boundary": true,
    "ground_elevation_m": 161.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 162.75
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 135.04
   },
   {
    "code": "160705",
@@ -20359,8 +20360,8 @@
    "lng": 107.430971,
    "has_boundary": true,
    "ground_elevation_m": 117.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 162.32
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 118.63
   },
   {
    "code": "160706",
@@ -20376,8 +20377,8 @@
    "lng": 107.353183,
    "has_boundary": true,
    "ground_elevation_m": 180.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 153.75
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 111.31
   },
   {
    "code": "160707",
@@ -20393,8 +20394,8 @@
    "lng": 107.541003,
    "has_boundary": true,
    "ground_elevation_m": 191.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 172.01
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 140.88
   },
   {
    "code": "160801",
@@ -20410,8 +20411,8 @@
    "lng": 107.257775,
    "has_boundary": true,
    "ground_elevation_m": 665.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 165.32
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 96.16
   },
   {
    "code": "160802",
@@ -20427,8 +20428,8 @@
    "lng": 107.086976,
    "has_boundary": true,
    "ground_elevation_m": 469.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 144.18
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 76.16
   },
   {
    "code": "160901",
@@ -20444,8 +20445,8 @@
    "lng": 106.875125,
    "has_boundary": true,
    "ground_elevation_m": 123.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 108.8
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 56.85
   },
   {
    "code": "160903",
@@ -20461,8 +20462,8 @@
    "lng": 106.70925,
    "has_boundary": true,
    "ground_elevation_m": 96.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 88.42
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 46.97
   },
   {
    "code": "160904",
@@ -20478,8 +20479,8 @@
    "lng": 106.908206,
    "has_boundary": true,
    "ground_elevation_m": 109.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 113.43
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 59.02
   },
   {
    "code": "160905",
@@ -20495,8 +20496,8 @@
    "lng": 106.971943,
    "has_boundary": true,
    "ground_elevation_m": 321.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 132.55
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 63.57
   },
   {
    "code": "160906",
@@ -20512,8 +20513,8 @@
    "lng": 106.982057,
    "has_boundary": true,
    "ground_elevation_m": 126.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 122.63
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 65.51
   },
   {
    "code": "160907",
@@ -20529,8 +20530,8 @@
    "lng": 106.873713,
    "has_boundary": true,
    "ground_elevation_m": 156.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 120.67
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 52.48
   },
   {
    "code": "160908",
@@ -20546,8 +20547,8 @@
    "lng": 106.68881,
    "has_boundary": true,
    "ground_elevation_m": 111.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 91.94
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 37.62
   },
   {
    "code": "160909",
@@ -20563,8 +20564,8 @@
    "lng": 106.814965,
    "has_boundary": true,
    "ground_elevation_m": 106.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 101.06
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 53.0
   },
   {
    "code": "160910",
@@ -20580,8 +20581,8 @@
    "lng": 106.792072,
    "has_boundary": true,
    "ground_elevation_m": 230.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 114.25
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 43.81
   },
   {
    "code": "170101",
@@ -21073,8 +21074,8 @@
    "lng": 103.465302,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 143.61
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 123.54
   },
   {
    "code": "170602",
@@ -21090,8 +21091,8 @@
    "lng": 103.43154,
    "has_boundary": true,
    "ground_elevation_m": 11.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 141.43
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 117.52
   },
   {
    "code": "170603",
@@ -21107,8 +21108,8 @@
    "lng": 103.43262,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 138.3
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 115.48
   },
   {
    "code": "170604",
@@ -21124,8 +21125,8 @@
    "lng": 103.586184,
    "has_boundary": true,
    "ground_elevation_m": 23.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 143.27
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 138.56
   },
   {
    "code": "170605",
@@ -21141,8 +21142,8 @@
    "lng": 103.509705,
    "has_boundary": true,
    "ground_elevation_m": 14.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 137.57
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 125.24
   },
   {
    "code": "170606",
@@ -21158,8 +21159,8 @@
    "lng": 103.439913,
    "has_boundary": true,
    "ground_elevation_m": 9.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 127.3
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 109.41
   },
   {
    "code": "170607",
@@ -21175,8 +21176,8 @@
    "lng": 103.516065,
    "has_boundary": true,
    "ground_elevation_m": 18.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 147.38
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 132.5
   },
   {
    "code": "170608",
@@ -21192,8 +21193,8 @@
    "lng": 103.540653,
    "has_boundary": true,
    "ground_elevation_m": 17.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 138.29
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 129.68
   },
   {
    "code": "170609",
@@ -21209,8 +21210,8 @@
    "lng": 103.489151,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 132.13
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 119.07
   },
   {
    "code": "170610",
@@ -21226,8 +21227,8 @@
    "lng": 103.415234,
    "has_boundary": true,
    "ground_elevation_m": 12.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 146.78
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 119.05
   },
   {
    "code": "170701",
@@ -21362,8 +21363,8 @@
    "lng": 103.527916,
    "has_boundary": true,
    "ground_elevation_m": 7.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 114.98
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 114.88
   },
   {
    "code": "170710",
@@ -21396,8 +21397,8 @@
    "lng": 103.549489,
    "has_boundary": true,
    "ground_elevation_m": 10.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 127.21
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 124.1
   },
   {
    "code": "170712",
@@ -21596,12 +21597,12 @@
    "province_code": "17",
    "province_en": "Siemreap",
    "province_kh": "សៀមរាប",
-   "lat": null,
-   "lng": null,
+   "lat": 13.275208,
+   "lng": 103.973083,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 9.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 81.95
   },
   {
    "code": "171001",
@@ -21991,8 +21992,8 @@
    "lng": 103.529225,
    "has_boundary": true,
    "ground_elevation_m": 20.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 159.72
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 142.45
   },
   {
    "code": "171202",
@@ -22008,8 +22009,8 @@
    "lng": 103.489154,
    "has_boundary": true,
    "ground_elevation_m": 20.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 163.48
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 140.34
   },
   {
    "code": "171203",
@@ -22025,8 +22026,8 @@
    "lng": 103.461148,
    "has_boundary": true,
    "ground_elevation_m": 16.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 154.31
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 130.25
   },
   {
    "code": "171204",
@@ -22042,8 +22043,8 @@
    "lng": 103.556886,
    "has_boundary": true,
    "ground_elevation_m": 24.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 150.24
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 139.4
   },
   {
    "code": "171205",
@@ -22059,8 +22060,8 @@
    "lng": 103.448779,
    "has_boundary": true,
    "ground_elevation_m": 18.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 163.18
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 135.18
   },
   {
    "code": "171206",
@@ -22076,8 +22077,8 @@
    "lng": 103.63465,
    "has_boundary": true,
    "ground_elevation_m": 33.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 159.89
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 154.86
   },
   {
    "code": "171301",
@@ -22259,12 +22260,12 @@
    "province_code": "17",
    "province_en": "Siemreap",
    "province_kh": "សៀមរាប",
-   "lat": null,
-   "lng": null,
+   "lat": 13.375519,
+   "lng": 104.30843,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 66.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 89.51
   },
   {
    "code": "171502",
@@ -22276,12 +22277,12 @@
    "province_code": "17",
    "province_en": "Siemreap",
    "province_kh": "សៀមរាប",
-   "lat": null,
-   "lng": null,
+   "lat": 13.375519,
+   "lng": 104.30843,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 66.0,
+   "nearest_station_id": "020106",
+   "distance_to_station_km": 89.51
   },
   {
    "code": "180101",
@@ -22514,12 +22515,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.770874,
+   "lng": 103.819585,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 1.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 142.75
   },
   {
    "code": "180301",
@@ -22667,12 +22668,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.996704,
+   "lng": 103.88329,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 128.71
   },
   {
    "code": "180502",
@@ -22684,12 +22685,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.996704,
+   "lng": 103.88329,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 128.71
   },
   {
    "code": "180601",
@@ -22701,12 +22702,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.996704,
+   "lng": 103.88329,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 128.71
   },
   {
    "code": "180602",
@@ -22718,12 +22719,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.996704,
+   "lng": 103.88329,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 128.71
   },
   {
    "code": "180603",
@@ -22735,12 +22736,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.996704,
+   "lng": 103.88329,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 128.71
   },
   {
    "code": "180604",
@@ -22752,12 +22753,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.996704,
+   "lng": 103.88329,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 128.71
   },
   {
    "code": "180605",
@@ -22769,12 +22770,12 @@
    "province_code": "18",
    "province_en": "Sihanoukville",
    "province_kh": "ព្រះសីហនុ",
-   "lat": null,
-   "lng": null,
+   "lat": 10.996704,
+   "lng": 103.88329,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 4.0,
+   "nearest_station_id": "033402",
+   "distance_to_station_km": 128.71
   },
   {
    "code": "190101",
@@ -22875,8 +22876,8 @@
    "lng": 106.380152,
    "has_boundary": true,
    "ground_elevation_m": 106.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 49.09
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 48.94
   },
   {
    "code": "190107",
@@ -22892,8 +22893,8 @@
    "lng": 106.531457,
    "has_boundary": true,
    "ground_elevation_m": 112.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 67.14
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 43.86
   },
   {
    "code": "190201",
@@ -23028,8 +23029,8 @@
    "lng": 106.169382,
    "has_boundary": true,
    "ground_elevation_m": 93.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 79.62
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 26.14
   },
   {
    "code": "190302",
@@ -23045,8 +23046,8 @@
    "lng": 106.504345,
    "has_boundary": true,
    "ground_elevation_m": 95.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 78.9
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 18.29
   },
   {
    "code": "190303",
@@ -23062,8 +23063,8 @@
    "lng": 106.52041,
    "has_boundary": true,
    "ground_elevation_m": 277.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 105.32
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 25.19
   },
   {
    "code": "190304",
@@ -23079,8 +23080,8 @@
    "lng": 106.242814,
    "has_boundary": true,
    "ground_elevation_m": 88.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 56.54
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 23.73
   },
   {
    "code": "190305",
@@ -23096,8 +23097,8 @@
    "lng": 106.255056,
    "has_boundary": true,
    "ground_elevation_m": 82.0,
-   "nearest_station_id": "014501",
-   "distance_to_station_km": 92.07
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 25.66
   },
   {
    "code": "190401",
@@ -23313,12 +23314,12 @@
    "province_code": "19",
    "province_en": "Stung Treng",
    "province_kh": "ស្ទឹងត្រែង",
-   "lat": null,
-   "lng": null,
+   "lat": 13.853912,
+   "lng": 106.339885,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 83.0,
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 29.51
   },
   {
    "code": "190602",
@@ -23330,12 +23331,12 @@
    "province_code": "19",
    "province_en": "Stung Treng",
    "province_kh": "ស្ទឹងត្រែង",
-   "lat": null,
-   "lng": null,
+   "lat": 13.853912,
+   "lng": 106.339885,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 83.0,
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 29.51
   },
   {
    "code": "190603",
@@ -23347,12 +23348,12 @@
    "province_code": "19",
    "province_en": "Stung Treng",
    "province_kh": "ស្ទឹងត្រែង",
-   "lat": null,
-   "lng": null,
+   "lat": 13.853912,
+   "lng": 106.339885,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 83.0,
+   "nearest_station_id": "430102",
+   "distance_to_station_km": 29.51
   },
   {
    "code": "200103",
@@ -26513,8 +26514,8 @@
    "lng": 103.135505,
    "has_boundary": true,
    "ground_elevation_m": 74.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 216.77
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 147.07
   },
   {
    "code": "220202",
@@ -26530,8 +26531,8 @@
    "lng": 103.309904,
    "has_boundary": true,
    "ground_elevation_m": 54.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 189.55
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 140.39
   },
   {
    "code": "220203",
@@ -26547,8 +26548,8 @@
    "lng": 103.369563,
    "has_boundary": true,
    "ground_elevation_m": 59.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 209.18
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 164.92
   },
   {
    "code": "220204",
@@ -26564,8 +26565,8 @@
    "lng": 103.262685,
    "has_boundary": true,
    "ground_elevation_m": 61.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 210.72
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 154.97
   },
   {
    "code": "220301",
@@ -26581,8 +26582,8 @@
    "lng": 103.511806,
    "has_boundary": true,
    "ground_elevation_m": 27.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 168.16
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 146.48
   },
   {
    "code": "220302",
@@ -26615,8 +26616,8 @@
    "lng": 103.467453,
    "has_boundary": true,
    "ground_elevation_m": 27.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 180.82
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 151.17
   },
   {
    "code": "220304",
@@ -26632,8 +26633,8 @@
    "lng": 103.606788,
    "has_boundary": true,
    "ground_elevation_m": 45.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 176.62
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 163.42
   },
   {
    "code": "220401",
@@ -26649,8 +26650,8 @@
    "lng": 103.474331,
    "has_boundary": true,
    "ground_elevation_m": 49.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 200.32
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 168.06
   },
   {
    "code": "220402",
@@ -26666,8 +26667,8 @@
    "lng": 103.447332,
    "has_boundary": true,
    "ground_elevation_m": 39.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 192.6
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 158.65
   },
   {
    "code": "220403",
@@ -26683,8 +26684,8 @@
    "lng": 103.670063,
    "has_boundary": true,
    "ground_elevation_m": 64.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 196.87
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 185.11
   },
   {
    "code": "220404",
@@ -26700,8 +26701,8 @@
    "lng": 103.540396,
    "has_boundary": true,
    "ground_elevation_m": 43.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 190.38
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 166.82
   },
   {
    "code": "220405",
@@ -26717,8 +26718,8 @@
    "lng": 103.678906,
    "has_boundary": true,
    "ground_elevation_m": 180.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 213.41
+   "nearest_station_id": "550106",
+   "distance_to_station_km": 198.85
   },
   {
    "code": "220501",
@@ -26921,8 +26922,8 @@
    "lng": 102.618637,
    "has_boundary": true,
    "ground_elevation_m": 646.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 174.44
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 24.78
   },
   {
    "code": "240102",
@@ -26938,8 +26939,8 @@
    "lng": 102.694748,
    "has_boundary": true,
    "ground_elevation_m": 189.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 166.26
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 28.82
   },
   {
    "code": "240103",
@@ -26955,8 +26956,8 @@
    "lng": 102.579765,
    "has_boundary": true,
    "ground_elevation_m": 649.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 178.51
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 24.47
   },
   {
    "code": "240104",
@@ -26972,8 +26973,8 @@
    "lng": 102.54625,
    "has_boundary": true,
    "ground_elevation_m": 548.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 182.1
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 24.23
   },
   {
    "code": "240201",
@@ -26989,8 +26990,8 @@
    "lng": 102.541121,
    "has_boundary": true,
    "ground_elevation_m": 101.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 186.66
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 1.89
   },
   {
    "code": "240202",
@@ -27006,8 +27007,8 @@
    "lng": 102.624991,
    "has_boundary": true,
    "ground_elevation_m": 68.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 179.23
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 10.08
   },
   {
    "code": "240203",
@@ -27023,8 +27024,8 @@
    "lng": 102.624502,
    "has_boundary": true,
    "ground_elevation_m": 142.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 176.4
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 12.55
   },
   {
    "code": "240204",
@@ -27040,8 +27041,8 @@
    "lng": 102.688595,
    "has_boundary": true,
    "ground_elevation_m": 87.0,
-   "nearest_station_id": "020106",
-   "distance_to_station_km": 171.34
+   "nearest_station_id": "550107",
+   "distance_to_station_km": 16.42
   },
   {
    "code": "250101",
@@ -27614,12 +27615,12 @@
    "province_code": "25",
    "province_en": "Tboung Khmum",
    "province_kh": "ត្បូងឃ្មុំ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.908112,
+   "lng": 106.222152,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 53.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 67.49
   },
   {
    "code": "250316",
@@ -27631,12 +27632,12 @@
    "province_code": "25",
    "province_en": "Tboung Khmum",
    "province_kh": "ត្បូងឃ្មុំ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.908112,
+   "lng": 106.222152,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 53.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 67.49
   },
   {
    "code": "250317",
@@ -27648,12 +27649,12 @@
    "province_code": "25",
    "province_en": "Tboung Khmum",
    "province_kh": "ត្បូងឃ្មុំ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.908112,
+   "lng": 106.222152,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 53.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 67.49
   },
   {
    "code": "250318",
@@ -27665,12 +27666,12 @@
    "province_code": "25",
    "province_en": "Tboung Khmum",
    "province_kh": "ត្បូងឃ្មុំ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.908112,
+   "lng": 106.222152,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 53.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 67.49
   },
   {
    "code": "250319",
@@ -27682,12 +27683,12 @@
    "province_code": "25",
    "province_en": "Tboung Khmum",
    "province_kh": "ត្បូងឃ្មុំ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.908112,
+   "lng": 106.222152,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 53.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 67.49
   },
   {
    "code": "250320",
@@ -27699,12 +27700,12 @@
    "province_code": "25",
    "province_en": "Tboung Khmum",
    "province_kh": "ត្បូងឃ្មុំ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.908112,
+   "lng": 106.222152,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 53.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 67.49
   },
   {
    "code": "250321",
@@ -27716,12 +27717,12 @@
    "province_code": "25",
    "province_en": "Tboung Khmum",
    "province_kh": "ត្បូងឃ្មុំ",
-   "lat": null,
-   "lng": null,
+   "lat": 11.908112,
+   "lng": 106.222152,
    "has_boundary": false,
-   "ground_elevation_m": null,
-   "nearest_station_id": null,
-   "distance_to_station_km": null
+   "ground_elevation_m": 53.0,
+   "nearest_station_id": "014901",
+   "distance_to_station_km": 67.49
   },
   {
    "code": "250401",

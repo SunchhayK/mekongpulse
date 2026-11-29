@@ -1,4 +1,4 @@
-"""Tests for 8-station MRC roster, GloFAS baselines, gazetteer assignment, and Firestore indexes."""
+"""Tests for 11-station MRC roster, GloFAS baselines, gazetteer assignment, and Firestore indexes."""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ import json
 from pathlib import Path
 
 from mekong_shared.config import DATA_DIR_DEFAULT, PROJECTS_ROOT
+from mekong_shared.spatial import _haversine_km
 from mekong_shared.stations import load_stations
 
 
-def test_stations_roster_has_eight_live_cambodian_gauges():
+def test_stations_roster_has_eleven_live_cambodian_gauges():
     load_stations.cache_clear()
     stations = load_stations(str(DATA_DIR_DEFAULT))
     expected_ids = {
@@ -21,6 +22,9 @@ def test_stations_roster_has_eight_live_cambodian_gauges():
         "020106",  # Kampong Luong
         "033401",  # Chaktomuk
         "033402",  # Koh Khel
+        "430102",  # Siempang
+        "550106",  # Kamrieng
+        "550107",  # Phnom Koy
     }
     assert set(stations.keys()) == expected_ids
     for st in stations.values():
@@ -34,6 +38,26 @@ def test_stations_roster_has_eight_live_cambodian_gauges():
         assert st.glofas_p95_m3s is not None
         assert st.glofas_p99_m3s is not None
         assert 0 < st.glofas_p50_m3s < st.glofas_p90_m3s < st.glofas_p95_m3s < st.glofas_p99_m3s
+
+    assert stations["430102"].fallback_id == "014501"
+    assert stations["430102"].alarm_stage_m == 11.5
+    assert stations["430102"].flood_stage_m == 12.5
+    assert stations["550106"].fallback_id == "550107"
+    assert stations["550106"].alarm_stage_m == 5.0
+    assert stations["550106"].flood_stage_m == 6.0
+    assert stations["550107"].fallback_id == "550106"
+    assert stations["550107"].alarm_stage_m == 5.0
+    assert stations["550107"].flood_stage_m == 6.0
+
+
+def test_koh_khel_glofas_cell_snapped_to_bassac_mainstem():
+    """FR-01: Koh Khel (033402) GloFAS cell tracks the Chaktomuk/Mekong mainstem wave (<=20 km, p50>=500)."""
+    load_stations.cache_clear()
+    st = load_stations(str(DATA_DIR_DEFAULT))["033402"]
+    assert st.glofas_lat is not None and st.glofas_lng is not None
+    dist_km = _haversine_km(11.242, 105.036, st.glofas_lat, st.glofas_lng)
+    assert dist_km <= 20.0, f"Koh Khel GloFAS cell is {dist_km:.2f} km away (>20 km)"
+    assert st.glofas_p50_m3s is not None and st.glofas_p50_m3s >= 500.0
 
 
 def test_gazetteer_communes_assigned_across_expanded_stations():

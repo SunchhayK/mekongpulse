@@ -2,6 +2,26 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.24.0] — 2026-11-29
+
+Expanded Cambodia's live hydrological gauge network to 11 MRC stations, eliminated all 117 unscorable post-2018 communes via district/province centroid and DEM elevation backfilling, fixed DEM zero-gauge lookup and watershed/coastal corridor gating in the risk classifier, and hardened telemetry failover with 7-day rolling offset refreshes and a 72-hour cache staleness cap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.17.0, `backend` — 0.11.0, `bot` — 0.9.0, `frontend` — 0.17.0.
+
+### Added
+
+- `shared` — 0.17.0 (`data/stations.json`, `scripts/build_gazetteer.py`, `data/commune_gazetteer_2025.json`):
+  - Added 3 live Cambodian MRC stations — Siempang (`430102`, Sekong), Kamrieng (`550106`, Stung Kamrieng), and Phnom Koy (`550107`, Stung Koy) — with empirical 1984–2025 GloFAS v4 discharge percentiles, and snapped Koh Khel (`033402`) to the Chaktomuk/Mekong mainstem GloFAS cell (`11.175, 105.175`, `p50=7463.5 m³/s`, documenting the GloFAS v4 LISFLOOD D8 bifurcation limitation).
+  - Backfilled all 117 post-2018 polygonless communes with district/province representative centroids (`has_boundary: false`), nearest-station assignments across all 11 stations, and Copernicus DEM GLO-90 ground elevations (`1,661/1,661` scorable communes).
+  - Added `get_failover_offset_updated_at()` across `Repository`, `MemoryRepository`, `PostgresRepository`, and `FirestoreRepository`.
+
+### Changed
+
+- `shared` — 0.17.0 (`risk.py`, `pipeline.py`, `evidence.py`, `adk_tools.py`, `bulletin.py`, `stations.py`):
+  - Replaced hardcoded 3-station `_ZERO_GAUGE` dict in `risk.py` with live lookup from `stations.json` (enabling DEM inundation for Neak Luong `019806`, Stung Treng `014501`, and Kratie `014901` while respecting `null` datums).
+  - Added watershed/corridor gating (`COASTAL_PROVINCES` + `RIVER_INFLUENCE_MAX_KM = 80.0`) so Gulf of Thailand coastal provinces and communes beyond 80 km from a river gauge skip fluvial river-stage and GloFAS/Flood Hub alerts while keeping local rainfall / `LOCAL_FLASH_FLOOD` rules active.
+  - Updated `Pipeline._refresh_offsets()` to recompute persisted failover offsets older than 7 days, capped cached station fallback at 72 hours with accurate `staleness_minutes`, passed roster `fallback_alarm_stage_m`/`fallback_flood_stage_m` on all on-demand `mrc.fetch_station()` calls (`pipeline.py`, `evidence.py`, `adk_tools.py`), and updated `get_station_telemetry` description and Khmer bulletin station maps for all 11 stations.
+
 ## [0.23.0] — 2026-11-29
 
 Added an interactive commune geographic state & satellite flood-extent view powered by Google Earth Engine (Sentinel-1 SAR all-weather flood detection, Google Dynamic World 10m surface water/flooded vegetation, and Sentinel-2 Harmonized recent optical imagery) clipped to each commune's official boundary polygon over a Google Maps satellite/hybrid basemap. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

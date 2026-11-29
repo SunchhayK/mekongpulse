@@ -193,7 +193,16 @@ async def test_callback_routing(service, repo):
 
 
 async def test_risk_stationless_commune_is_graceful(service):
-    orphan = next(c for c in service.pipeline.gazetteer.all_communes() if not c.nearest_station_id)
+    from mekong_shared.models import Commune
+
+    orphan = Commune(
+        code="999001",
+        name_kh="ឃុំសាកល្បង",
+        name_en="Orphan Test",
+        nearest_station_id=None,
+        distance_to_station_km=None,
+    )
+    await service.repo.seed_communes([orphan])
     reply = await service.risk("1", orphan.code)
     assert "No station telemetry" in reply.text
 

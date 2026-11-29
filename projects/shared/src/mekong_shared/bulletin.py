@@ -108,12 +108,18 @@ _RIVER_KH = {
     "bassac": "បាសាក់",
     "tonlesap": "ទន្លេសាប",
     "tonle sap": "ទន្លេសាប",
+    "sekong": "សេកុង",
+    "stung kamrieng": "ស្ទឹងកំរៀង",
+    "stung koy": "ស្ទឹងកុយ",
 }
 _RIVER_EN = {
     "mekong": "Mekong",
     "bassac": "Bassac",
     "tonlesap": "Tonle Sap",
     "tonle sap": "Tonle Sap",
+    "sekong": "Sekong",
+    "stung kamrieng": "Stung Kamrieng",
+    "stung koy": "Stung Koy",
 }
 
 _STATION_KH_BY_ID = {
@@ -125,6 +131,9 @@ _STATION_KH_BY_ID = {
     "020106": "កំពង់លួង",
     "033401": "ចតុមុខ",
     "033402": "កោះខែល",
+    "430102": "សៀមប៉ាង",
+    "550106": "កំរៀង",
+    "550107": "ភ្នំកុយ",
 }
 _STATION_KH_BY_NAME = {
     "stung treng": "ស្ទឹងត្រែង",
@@ -137,6 +146,9 @@ _STATION_KH_BY_NAME = {
     "kompong luong": "កំពង់លួង",
     "chaktomuk": "ចតុមុខ",
     "koh khel": "កោះខែល",
+    "siempang": "សៀមប៉ាង",
+    "kamrieng": "កំរៀង",
+    "phnom koy": "ភ្នំកុយ",
 }
 
 _KH_ORDINALS = ("ទីមួយ", "ទីពីរ", "ទីបី", "ទីបួន")

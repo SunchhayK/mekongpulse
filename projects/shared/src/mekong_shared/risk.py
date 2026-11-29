@@ -14,6 +14,7 @@ import math
 from datetime import date, datetime, timedelta, timezone
 
 from .confidence import compute_confidence, day_horizon_confidence
+from .config import DATA_DIR_DEFAULT
 from .models import (
     Commune,
     CommuneCalibration,
@@ -26,6 +27,7 @@ from .models import (
     StationSnapshot,
     WeatherSnapshot,
 )
+from .stations import load_stations
 
 # Thresholds (documented in README; AC-01 requires rate > 0.08 m/hr to reach WARNING+)
 RATE_PULSE_M_PER_HR = 0.08
@@ -45,6 +47,19 @@ LEVEE_MARGIN_M = 0.30  # empirical buffer: water surface this close to ground = 
 # Beyond it a distant gauge says nothing about local ground and must not
 # fabricate risk (INV-01). Unknown distance stays conservative (rule applies).
 WATER_SURFACE_PROXY_MAX_KM = 50.0
+# Beyond 80 km from the nearest river gauge (or in Gulf of Thailand coastal
+# provinces), Mekong/Tonle Sap/Bassac river-stage and basin-scale hydrological
+# forecasts do not apply; local rainfall rules remain active.
+RIVER_INFLUENCE_MAX_KM = 80.0
+COASTAL_PROVINCES: frozenset[str] = frozenset({
+    "kampot",
+    "kep",
+    "koh kong",
+    "kaoh kong",
+    "preah sihanouk",
+    "sihanoukville",
+})
+COASTAL_PROVINCE_CODES: frozenset[str] = frozenset({"07", "09", "18", "23"})
 
 _TIER_SCORE = {RiskTier.NORMAL: 15, RiskTier.ADVISORY: 40, RiskTier.WARNING: 70, RiskTier.DANGER: 95}
 _ESCALATE = {
@@ -89,12 +104,15 @@ def _build_daily_outlook(
     weather: WeatherSnapshot | None,
     flood_forecast: FloodForecast | None,
     base_confidence_score: int,
+    *,
+    in_watershed: bool = True,
 ) -> list[DailyForecastPoint]:
     """Build a 7-14 day daily outlook combining hydrological forecast + daily rain."""
+    effective_fc = flood_forecast if in_watershed else None
     raw_days = max(
         7,
-        flood_forecast.forecast_days if flood_forecast is not None else 0,
-        len(flood_forecast.daily_series) if flood_forecast is not None else 0,
+        effective_fc.forecast_days if effective_fc is not None else 0,
+        len(effective_fc.daily_series) if effective_fc is not None else 0,
         len(weather.daily_forecast) if weather is not None else 0,
     )
     horizon_days = min(14, raw_days)
@@ -102,15 +120,15 @@ def _build_daily_outlook(
     hydro_by_date: dict[date, DailyForecastPoint] = {}
     hydro_by_idx: list[DailyForecastPoint] = []
     q_ref: float | None = None
-    if flood_forecast is not None and flood_forecast.daily_series:
-        hydro_by_idx = list(flood_forecast.daily_series)
+    if effective_fc is not None and effective_fc.daily_series:
+        hydro_by_idx = list(effective_fc.daily_series)
         for pt in hydro_by_idx:
             hydro_by_date[pt.forecast_date] = pt
             if q_ref is None and pt.discharge_median_m3s is not None and pt.discharge_median_m3s > 0:
                 q_ref = pt.discharge_median_m3s
-    if q_ref is None and flood_forecast is not None and flood_forecast.forecast_discharge_m3s:
-        if flood_forecast.forecast_discharge_m3s > 0:
-            q_ref = flood_forecast.forecast_discharge_m3s
+    if q_ref is None and effective_fc is not None and effective_fc.forecast_discharge_m3s:
+        if effective_fc.forecast_discharge_m3s > 0:
+            q_ref = effective_fc.forecast_discharge_m3s
 
     weather_by_date: dict[date, DailyWeatherPoint] = {}
     weather_by_idx: list[DailyWeatherPoint] = []
@@ -145,20 +163,21 @@ def _build_daily_outlook(
         proj_low = h_pt.projected_level_low_m if h_pt is not None else None
         proj_high = h_pt.projected_level_high_m if h_pt is not None else None
 
-        if proj_level is None and med is not None and q_ref is not None:
-            proj_level = _manning_level(station, med, q_ref)
-        if proj_low is None and p25 is not None and q_ref is not None:
-            proj_low = _manning_level(station, p25, q_ref)
-        if proj_high is None and p75 is not None and q_ref is not None:
-            proj_high = _manning_level(station, p75, q_ref)
+        if in_watershed:
+            if proj_level is None and med is not None and q_ref is not None:
+                proj_level = _manning_level(station, med, q_ref)
+            if proj_low is None and p25 is not None and q_ref is not None:
+                proj_low = _manning_level(station, p25, q_ref)
+            if proj_high is None and p75 is not None and q_ref is not None:
+                proj_high = _manning_level(station, p75, q_ref)
 
         rain_mm = w_pt.precipitation_mm if w_pt is not None else (h_pt.rain_mm if h_pt is not None else None)
         rain_p90 = w_pt.ensemble_p90_mm if w_pt is not None else (h_pt.rain_p90_mm if h_pt is not None else None)
 
         # Conservative daily tier: max of hydro point tier, projected stage, and daily rain
-        day_tier = h_pt.tier if h_pt is not None else RiskTier.NORMAL
+        day_tier = h_pt.tier if (in_watershed and h_pt is not None) else RiskTier.NORMAL
         ref_level = proj_level if proj_level is not None else station.level_m
-        if proj_level is not None:
+        if in_watershed and proj_level is not None:
             if proj_level >= flood:
                 day_tier = max(day_tier, RiskTier.DANGER, key=lambda t: t.severity)
             elif proj_level >= alarm:
@@ -167,7 +186,11 @@ def _build_daily_outlook(
                 day_tier = max(day_tier, RiskTier.ADVISORY, key=lambda t: t.severity)
 
         if rain_mm is not None and rain_mm >= RAIN_FLASH_24H_MM:
-            rain_tier = RiskTier.WARNING if ref_level >= alarm - 1.5 else RiskTier.ADVISORY
+            rain_tier = (
+                RiskTier.WARNING
+                if (in_watershed and ref_level >= alarm - 1.5)
+                else RiskTier.ADVISORY
+            )
             day_tier = max(day_tier, rain_tier, key=lambda t: t.severity)
 
         spread_ratio: float | None = None
@@ -235,31 +258,34 @@ class SpatialRiskClassifier:
         drivers: list[str] = []
         reason = FloodReason.NONE
         tier = RiskTier.NORMAL
+        in_watershed = _in_river_watershed(commune)
 
         # --- river stage rules -------------------------------------------------
-        if level >= flood:
-            tier, reason = RiskTier.DANGER, FloodReason.RIVER_OVERFLOW
-            drivers.append(f"level {level:.2f}m >= flood stage {flood:.2f}m")
-        elif level >= alarm and rate >= RATE_PULSE_M_PER_HR:
-            tier, reason = RiskTier.DANGER, FloodReason.RIVER_PULSE
-            drivers.append(f"above alarm stage with rapid rise {rate:.2f} m/hr")
-        elif level >= alarm and rain48 is not None and rain48 >= RAIN_HEAVY_48H_MM:
-            tier, reason = RiskTier.DANGER, FloodReason.RIVER_OVERFLOW
-            drivers.append(f"above alarm stage and {rain48:.0f}mm rain forecast (48h)")
-        elif level >= alarm:
-            tier, reason = RiskTier.WARNING, FloodReason.RIVER_OVERFLOW
-            drivers.append(f"level {level:.2f}m >= alarm stage {alarm:.2f}m")
-        elif rate >= RATE_PULSE_M_PER_HR:
-            tier, reason = RiskTier.WARNING, FloodReason.RIVER_PULSE
-            drivers.append(f"rapid rise {rate:.2f} m/hr (pulse threshold {RATE_PULSE_M_PER_HR})")
-        elif rain48 is not None and rain48 >= RAIN_HEAVY_48H_MM and level >= alarm - 1.0:
-            tier, reason = RiskTier.WARNING, FloodReason.RIVER_OVERFLOW
-            drivers.append(f"{rain48:.0f}mm rain (48h) with level within 1m of alarm stage")
+        if in_watershed:
+            if level >= flood:
+                tier, reason = RiskTier.DANGER, FloodReason.RIVER_OVERFLOW
+                drivers.append(f"level {level:.2f}m >= flood stage {flood:.2f}m")
+            elif level >= alarm and rate >= RATE_PULSE_M_PER_HR:
+                tier, reason = RiskTier.DANGER, FloodReason.RIVER_PULSE
+                drivers.append(f"above alarm stage with rapid rise {rate:.2f} m/hr")
+            elif level >= alarm and rain48 is not None and rain48 >= RAIN_HEAVY_48H_MM:
+                tier, reason = RiskTier.DANGER, FloodReason.RIVER_OVERFLOW
+                drivers.append(f"above alarm stage and {rain48:.0f}mm rain forecast (48h)")
+            elif level >= alarm:
+                tier, reason = RiskTier.WARNING, FloodReason.RIVER_OVERFLOW
+                drivers.append(f"level {level:.2f}m >= alarm stage {alarm:.2f}m")
+            elif rate >= RATE_PULSE_M_PER_HR:
+                tier, reason = RiskTier.WARNING, FloodReason.RIVER_PULSE
+                drivers.append(f"rapid rise {rate:.2f} m/hr (pulse threshold {RATE_PULSE_M_PER_HR})")
+            elif rain48 is not None and rain48 >= RAIN_HEAVY_48H_MM and level >= alarm - 1.0:
+                tier, reason = RiskTier.WARNING, FloodReason.RIVER_OVERFLOW
+                drivers.append(f"{rain48:.0f}mm rain (48h) with level within 1m of alarm stage")
 
         # --- elevation-based inundation (DEM elevation vs gauge water surface) ---
-        zero = _zero_gauge_elevation(station)
+        zero = _zero_gauge_elevation(station) if in_watershed else None
         if (
-            ground_elevation_m is not None
+            in_watershed
+            and ground_elevation_m is not None
             and zero is not None
             and _near_station(commune.distance_to_station_km)
         ):
@@ -284,10 +310,10 @@ class SpatialRiskClassifier:
                 tier = RiskTier.ADVISORY
                 reason = FloodReason.LOCAL_FLASH_FLOOD if (rain24 or 0) >= RAIN_FLASH_24H_MM else reason
                 drivers.append(f"{rain48:.0f}mm rain forecast (48h) >= {RAIN_ADVISORY_48H_MM:.0f}mm")
-            elif rate >= RATE_EMERGING_M_PER_HR:
+            elif in_watershed and rate >= RATE_EMERGING_M_PER_HR:
                 tier = RiskTier.ADVISORY
                 drivers.append(f"emerging rise {rate:.2f} m/hr")
-            elif level >= alarm - 2.0:
+            elif in_watershed and level >= alarm - 2.0:
                 tier = RiskTier.ADVISORY
                 drivers.append(f"level {level:.2f}m approaching alarm stage {alarm:.2f}m")
 
@@ -302,16 +328,19 @@ class SpatialRiskClassifier:
         heavy_7d = RAIN_HEAVY_7D_MM * sat_mult
         extreme_7d = RAIN_EXTREME_7D_MM * sat_mult
 
+        river_near_1m = in_watershed and level >= alarm - 1.0
+        river_near_1_5m = in_watershed and level >= alarm - 1.5
+
         if rain7d is not None and rain7d >= adv_7d:
             if rain7d >= extreme_7d:
-                rain7d_tier = RiskTier.DANGER if level >= alarm - 1.0 else RiskTier.WARNING
+                rain7d_tier = RiskTier.DANGER if river_near_1m else RiskTier.WARNING
                 rain7d_reason = (
-                    FloodReason.RIVER_OVERFLOW if level >= alarm - 1.0 else FloodReason.LOCAL_FLASH_FLOOD
+                    FloodReason.RIVER_OVERFLOW if river_near_1m else FloodReason.LOCAL_FLASH_FLOOD
                 )
             elif rain7d >= heavy_7d:
-                rain7d_tier = RiskTier.WARNING if level >= alarm - 1.5 else RiskTier.ADVISORY
+                rain7d_tier = RiskTier.WARNING if river_near_1_5m else RiskTier.ADVISORY
                 rain7d_reason = (
-                    FloodReason.RIVER_OVERFLOW if level >= alarm - 1.5 else FloodReason.LOCAL_FLASH_FLOOD
+                    FloodReason.RIVER_OVERFLOW if river_near_1_5m else FloodReason.LOCAL_FLASH_FLOOD
                 )
             else:
                 rain7d_tier = RiskTier.ADVISORY
@@ -333,7 +362,7 @@ class SpatialRiskClassifier:
                 drivers.append(f"saturated catchment (soil moisture {soil_val:.0f}%); 7d rain thresholds reduced 15%")
 
         if max_rain_24h_7d is not None and max_rain_24h_7d >= RAIN_FLASH_24H_MM:
-            flash_tier = RiskTier.WARNING if level >= alarm - 1.5 else RiskTier.ADVISORY
+            flash_tier = RiskTier.WARNING if river_near_1_5m else RiskTier.ADVISORY
             if flash_tier.severity > tier.severity:
                 tier = flash_tier
             if reason is FloodReason.NONE:
@@ -347,44 +376,49 @@ class SpatialRiskClassifier:
                 )
 
         # --- Multi-day hydrological forecast (GloFAS v4 + Google Flood Hub) ----
-        if flood_forecast is not None:
-            if forecast_tier is None or flood_forecast.peak_severity.severity >= forecast_tier.severity:
-                forecast_tier = flood_forecast.peak_severity
-                if flood_forecast.peak_time is not None:
-                    delta_d = (flood_forecast.peak_time - flood_forecast.issued_at).total_seconds() / 86400.0
+        effective_flood_forecast = flood_forecast if in_watershed else None
+        if effective_flood_forecast is not None:
+            if forecast_tier is None or effective_flood_forecast.peak_severity.severity >= forecast_tier.severity:
+                forecast_tier = effective_flood_forecast.peak_severity
+                if effective_flood_forecast.peak_time is not None:
+                    delta_d = (effective_flood_forecast.peak_time - effective_flood_forecast.issued_at).total_seconds() / 86400.0
                     forecast_lead_days = max(1, min(14, int(round(delta_d))))
                 else:
-                    forecast_lead_days = flood_forecast.forecast_days
-            if flood_forecast.peak_severity.severity >= RiskTier.ADVISORY.severity:
-                if flood_forecast.peak_severity.severity > tier.severity:
-                    tier = flood_forecast.peak_severity
+                    forecast_lead_days = effective_flood_forecast.forecast_days
+            if effective_flood_forecast.peak_severity.severity >= RiskTier.ADVISORY.severity:
+                if effective_flood_forecast.peak_severity.severity > tier.severity:
+                    tier = effective_flood_forecast.peak_severity
                     if reason is FloodReason.NONE:
                         reason = FloodReason.RIVER_OVERFLOW
-                src_list = flood_forecast.sources or [flood_forecast.source]
+                src_list = effective_flood_forecast.sources or [effective_flood_forecast.source]
                 if "google_flood_hub" in src_list and "glofas_v4" in src_list:
                     src_label = "GloFAS + Flood Hub"
-                elif "google_flood_hub" in src_list or flood_forecast.source == "google_flood_hub":
+                elif "google_flood_hub" in src_list or effective_flood_forecast.source == "google_flood_hub":
                     src_label = "Flood Hub"
                 else:
                     src_label = "GloFAS v4"
                 drivers.append(
-                    f"{src_label} {flood_forecast.forecast_days}-day forecast: "
-                    f"{flood_forecast.peak_severity.value}"
+                    f"{src_label} {effective_flood_forecast.forecast_days}-day forecast: "
+                    f"{effective_flood_forecast.peak_severity.value}"
                 )
-                if flood_forecast.peak_time is not None:
-                    delta_h = (flood_forecast.peak_time - flood_forecast.issued_at).total_seconds() / 3600.0
+                if effective_flood_forecast.peak_time is not None:
+                    delta_h = (effective_flood_forecast.peak_time - effective_flood_forecast.issued_at).total_seconds() / 3600.0
                     forecast_lead_hours = max(1, min(336, int(round(delta_h))))
                 else:
-                    forecast_lead_hours = max(24, min(336, flood_forecast.forecast_days * 24))
+                    forecast_lead_hours = max(24, min(336, effective_flood_forecast.forecast_days * 24))
 
         # --- telemetry uncertainty: conservative escalation (INV-03) -----------
-        if station.is_stale_fallback or station.source == "cache":
+        if in_watershed and (station.is_stale_fallback or station.source == "cache"):
             if tier.severity >= RiskTier.ADVISORY.severity:
                 tier = _ESCALATE[tier]
             drivers.append(f"estimated telemetry ({station.source}); conservative escalation")
 
-        lead_time = self._lead_time_hours(
-            level, flood, rate, ground_elevation_m, station, commune.distance_to_station_km
+        lead_time = (
+            self._lead_time_hours(
+                level, flood, rate, ground_elevation_m, station, commune.distance_to_station_km
+            )
+            if in_watershed
+            else None
         )
         if lead_time is not None and lead_time > 0 and lead_time_multiplier != 1.0:
             lead_time = max(1, min(168, int(round(lead_time * lead_time_multiplier))))
@@ -397,8 +431,8 @@ class SpatialRiskClassifier:
 
         raw_horizon = max(
             7,
-            flood_forecast.forecast_days if flood_forecast is not None else 0,
-            len(flood_forecast.daily_series) if flood_forecast is not None else 0,
+            effective_flood_forecast.forecast_days if effective_flood_forecast is not None else 0,
+            len(effective_flood_forecast.daily_series) if effective_flood_forecast is not None else 0,
             len(weather.daily_forecast) if weather is not None else 0,
         )
         horizon_days = min(14, raw_horizon)
@@ -408,12 +442,16 @@ class SpatialRiskClassifier:
             commune=commune,
             ground_elevation_m=ground_elevation_m,
             weather=weather,
-            flood_forecast=flood_forecast,
+            flood_forecast=effective_flood_forecast,
             calibration=calibration,
             horizon_days=horizon_days,
         )
         daily_outlook = _build_daily_outlook(
-            station, weather, flood_forecast, conf_breakdown.score
+            station,
+            weather,
+            effective_flood_forecast,
+            conf_breakdown.score,
+            in_watershed=in_watershed,
         )
 
         return CommuneRisk(
@@ -430,7 +468,7 @@ class SpatialRiskClassifier:
             drivers=drivers,
             station_id=station.station_id,
             station_level_m=level,
-            estimated=station.is_stale_fallback or station.source == "cache",
+            estimated=in_watershed and (station.is_stale_fallback or station.source == "cache"),
             forecast_tier=forecast_tier,
             forecast_lead_days=forecast_lead_days,
             confidence_score=conf_breakdown.score,
@@ -466,17 +504,32 @@ class SpatialRiskClassifier:
         return max(1, min(168, int(round(hours))))
 
 
-_ZERO_GAUGE: dict[str, float] = {
-    # MRC FFW-bulletin gauge zero elevations (m MSL); stations without a
-    # published datum fall back to stage-only rules.
-    "020102": 0.08,
-    "033401": -1.02,
-    "033402": -1.00,
-}
-
-
 def _zero_gauge_elevation(station: StationSnapshot) -> float | None:
-    return _ZERO_GAUGE.get(station.station_id)
+    """Look up MRC FFW-bulletin gauge zero elevation (m MSL) from stations.json."""
+    cfg = load_stations(str(DATA_DIR_DEFAULT)).get(station.station_id)
+    return cfg.zero_gauge_elevation_m if cfg is not None else None
+
+
+def _in_river_watershed(commune: Commune) -> bool:
+    """True when the commune lies within the Mekong/Tonle Sap/Bassac gauge corridor.
+
+    Gulf of Thailand coastal provinces (Kampot, Kep, Koh Kong, Preah Sihanouk)
+    and communes further than `RIVER_INFLUENCE_MAX_KM` from the nearest gauge
+    skip fluvial river-stage and hydrological forecast rules while keeping local
+    rainfall rules active. Unknown distance stays conservative (True).
+    """
+    prov_code = (commune.province_code or "").strip()
+    if prov_code in COASTAL_PROVINCE_CODES:
+        return False
+    prov_name = (commune.province_en or "").strip().lower()
+    if prov_name in COASTAL_PROVINCES:
+        return False
+    if (
+        commune.distance_to_station_km is not None
+        and commune.distance_to_station_km > RIVER_INFLUENCE_MAX_KM
+    ):
+        return False
+    return True
 
 
 def _near_station(distance_km: float | None) -> bool:

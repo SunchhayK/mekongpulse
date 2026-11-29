@@ -95,7 +95,28 @@ def test_gazetteer_stats(gazetteer, data_dir):
     assert len(gazetteer.communes) == 1661
     with_boundary = [c for c in gazetteer.communes.values() if c.has_boundary]
     assert len(with_boundary) == 1544
-    # demo-critical elevation coverage
+    # All 1,661 communes must have coordinates, station assignment, and elevation
     with_elevation = [c for c in gazetteer.communes.values() if c.ground_elevation_m is not None]
-    assert len(with_elevation) == 1544
+    assert len(with_elevation) == 1661
     assert payload["stats"]["communes"] == 1661
+
+
+def test_all_1661_communes_are_scorable(gazetteer):
+    """FR-01: 0 unscorable communes; all 1,661 have lat, lng, nearest_station_id, distance."""
+    communes = gazetteer.all_communes()
+    assert len(communes) == 1661
+    missing_coords = [c.code for c in communes if c.lat is None or c.lng is None]
+    missing_station = [
+        c.code
+        for c in communes
+        if c.nearest_station_id is None or c.distance_to_station_km is None
+    ]
+    assert missing_coords == []
+    assert missing_station == []
+    # Post-2018 backfilled communes preserve has_boundary=False while sitting inside KH_BBOX
+    backfilled = [c for c in communes if not c.has_boundary]
+    assert len(backfilled) == 117
+    for c in backfilled:
+        assert KH_BBOX["min_lat"] <= c.lat <= KH_BBOX["max_lat"]
+        assert KH_BBOX["min_lng"] <= c.lng <= KH_BBOX["max_lng"]
+        assert c.distance_to_station_km >= 0.0
