@@ -272,14 +272,22 @@ async def test_draft_status_update_uses_stored_risk_rows(advisor_tools, repo, se
 
     for text in (result["khmer"], result["english"]):
         assert settings.web_base_url in text
-        assert COMMUNE in text
+        assert f"commune?code={COMMUNE}" in text
+        assert "Mekong Pulse (មេគង្គភលស៍)" in text
         assert "999999" in text  # unknown commune -> explicit error entry
     assert "Angkor Angk" in result["english"]
-    assert "~12h to flooding" in result["english"]
+    assert "water may arrive in ~12h" in result["english"]
     assert "No stored risk data for commune 999999" in result["english"]
     assert "មិនមានទិន្នន័យហានិភ័យសម្រាប់ឃុំ 999999" in result["khmer"]
     assert "ព្រមាន" in result["khmer"]
     assert "ប្រហែល 12 ម៉ោងទៀត" in result["khmer"]
+
+    # Single-commune draft produces full structured action-first bulletin + deeplink
+    single = await advisor_tools.draft_status_update([COMMUNE])
+    assert f"{settings.web_base_url.rstrip('/')}/km/commune?code={COMMUNE}" in single["khmer"]
+    assert f"{settings.web_base_url.rstrip('/')}/en/commune?code={COMMUNE}" in single["english"]
+    assert "អ្វីដែលត្រូវធ្វើឥឡូវនេះ" in single["khmer"]
+    assert "What to do now" in single["english"]
 
 
 async def test_publish_denied_without_officer_authorization(advisor_tools):
@@ -382,19 +390,22 @@ async def test_digest_summarizes_tiers_and_elevated_communes(repo, settings):
 
     assert settings.web_base_url in khmer
     assert settings.web_base_url in english
-    assert "🔴 DANGER 1" in english
-    assert "🟡 ADVISORY 1" in english
+    assert "/km/commune?code=080404" in khmer
+    assert "/en/commune?code=080404" in english
+    assert "Mekong Pulse (មេគង្គភលស៍)" in khmer and "Mekong Pulse (មេគង្គភលស៍)" in english
+    assert "🔴 Danger 1" in english
+    assert "🟡 Advisory 1" in english
     assert "គ្រោះថ្នាក់ 1" in khmer
     # Elevated section is ordered by severity, then score; NORMAL is omitted.
     assert english.index("Koh Thom") < english.index("Angkor Angk") < english.index("Svay Chrum")
-    assert "~6h to flooding" in english
+    assert "water may arrive in ~6h" in english
     assert "Samrong" not in english
 
 
 async def test_digest_is_complete_with_no_stored_risks(repo, settings):
     khmer, english = await build_digest(repo, settings)
 
-    assert "No communes at ADVISORY or above." in english
+    assert "no active advisories" in english
     assert settings.web_base_url in english
     assert settings.web_base_url in khmer
 
@@ -409,8 +420,8 @@ async def test_digest_notes_stale_stations(repo, settings):
 
     khmer, english = await build_digest(repo, settings)
 
-    assert "1 stale/fallback reading(s)" in english
-    assert "ទិន្នន័យប៉ាន់ស្មាន 1 ស្ថានីយ" in khmer
+    assert "1 station(s) currently using estimated/fallback readings" in english
+    assert "ស្ថានីយ៍ចំនួន 1 កំពុងប្រើទិន្នន័យប៉ាន់ស្មាន" in khmer
 
 
 class _QuotaLLM:

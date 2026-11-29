@@ -58,6 +58,8 @@ def test_wav_to_mp3_rejects_non_pcm16():
 
 
 def test_synth_prompt_is_one_style_line_plus_the_bulletin():
+    import re
+
     bulletin = "សារព្រមានទឹកជំនន់"
     prompt = synth_tts_prompt(bulletin)
     directive, separator, spoken = prompt.partition("\n\n")
@@ -65,6 +67,7 @@ def test_synth_prompt_is_one_style_line_plus_the_bulletin():
     assert spoken == bulletin  # the spoken payload is the bulletin, verbatim
     assert "\n" not in directive
     assert directive.endswith(":")
+    assert not re.search(r"[A-Za-z]", directive)  # Khmer-only style prompt, no English priming
     assert len(directive.split()) <= 16  # short style line, not a role-play preamble
 
 

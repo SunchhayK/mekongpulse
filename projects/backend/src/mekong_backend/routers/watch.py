@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT
+from mekong_shared.bulletin import format_bilingual_broadcast
 from mekong_shared.logging_utils import log_event
 from mekong_shared.models import AgentRun, AgentRunStatus
 from mekong_shared.telemetry import emit_watch_publish_failed
@@ -93,8 +94,7 @@ async def approve_run(request: Request, run_id: str, body: ApproveRequest) -> di
     english = (body.english_text or existing.draft_english or "").strip()
     if not khmer:
         raise HTTPException(status_code=422, detail="the Khmer draft is empty")
-    text = f"{khmer}\n\n{english}" if english else khmer
-    text = text[:TELEGRAM_MESSAGE_LIMIT]
+    text = format_bilingual_broadcast(khmer, english or None, limit=TELEGRAM_MESSAGE_LIMIT)
 
     publisher = _channel_publisher(request)
     if publisher is None:

@@ -299,6 +299,7 @@ class AssessmentResult(BaseModel):
     directives: list[Directive]
     khmer_bulletin: str
     english_bulletin: str
+    voice_script_kh: str | None = None
     audio: AudioRef | None = None
     estimated: bool = False
     generated_at: datetime
@@ -347,6 +348,7 @@ class SentinelAlert(BaseModel):
     lead_time_hours: int | None = None
     directive_title: str
     bulletin_text: str
+    english_bulletin: str | None = None
     audio_url: str | None = None
     dispatched_at: datetime
     recipients_count: int = 0

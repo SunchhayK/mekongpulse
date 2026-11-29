@@ -177,7 +177,8 @@ async def test_patrol_alert_carries_text_when_tts_unavailable(
     )
     alert = next(a for a in summary.alerts if a.commune_id == COMMUNE)
     assert alert.audio_url is None
-    assert "សារព្រមាន" in alert.bulletin_text
+    assert "ប្រកាសព្រមាន" in alert.bulletin_text or "ប្រកាសអាសន្ន" in alert.bulletin_text
+    assert alert.english_bulletin
     assert alert.directive_title
 
 

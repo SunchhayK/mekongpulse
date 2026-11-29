@@ -65,13 +65,17 @@ async def test_dispatch_uses_public_https_audio_url(pipeline):
     dispatch = make_telegram_dispatcher(pipeline, bot)
     url = "https://storage.googleapis.com/bucket/030502/warning_1.mp3"
 
-    delivered = await dispatch(_alert(audio_url=url), _subs()[:1])
+    delivered = await dispatch(
+        _alert(audio_url=url, bulletin_text="🟠 **ប្រកាសព្រមានទឹកជំនន់ · ឃុំកំពង់ចាម**"),
+        _subs()[:1],
+    )
 
     assert delivered == 1
     assert bot.messages == []
     (chat_id, voice, caption) = bot.voices[0]
     assert chat_id == 111 and voice == url
     assert caption is not None and len(caption) <= 1024
+    assert "<b>ប្រកាសព្រមានទឹកជំនន់ · ឃុំកំពង់ចាម</b>" in caption
 
 
 async def test_dispatch_local_audio_reads_from_store(pipeline, settings):
@@ -125,7 +129,8 @@ async def test_channel_post_appends_commune_link_but_dms_do_not(pipeline, settin
 
     channel_text = bot.messages[-1][1]
     assert bot.messages[-1][0] == -100999
-    assert channel_text.endswith("\n\nhttps://web.example/km/commune?code=030502")
+    assert '<a href="https://web.example/km/commune?code=030502">' in channel_text
+    assert channel_text.endswith("</a>")
     assert len(channel_text) <= 4096
     assert all("km/commune" not in text for _, text in bot.messages[:-1])
 
@@ -137,7 +142,8 @@ async def test_channel_link_uses_web_base_url_default(pipeline, settings):
 
     await dispatch(_alert(), _subs()[:1])
 
-    assert bot.messages[-1][1].endswith(f"\n\n{DEFAULT_WEB_BASE_URL}/km/commune?code=030502")
+    assert f'<a href="{DEFAULT_WEB_BASE_URL}/km/commune?code=030502">' in bot.messages[-1][1]
+    assert bot.messages[-1][1].endswith("</a>")
 
 
 async def test_dispatch_batched_fanout_delivers_all_with_failure_isolation(pipeline, settings):

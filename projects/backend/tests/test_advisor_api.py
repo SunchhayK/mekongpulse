@@ -15,7 +15,7 @@ class FakeBot:
     def __init__(self) -> None:
         self.messages: list[tuple[str, str]] = []
 
-    async def send_message(self, chat_id, text):
+    async def send_message(self, chat_id, text, **kwargs):
         self.messages.append((str(chat_id), text))
         return SimpleNamespace(message_id=7)
 

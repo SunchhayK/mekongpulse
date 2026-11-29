@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { PauseIcon, PlayIcon, VolumeIcon } from "./icons";
 
 export interface VoicePlayerProps {
@@ -126,12 +128,36 @@ export function VoicePlayer({
           </p>
         )}
         {showTranscript && (
-          <div lang="km">
-            <p className="body-medium transcript transcript-km">{transcriptKhmer}</p>
+          <div className="transcript-stack">
+            <div className="body-medium transcript transcript-km" lang="km">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  a: ({ children, ...props }) => (
+                    <a {...props} target="_blank" rel="noreferrer">
+                      {children}
+                    </a>
+                  ),
+                }}
+              >
+                {transcriptKhmer}
+              </ReactMarkdown>
+            </div>
             {transcriptEnglish && (
-              <p className="body-small transcript transcript-en" lang="en">
-                {transcriptEnglish}
-              </p>
+              <div className="body-small transcript transcript-en" lang="en">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    a: ({ children, ...props }) => (
+                      <a {...props} target="_blank" rel="noreferrer">
+                        {children}
+                      </a>
+                    ),
+                  }}
+                >
+                  {transcriptEnglish}
+                </ReactMarkdown>
+              </div>
             )}
           </div>
         )}

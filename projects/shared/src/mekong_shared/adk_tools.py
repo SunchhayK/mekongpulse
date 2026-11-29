@@ -14,7 +14,13 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 
 from .agronomy import primary_directive
-from .models import CommuneRisk, CropStage
+from .bulletin import (
+    BRAND_WRITTEN,
+    commune_deeplink,
+    format_bilingual_broadcast,
+    format_cambodia_time,
+)
+from .models import Commune, CommuneRisk, CropStage, RiskTier
 from .mrc import MRCTelemetryError
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 from .spatial import OutsideBasinError
@@ -220,29 +226,53 @@ FUNCTION_DECLARATIONS: list[dict] = [
 ]
 
 
-def _status_line_kh(risk: CommuneRisk) -> str:
-    province = f", {risk.province}" if risk.province else ""
+_TIER_EN_TITLE = {
+    RiskTier.NORMAL: "Normal",
+    RiskTier.ADVISORY: "Advisory",
+    RiskTier.WARNING: "Warning",
+    RiskTier.DANGER: "Danger",
+}
+
+
+def _status_line_kh(
+    risk: CommuneRisk,
+    commune: Commune | None,
+    web_base_url: str | None,
+) -> str:
+    province_kh = f"ខេត្ត{commune.province_kh}" if commune and commune.province_kh else ""
+    loc = f" ({province_kh})" if province_kh else ""
     lead = (
-        f" — ប្រហែល {risk.lead_time_hours} ម៉ោងទៀត"
+        f" · ទឹកអាចមកដល់ក្នុងប្រហែល {risk.lead_time_hours} ម៉ោងទៀត"
         if risk.lead_time_hours is not None
         else ""
     )
+    url = commune_deeplink(web_base_url, risk.commune_code, locale="km")
     return (
-        f"• {risk.commune_name_kh} ({risk.commune_code}{province}): "
-        f"{risk.tier.emoji} {risk.tier.label_kh}{lead}"
+        f"• [ឃុំ{risk.commune_name_kh}]({url}){loc}៖ "
+        f"{risk.tier.emoji} **{risk.tier.label_kh}**{lead}"
     )
 
 
-def _status_line_en(risk: CommuneRisk) -> str:
-    province = f", {risk.province}" if risk.province else ""
+def _status_line_en(
+    risk: CommuneRisk,
+    commune: Commune | None,
+    web_base_url: str | None,
+) -> str:
+    province_en = (
+        f"{commune.province_en} Province"
+        if commune and commune.province_en
+        else (f"{risk.province} Province" if risk.province else "")
+    )
+    loc = f" ({province_en})" if province_en else ""
     lead = (
-        f" — ~{risk.lead_time_hours}h to flooding"
+        f" · water may arrive in ~{risk.lead_time_hours}h"
         if risk.lead_time_hours is not None
         else ""
     )
+    url = commune_deeplink(web_base_url, risk.commune_code, locale="en")
     return (
-        f"• {risk.commune_name_en} ({risk.commune_code}{province}): "
-        f"{risk.tier.emoji} {risk.tier.label_en}{lead}"
+        f"• [{risk.commune_name_en} Commune]({url}){loc}: "
+        f"{risk.tier.emoji} **{_TIER_EN_TITLE[risk.tier]}**{lead}"
     )
 
 
@@ -456,31 +486,72 @@ class AdvisorTools:
         """Deterministic bilingual official status text from stored risk rows.
 
         Same data source as the risk-map endpoint (`repo.risk_map()`); templates
-        only, no LLM and no invented readings. Unknown commune codes produce an
-        explicit error line in both languages.
+        only, no LLM and no invented readings. Single-commune drafts render the
+        full action-first structured bulletin with a direct commune deeplink.
+        Unknown commune codes produce an explicit warning bullet in both languages.
         """
         risks = {risk.commune_code: risk for risk in await self._ctx.repo.risk_map()}
-        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        khmer = [f"📣 ស្ថានភាពទឹក និងហានិភ័យ — {stamp}"]
-        english = [f"📣 Water and flood status — {stamp}"]
-        requested = [str(code) for code in (commune_ids or [])]
-        if not requested:
-            khmer.append("⚠️ គ្មានឃុំត្រូវបានស្នើទេ")
-            english.append("⚠️ No commune ids provided")
+        web_base_url = self._ctx.pipeline.settings.web_base_url
+        requested: list[str] = []
         seen: set[str] = set()
+        for raw_code in commune_ids or []:
+            code = str(raw_code)
+            if code not in seen:
+                seen.add(code)
+                requested.append(code)
+
+        # Single valid commune: render full structured farmer+officer bulletin.
+        if len(requested) == 1:
+            code = requested[0]
+            risk = risks.get(code)
+            commune = self._ctx.gazetteer.get(code)
+            if risk is not None and commune is not None:
+                station = (
+                    await self._ctx.repo.latest_observation(risk.station_id)
+                    if risk.station_id
+                    else None
+                )
+                weather_by_province = await self._ctx.repo.latest_weather_by_province()
+                weather = weather_by_province.get(commune.province_code or "")
+                directives = self._ctx.pipeline.agri.evaluate(
+                    risk.tier,
+                    CropStage.RIPENING,
+                    rain_48h_mm=weather.precipitation_48h_mm if weather else 0.0,
+                    soil_moisture_pct=weather.soil_moisture_pct if weather else None,
+                    lead_time_hours=risk.lead_time_hours,
+                    rain_7d_mm=weather.precipitation_7d_mm if weather else None,
+                    forecast_tier=risk.forecast_tier,
+                    forecast_lead_days=risk.forecast_lead_days,
+                )
+                kh_text, en_text = self._ctx.pipeline.bulletin.build_templates(  # type: ignore[union-attr]
+                    commune,
+                    risk,
+                    directives,
+                    station,
+                    weather,
+                    web_base_url=web_base_url,
+                )
+                return {"khmer": kh_text, "english": en_text}
+
+        time_kh, time_en = format_cambodia_time()
+        khmer = ["📣 **បច្ចុប្បន្នភាពស្ថានភាពទឹក និងហានិភ័យ**"]
+        english = ["📣 **Water & Flood Status Update**"]
+        if not requested:
+            khmer.append("• ⚠️ គ្មានឃុំត្រូវបានជ្រើសរើសទេ")
+            english.append("• ⚠️ No commune codes provided")
         for commune_id in requested:
-            if commune_id in seen:
-                continue
-            seen.add(commune_id)
             risk = risks.get(commune_id)
             if risk is None:
-                khmer.append(f"⚠️ មិនមានទិន្នន័យហានិភ័យសម្រាប់ឃុំ {commune_id}")
-                english.append(f"⚠️ No stored risk data for commune {commune_id}")
+                khmer.append(f"• ⚠️ មិនមានទិន្នន័យហានិភ័យសម្រាប់ឃុំ {commune_id}")
+                english.append(f"• ⚠️ No stored risk data for commune {commune_id}")
                 continue
-            khmer.append(_status_line_kh(risk))
-            english.append(_status_line_en(risk))
-        khmer.append(f"🗺 ផែនទី: {self._ctx.pipeline.settings.web_base_url}")
-        english.append(f"🗺 Dashboard: {self._ctx.pipeline.settings.web_base_url}")
+            commune = self._ctx.gazetteer.get(commune_id)
+            khmer.append(_status_line_kh(risk, commune, web_base_url))
+            english.append(_status_line_en(risk, commune, web_base_url))
+        khmer.append("")
+        khmer.append(f"_{BRAND_WRITTEN} · {time_kh}_")
+        english.append("")
+        english.append(f"_{BRAND_WRITTEN} · {time_en}_")
         return {"khmer": "\n".join(khmer), "english": "\n".join(english)}
 
     async def publish_to_channel(self, khmer_text: str, english_text: str | None = None) -> dict:
@@ -493,10 +564,11 @@ class AdvisorTools:
             return {"status": "denied", "detail": "Officer authorization required"}
         if self._ctx.publisher is None:
             return {"status": "unavailable"}
-        text = str(khmer_text or "").strip()
-        if english_text and str(english_text).strip():
-            text = f"{text}\n\n{str(english_text).strip()}"
-        text = text[:TELEGRAM_MESSAGE_LIMIT]
+        text = format_bilingual_broadcast(
+            str(khmer_text or ""),
+            str(english_text) if english_text is not None else None,
+            limit=TELEGRAM_MESSAGE_LIMIT,
+        )
         if not text:
             return {"status": "error", "detail": "empty message"}
         try:

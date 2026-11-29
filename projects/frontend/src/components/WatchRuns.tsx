@@ -328,13 +328,17 @@ export function WatchRuns({
                     open={run.status === "pending_approval"}
                   >
                     <summary className="body-small muted">{t("draft")}</summary>
-                    <p className="body-small watch-draft-text" lang="km">
-                      {run.draft_khmer}
-                    </p>
+                    <div className="body-small watch-draft-text assistant-md" lang="km">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {run.draft_khmer}
+                      </ReactMarkdown>
+                    </div>
                     {run.draft_english && (
-                      <p className="body-small muted watch-draft-text" lang="en">
-                        {run.draft_english}
-                      </p>
+                      <div className="body-small muted watch-draft-text assistant-md" lang="en">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {run.draft_english}
+                        </ReactMarkdown>
+                      </div>
                     )}
                   </details>
 

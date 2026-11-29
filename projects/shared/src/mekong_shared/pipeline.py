@@ -67,7 +67,7 @@ from .weather import (
 log = logging.getLogger("mekongpulse.pipeline")
 
 # Bump when the TTS voice/model or signature semantics change.
-AUDIO_CACHE_VERSION = "v3"
+AUDIO_CACHE_VERSION = "v4"
 _FUSED_FORECAST_TTL_SECONDS = 3600
 
 
@@ -711,19 +711,32 @@ class Pipeline:
                 forecast_lead_days=risk.forecast_lead_days,
             )
             kh, en = await self.bulletin.build(  # type: ignore[union-attr]
-                commune, risk, directives, station, weather, force_polish=force_audio
+                commune,
+                risk,
+                directives,
+                station,
+                weather,
+                force_polish=force_audio,
+                web_base_url=self.settings.web_base_url,
             )
 
             audio = None
             if with_audio:
+                voice_script_kh = await self.bulletin.build_voice_script(  # type: ignore[union-attr]
+                    commune, risk, directives, station, weather, force_polish=force_audio
+                )
                 audio = await self._synthesize_audio(
                     commune_code,
                     risk,
-                    kh,
+                    voice_script_kh,
                     audio_cache_signature(
                         commune_code, crop_stage, risk, station, weather, directives
                     ),
                     force=force_audio,
+                )
+            else:
+                voice_script_kh = self.bulletin.build_voice_script_template(  # type: ignore[union-attr]
+                    commune, risk, directives, station, weather
                 )
 
             return AssessmentResult(
@@ -737,6 +750,7 @@ class Pipeline:
                 directives=directives,
                 khmer_bulletin=kh,
                 english_bulletin=en,
+                voice_script_kh=voice_script_kh,
                 audio=audio,
                 estimated=risk.estimated,
                 generated_at=datetime.now(timezone.utc),

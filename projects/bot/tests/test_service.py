@@ -24,7 +24,7 @@ COMMUNE = "030502"  # Kampong Cham town, served by 019802
 
 async def test_start_returns_bilingual_welcome(service):
     reply = await service.start("1")
-    assert "MekongPulse" in reply.text
+    assert "Mekong Pulse (មេគង្គភលស៍)" in reply.text
     assert "/subscribe" in reply.text
     assert "ជំនន់" in reply.text
     assert reply.buttons is None
@@ -207,7 +207,7 @@ async def test_estimated_telemetry_noted_in_card(settings, pipeline, repo):
     service = BotService(settings, pipeline, repo)
     reply = await service.risk("1", COMMUNE)
     assert "estimated" in reply.text.lower()
-    assert RiskTier.DANGER.value in reply.text  # escalated conservatively
+    assert "Flood Danger" in reply.text or "Danger" in reply.text  # escalated conservatively
 
 
 async def test_risk_reply_attaches_voice_bytes(service, settings, pipeline, repo):
@@ -344,7 +344,7 @@ async def test_digest_with_real_shared_builder_when_available(service):
 
     reply = await service.digest("1")
 
-    assert "MekongPulse" in reply.text
+    assert "Mekong Pulse (មេគង្គភលស៍)" in reply.text
     assert "unavailable" not in reply.text
 
 
@@ -414,16 +414,17 @@ async def test_risk_card_surfaces_forecast_and_confidence():
         confidence_level="high",
     )
     card = BotService._risk_card(result)
-    assert "7-day forecast: DANGER in 5d" in card
-    assert "ក្នុង 5 ថ្ងៃ" in card
-    assert "84/100 (high)" in card
+    assert "7-day outlook: May reach Danger in about 5 days" in card
+    assert "ក្នុងប្រហែល 5 ថ្ងៃទៀត" in card
+    assert "Forecast reliability: High (84%)" in card
+    assert "━━━━━━━━━━━━━━━" in card
 
     plain = result.model_copy(
         update={"forecast_tier": None, "forecast_lead_days": None, "confidence_score": None}
     )
     plain_card = BotService._risk_card(plain)
-    assert "forecast" not in plain_card.lower()
-    assert "Confidence" not in plain_card
+    assert "outlook" not in plain_card.lower()
+    assert "reliability" not in plain_card.lower()
 
 
 async def test_digest_and_adk_tools_surface_forecast_and_confidence(service, repo):
@@ -458,10 +459,10 @@ async def test_digest_and_adk_tools_surface_forecast_and_confidence(service, rep
     )
 
     kh, en = await build_digest(repo, service.settings)
-    assert "ទំនុកចិត្ត 82%" in kh
-    assert "ព្យាករណ៍" in kh
-    assert "confidence 82%" in en
-    assert "7d forecast:" in en and "in 4d" in en
+    assert "ភាពជឿជាក់ 82%" in kh
+    assert "ទំនោរ 7 ថ្ងៃ" in kh
+    assert "reliability 82%" in en
+    assert "7-day outlook:" in en and "in ~4d" in en
 
     risk_out = await service.tools.get_commune_risk(COMMUNE)
     assert risk_out["confidence_score"] == 82

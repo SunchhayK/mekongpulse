@@ -11,13 +11,13 @@ class FakeBot:
     def __init__(self) -> None:
         self.messages: list[tuple[str, str]] = []
 
-    async def send_message(self, chat_id, text):
+    async def send_message(self, chat_id, text, **kwargs):
         self.messages.append((str(chat_id), text))
         return SimpleNamespace(message_id=11)
 
 
 class FailingBot:
-    async def send_message(self, chat_id, text):
+    async def send_message(self, chat_id, text, **kwargs):
         raise Exception("Bad Request: chat not found")
 
 
@@ -70,8 +70,9 @@ async def test_digest_posts_to_channel_when_wired(repo, settings, make_pipeline,
     assert len(telegram_app.bot.messages) == 1
     chat_id, text = telegram_app.bot.messages[0]
     assert chat_id == "chan-42"
-    assert "MekongPulse" in text
-    assert body["digest_preview"] in text
+    assert "Mekong Pulse (មេគង្គភលស៍)" in text
+    assert "━━━━━━━━━━━━━━━" in text
+    assert "<b>របាយការណ៍ប្រចាំថ្ងៃស្ថានភាពទឹកជំនន់</b>" in text
 
 
 async def test_digest_reports_actionable_publish_error(

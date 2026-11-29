@@ -2,6 +2,25 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [0.22.0] — 2026-11-29
+
+Restructured flood bulletins, Telegram broadcasts, and Khmer voice synthesis for strict language purity, plain-language readability for farmers and officers, direct commune deeplinks, and zero English voice-switching in Khmer audio. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
+
+Package versions: `shared` — 0.15.0, `backend` — 0.10.0, `bot` — 0.9.0, `frontend` — 0.16.0.
+
+### Added
+
+- `shared` — 0.15.0 (`bulletin.py`, `models.py`): added `build_voice_script_template()`, `build_voice_script()`, `sanitize_khmer_tts()`, `to_khmer_digits()`, `markdown_to_telegram_html()`, `format_bilingual_broadcast()`, `format_cambodia_time()`, and `commune_deeplink()`; added optional `voice_script_kh` on `AssessmentResult` and `english_bulletin` on `SentinelAlert`.
+
+### Changed
+
+- `shared` — 0.15.0 (`bulletin.py`, `tts.py`, `pipeline.py`, `adk_tools.py`, `adk_agent.py`, `digest.py`, `sentinel.py`):
+  - Separated written Markdown bulletins (action-first bullets, plain-language water margins, cm/hr river movement, qualitative rain intensity, forecast reliability, Cambodia ICT time, `Mekong Pulse (មេគង្គភលស៍)` branding, and direct `/km/commune?code=` / `/en/commune?code=` deeplinks) from 100% pure-Khmer spoken TTS voice scripts (`មេគង្គភលស៍` only, zero Latin letters, Khmer numerals, stepped `ទីមួយ/ទីពីរ/ទីបី` actions).
+  - Switched Gemini TTS prompt to pure Khmer and bumped `AUDIO_CACHE_VERSION` from `v3` to `v4`.
+  - Upgraded `draft_status_update()`, `publish_to_channel()`, and `build_digest()` to use pure-language blocks, Cambodia-style Khmer-first bilingual separator (`━━━━━━━━━━━━━━━`), and direct commune deeplinks.
+- `backend` — 0.10.0 (`routers/officer.py`, `routers/watch.py`) and `bot` — 0.9.0 (`app.py`, `dispatcher.py`, `handlers.py`, `service.py`): rendered Telegram broadcasts and replies via safe HTML (`parse_mode="HTML"`, `disable_web_page_preview=True`) with Cambodia-style bilingual separation and overflow-safe voice captions.
+- `frontend` — 0.16.0 (`VoicePlayer.tsx`, `WatchRuns.tsx`, `AlertLog.tsx`, `commune/page.tsx`, `lib/api.ts`, `globals.css`): rendered structured Markdown transcripts and drafts via `react-markdown` + `remark-gfm` while preserving Khmer typography and Byte Lab palette styling.
+
 ## [0.21.0] — 2026-11-29
 
 Expanded flood forecasting from 48 hours to 7–14 days with multi-source hydrological and meteorological ensembles (Open-Meteo GloFAS v4, WeatherNext 3 / ECMWF IFS / GFS ensembles, and fixed Google Flood Hub v1 integration), replaced the heuristic 3-level confidence label with a stabilized 0–100 data-driven confidence score and per-factor attribution, and extended the dashboard hydrograph and evidence views with forecast curves, P25–P75 uncertainty bands, and daily outlooks. Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.
