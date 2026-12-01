@@ -4,8 +4,10 @@ Runs on the 15-minute scheduler: syncs state, detects upward tier transitions,
 enforces the 6-hour per-commune debounce (while always allowing strictly higher
 severity escalations such as WARNING -> DANGER to bypass debounce), pre-warms
 Khmer voice audio for communes entering WARNING/DANGER, and dispatches to
-subscribers and the public channel (via the injected dispatcher). Every dispatch
-is logged to `sentinel_patrol_runs`/`sentinel_alerts`.
+subscribers and the public channel (via the injected dispatcher). Every escalation
+is logged to `sentinel_patrol_runs`/`sentinel_alerts`. When a commune drops back
+below WARNING, subscribers who were warned get a one-off "all clear" message
+(subscribers only, no channel post, not stored as an escalation alert).
 """
 
 from __future__ import annotations
@@ -18,11 +20,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Sequence
 
+from .bulletin import format_bilingual_broadcast
 from .cache import InMemoryStateStore, StateStore
 from .config import Settings
 from .logging_utils import log_event
 from .models import (
     AssessmentResult,
+    Commune,
     CropStage,
     CropType,
     PatrolRun,
@@ -68,6 +72,34 @@ class DispatchResult(int):
 
 
 Dispatcher = Callable[[SentinelAlert, list[Subscription], bool], Awaitable[int | DispatchResult]]
+
+
+def _delivered_chat_ids(
+    dispatch_result: int | DispatchResult, group: list[Subscription]
+) -> set[str]:
+    if isinstance(dispatch_result, DispatchResult):
+        return set(dispatch_result.delivered_chat_ids)
+    delivered = int(dispatch_result)
+    if delivered >= len(group):
+        return {sub.telegram_chat_id for sub in group}
+    if delivered <= 0:
+        return set()
+    return {sub.telegram_chat_id for sub in group[:delivered]}
+
+
+def all_clear_text(commune: Commune, tier: RiskTier) -> str:
+    """Bilingual de-escalation notice (Khmer first) for previously warned subscribers."""
+    khmer = (
+        f"✅ **ស្ថានភាពប្រសើរឡើង · ឃុំ{commune.name_kh}**\n"
+        f"ហានិភ័យទឹកជំនន់បានធ្លាក់ចុះមកកម្រិត{tier.label_kh}វិញ។ "
+        "សូមបន្តតាមដានទន្លេ។ យើងនឹងជូនដំណឹងម្តងទៀត ប្រសិនបើទឹកឡើងវិញ។"
+    )
+    english = (
+        f"✅ **All clear · {commune.name_en} Commune**\n"
+        f"The flood risk has dropped back to {tier.value.title()}. "
+        "Keep watching the river; we will alert you again if the water rises."
+    )
+    return format_bilingual_broadcast(khmer, english)
 
 
 async def _noop_dispatcher(
@@ -187,10 +219,17 @@ class SentinelPatrol:
             )
         )
 
+        all_clear: list[RiskTransition] = []
         for transition in transitions:
             current = transition.current.tier
             previous = transition.previous or RiskTier.NORMAL
             if current.severity <= previous.severity:  # only escalations
+                if previous.severity >= self._escalate_from.severity > current.severity:
+                    last = await self._pipeline.repo.last_sentinel_alert(transition.commune.code)
+                    # Inside the debounce window a re-rise to the same tier would be
+                    # suppressed, so an all clear then could leave farmers unwarned.
+                    if last is None or now - last.dispatched_at.astimezone(timezone.utc) >= debounce:
+                        all_clear.append(transition)
                 continue
             if current.severity < self._escalate_from.severity:
                 continue
@@ -279,17 +318,8 @@ class SentinelPatrol:
                         recipients_count=0,
                     )
                     dispatch_result = await self._dispatcher(alert, group, index == 0)
-                    if isinstance(dispatch_result, DispatchResult):
-                        delivered = int(dispatch_result)
-                        delivered_ids = set(dispatch_result.delivered_chat_ids)
-                    else:
-                        delivered = int(dispatch_result)
-                        if delivered >= len(group):
-                            delivered_ids = {sub.telegram_chat_id for sub in group}
-                        elif delivered <= 0:
-                            delivered_ids = set()
-                        else:
-                            delivered_ids = {sub.telegram_chat_id for sub in group[:delivered]}
+                    delivered = int(dispatch_result)
+                    delivered_ids = _delivered_chat_ids(dispatch_result, group)
 
                     alert = alert.model_copy(update={"recipients_count": delivered})
                     for sub in group:
@@ -322,6 +352,42 @@ class SentinelPatrol:
                     )
                 return local_pending, prewarm_candidate
 
+        async def _dispatch_all_clear(transition: RiskTransition) -> None:
+            commune_code = transition.commune.code
+            tier = transition.current.tier
+            async with dispatch_sem:
+                warned = [
+                    sub
+                    for sub in await self._pipeline.repo.subscriptions_for_commune(commune_code)
+                    if sub.last_notified_risk_tier is not None
+                    and sub.last_notified_risk_tier.severity >= self._escalate_from.severity
+                ]
+                if not warned:
+                    return
+                alert = SentinelAlert(
+                    patrol_run_id=run.id,
+                    commune_id=commune_code,
+                    station_id=transition.current.station_id,
+                    risk_tier=tier,
+                    directive_title="All clear",
+                    bulletin_text=all_clear_text(transition.commune, tier),
+                    dispatched_at=datetime.now(timezone.utc),
+                )
+                dispatch_result = await self._dispatcher(alert, warned, False)
+                delivered_ids = _delivered_chat_ids(dispatch_result, warned)
+                for sub in warned:
+                    if sub.telegram_chat_id in delivered_ids:
+                        await self._pipeline.repo.touch_notified(
+                            sub.telegram_chat_id, commune_code, tier, now
+                        )
+                log_event(
+                    log,
+                    "SENTINEL_ALL_CLEAR_DISPATCHED",
+                    commune_code=commune_code,
+                    risk_tier=tier.value,
+                    recipients=len(delivered_ids),
+                )
+
         prewarm_candidates: list[tuple[int, float, str]] = []
         if eligible:
             results = await asyncio.gather(*(_dispatch_transition(t) for t in eligible))
@@ -329,6 +395,13 @@ class SentinelPatrol:
                 pending.extend(local_pending)
                 if prewarm_candidate is not None:
                     prewarm_candidates.append(prewarm_candidate)
+
+        # After escalations, and best-effort: an all clear must never block a warning.
+        for outcome in await asyncio.gather(
+            *(_dispatch_all_clear(t) for t in all_clear), return_exceptions=True
+        ):
+            if isinstance(outcome, Exception):
+                log_event(log, "SENTINEL_ALL_CLEAR_FAILED", error=str(outcome))
 
         prewarm_candidates.sort(key=lambda item: (-item[0], -item[1], item[2]))
         prewarm_communes = [code for _, _, code in prewarm_candidates[:MAX_PREWARM_COMMUNES]]

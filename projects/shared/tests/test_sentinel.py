@@ -411,3 +411,73 @@ async def test_patrol_single_flight_lock_prevents_concurrent_double_dispatch(
     recovered = await patrol.run()
     assert recovered.skipped is False
     assert recovered.run is not None
+
+
+class AlertRecorder:
+    def __init__(self) -> None:
+        self.sent: list[tuple[object, list[str], bool]] = []
+
+    async def __call__(self, alert, subscribers, post_to_channel=True) -> int:
+        self.sent.append((alert, [s.telegram_chat_id for s in subscribers], post_to_channel))
+        return len(subscribers)
+
+    def for_commune(self) -> list[tuple[object, list[str], bool]]:
+        return [entry for entry in self.sent if entry[0].commune_id == COMMUNE]
+
+
+CALM = {STATION: 12.5}
+RISING = ({STATION: 15.5}, {STATION: 0.02})
+
+
+async def _warn(repo, settings, make_pipeline, dispatcher) -> None:
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    await repo.upsert_subscription("111", COMMUNE, "RIPENING")
+    await repo.upsert_subscription("222", COMMUNE, "RIPENING")
+    await _patrol(repo, settings, make_pipeline, healthy_handlers(levels=CALM), dispatcher)
+    levels, rates = RISING
+    await _patrol(  # NORMAL -> WARNING
+        repo, settings, make_pipeline, healthy_handlers(levels=levels, rates=rates), dispatcher
+    )
+    dispatcher.sent.clear()
+
+
+async def test_all_clear_goes_once_to_warned_subscribers_after_debounce(
+    repo, settings, make_pipeline
+):
+    """WARNING -> NORMAL tells the farmers we warned; never a channel post, never twice."""
+    settings = settings.model_copy(update={"sentinel_debounce_hours": 0})
+    dispatcher = AlertRecorder()
+    await _warn(repo, settings, make_pipeline, dispatcher)
+    await repo.upsert_subscription("333", COMMUNE, "RIPENING")  # joined after the warning
+
+    summary = await _patrol(
+        repo, settings, make_pipeline, healthy_handlers(levels=CALM), dispatcher
+    )
+
+    [(clear, chat_ids, post_to_channel)] = dispatcher.for_commune()
+    assert clear.risk_tier is RiskTier.NORMAL
+    assert clear.audio_url is None
+    text = clear.bulletin_text
+    assert text.startswith("✅")
+    assert "ធម្មតា" in text and "All clear" in text
+    assert text.index("ធម្មតា") < text.index("All clear")  # Khmer first
+    assert sorted(chat_ids) == ["111", "222"]  # "333" was never warned
+    assert post_to_channel is False
+    assert repo.subscriptions[("111", COMMUNE)].last_notified_risk_tier is RiskTier.NORMAL
+    assert [a for a in summary.alerts if a.commune_id == COMMUNE] == []  # not an escalation
+
+    dispatcher.sent.clear()
+    await _patrol(repo, settings, make_pipeline, healthy_handlers(levels=CALM), dispatcher)
+    assert dispatcher.for_commune() == []
+
+
+async def test_all_clear_waits_out_the_debounce_window(repo, settings, make_pipeline):
+    """Inside the 6h window a re-rise would be debounced, so never announce all clear."""
+    dispatcher = AlertRecorder()
+    await _warn(repo, settings, make_pipeline, dispatcher)
+
+    await _patrol(repo, settings, make_pipeline, healthy_handlers(levels=CALM), dispatcher)
+
+    assert dispatcher.for_commune() == []
+    assert repo.subscriptions[("111", COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
