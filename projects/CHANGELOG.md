@@ -2,6 +2,14 @@
 
 All notable changes to the MekongPulse monorepo. Versions follow [SemVer](https://semver.org/); each package under `projects/` is versioned independently.
 
+## [Unreleased]
+
+### Added
+
+- `shared` (`earth_engine.py`, `satellite_inspector.py`, `adk_tools.py`, `adk_agent.py`, `watch.py`): added `EarthEngineService.get_flood_thumbnails()` (dry-season and latest Sentinel-1 VV PNGs), `SatelliteInspector` (Gemini multimodal second opinion with strict JSON validation, `inconclusive` fallback, and `StateStore` caching per commune, radar date, and tier), the officer agent's `inspect_satellite` tool, and a `satellite_mismatch` watch trigger.
+- `backend` (`app.py`, `routers/communes.py`, `routers/officer.py`): added rate-limited `GET /api/v1/communes/{code}/satellite/opinion`; `more_water_than_predicted` queues a deduplicated watch run for officer review.
+- `frontend` (`SatelliteOpinionCard.tsx`, `CommuneSatelliteMap.tsx`, `WatchRuns.tsx`, `satellite-opinion.ts`, `api.ts`, `en.json`, `km.json`): added the "Gemini second opinion" card with agreement badge, bilingual summary, confidence, caveats, and a note that it does not change the official risk level.
+
 ## [0.24.0] — 2026-11-29
 
 Expanded Cambodia's hydrological gauge network and watershed gating (FR-01), hardened multi-crop agronomic directives (FR-02), hardened Sentinel dispatch reliability (FR-06), hardened mobile GIS, hydrograph, nav, and CSV exports (FR-07), hardened backend authentication, rate limits, and input bounds (NFR-01), and hardened the frontend PWA for rural 3G and offline resilience (NFR-02). Per SemVer 0.x (rule 4), pre-1.0.0 releases may introduce breaking changes.

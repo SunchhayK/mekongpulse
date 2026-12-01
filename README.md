@@ -61,6 +61,7 @@
 - **Autonomous sentinel patrol and daily digests.** Runs single-flight locked patrols on a 15-minute schedule, groups alerts by `(crop_type, crop_stage)`, enforces 6-hour per-commune debouncing while letting strict escalations (`WARNING` to `DANGER`) break through, prunes dead Telegram chats, and sends a 07:00 ICT bilingual daily digest.
 - **Google Maps GIS console and Earth Engine satellite inspector.** Provides a bilingual (`km`/`en`) Next.js PWA with a clustered Google Maps basin view, tappable commune markers, 7–14 day hydrographs with P25–P75 bands and rainfall bars, paginated risk lists with formula-safe CSV export, and a per-commune Google Earth Engine view (Sentinel-1 SAR flood extent, Dynamic World 10m water probability, and Sentinel-2 optical imagery).
 - **Rural 3G PWA offline resilience.** Caches app shells, API reads, and spoken Khmer MP3s via `public/sw.js` (`v3`), drops CORS preflight headers on `GET` requests, applies `AbortController` timeouts, switches to a light basemap under `Save-Data`, and falls back to local cached commune search with an offline status banner.
+- **Gemini radar second opinion.** Gemini compares the dry-season and latest Sentinel-1 radar thumbnails for a commune with the Earth Engine flood numbers and the official risk tier, and returns strict JSON (`consistent`, `more_water_than_predicted`, `less_water_than_predicted`, or `inconclusive`) with a Khmer/English summary, confidence, and caveats. It never changes the risk tier. It is exposed as `GET /api/v1/communes/{code}/satellite/opinion`, as the officer agent's `inspect_satellite` tool, and as a card on the commune satellite view; `more_water_than_predicted` queues a watch run for officer review.
 - **Officer assistant and human-in-the-loop watch inbox.** Offers a tool-calling Gemini/ADK officer assistant with Khmer/English voice input (Gemini STT) and a watch inbox that queues deterministic bilingual drafts plus agent tool traces for officer approval (via HMAC passcode session or Firebase Auth role/email allowlist) before posting to Telegram.
 - **Verification and threshold calibration.** Includes ground-truth field reports (Telegram `/report` and web), BigQuery telemetry/alert exports, SQL/API threshold calibration (`/api/v1/analytics/*`), and a Sentinel-1 SAR CLI verifier (`projects/analytics/gee_sar_verify.py`).
 
@@ -192,6 +193,10 @@ One-time ingress, secrets, and schedule (already configured on `labyrinth`):
 ```bash
 # Publish the dashboard to Firebase Hosting against the hosted API
 cd projects && DRY_RUN=0 ./scripts/deploy_web_firebase.sh https://mekongpulse-api.labyrinth.buzz
+
+# Precompute the Gemini radar second opinion for a demo commune (Batheay, 030101).
+# Cached per commune + radar pass + tier; "inconclusive" lists the reason in caveats.
+curl -fsS https://mekongpulse-api.labyrinth.buzz/api/v1/communes/030101/satellite/opinion | python3 -m json.tool
 ```
 
 Caveats: the stack runs with `ENVIRONMENT=staging` (PostgreSQL + local audio; no GCS needed), `restart: unless-stopped` keeps it up across server reboots, and the Telegram bot runs as a single polling instance under `--profile bot` (keep only one process per bot token). Optional cloud add-ons (`REDIS_URL`, Cloud Tasks queues, Google Earth Engine service account, and BigQuery calibration exports) degrade gracefully when unconfigured.

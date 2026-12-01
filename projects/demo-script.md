@@ -10,6 +10,9 @@ Do these in order. They remove the long waits from the live demo.
 1. Open `https://ai-builder-cup-9f8cd.web.app/en/` and click **Refresh**. Confirm the dashboard is populated: a Danger count, **1,544 communes scored**, and four stations. If it shows 0, click Refresh once more and wait 5 seconds.
 2. Open `https://ai-builder-cup-9f8cd.web.app/en/commune/?code=030101`. Press **Listen**. Wait until the player shows a duration, for example `0:00 / 1:21`. Pause at 0:00. This caches the Khmer MP3.
 3. Open `https://ai-builder-cup-9f8cd.web.app/en/assistant/`. Sign in with the officer passcode. Click **Focus a commune**, enter `030101`, then run **Draft a status update**. Wait for the answer. Expand **Tools used**. Leave the answer on screen. If you do not have the passcode, stay in draft-only mode and do not show publishing.
+3a. Warm the Gemini radar second opinion for Batheay (one Earth Engine + Gemini call, then cached per radar pass):
+   `curl -fsS https://mekongpulse-api.labyrinth.buzz/api/v1/communes/030101/satellite/opinion | python3 -m json.tool`
+   Check that `agreement` is not `inconclusive`. If it is, read `caveats` (no radar pass, Earth Engine or Gemini not configured) and skip the second-opinion card in the demo. Re-run after any backend restart: the cache is in memory unless `REDIS_URL` is set.
 4. Open **@MekongPulseBot** on the phone. Share a GPS pin in Kampong Cham or Kandal. Pick **Ripening**. Load the voice note. Leave the chat open.
 5. Browser zoom 100%. Hide bookmarks. Mute notifications. Close personal tabs.
 6. Keep four tabs in this order: dashboard, Batheay, assistant, slide deck. Leave the deck on slide 11 or 12.
@@ -60,6 +63,11 @@ Start the timer on your first word.
 
 **Say:**
 "Every risk row opens to its evidence: station reading, QC, confidence, and field reports. This is how we avoid a black-box warning. The map covers 1,544 communes. Tap a dot for its bulletin. A station click opens the 7-day hydrograph with alarm and flood thresholds."
+
+**Optional, if step 3a returned an opinion:** Scroll to **Satellite & flood extent** and point at the **Gemini second opinion** card.
+
+**Say:**
+"Gemini looks at the dry-season radar and the latest Sentinel-1 pass and tells us whether the water on the ground agrees with the forecast, in Khmer and English. It is a second opinion. It never changes the official level. If it sees more water than predicted, it lands in the officer's watch inbox for review."
 
 ### 2:05-2:50 | Officer assistant
 
