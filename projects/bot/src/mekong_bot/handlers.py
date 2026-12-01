@@ -8,11 +8,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import suppress
+from dataclasses import replace
 from functools import wraps
 from io import BytesIO
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputFile,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+    Update,
+)
 from telegram.constants import ChatAction
 from telegram.ext import (
     Application,
@@ -25,20 +34,72 @@ from telegram.ext import (
 
 from mekong_shared.bulletin import markdown_to_telegram_html
 
-from .service import BotReply, BotService
+from .dispatcher import MESSAGE_LIMIT, _markdown_to_plain_text, _render_safe_telegram_html
+from .service import LOCATION_BUTTON, BotReply, BotService
 
 log = logging.getLogger("mekongpulse.bot")
 
+TECHNICAL_ERROR = (
+    "⚠️ មានបញ្ហាបច្ចេកទេស — សូមព្យាយាមម្តងទៀត។\n"
+    "Something went wrong on our side — please try again."
+)
 
-def _markup(reply: BotReply) -> InlineKeyboardMarkup | None:
-    if not reply.buttons:
-        return None
-    return InlineKeyboardMarkup(
-        [
-            [InlineKeyboardButton(label, callback_data=data) for label, data in row]
-            for row in reply.buttons
-        ]
-    )
+# LLM answers use Markdown the bulletin renderer does not cover: headings,
+# "* " / "- " bullets and single-star emphasis would show as raw symbols.
+_LLM_HEADING_RE = re.compile(r"^[ \t]*#{1,6}[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
+_LLM_BULLET_RE = re.compile(r"^([ \t]*)[*-][ \t]+", re.MULTILINE)
+_LLM_EMPHASIS_RE = re.compile(r"(?<![*\w])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![*\w])")
+
+
+def _tidy_llm_markdown(text: str) -> str:
+    text = _LLM_HEADING_RE.sub(r"**\1**", text)
+    text = _LLM_BULLET_RE.sub(r"\1• ", text)
+    return _LLM_EMPHASIS_RE.sub(r"\1", text)
+
+
+def _markup(reply: BotReply) -> InlineKeyboardMarkup | ReplyKeyboardMarkup | None:
+    if reply.buttons:
+        return InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton(label, callback_data=data) for label, data in row]
+                for row in reply.buttons
+            ]
+        )
+    if reply.keyboard:
+        return ReplyKeyboardMarkup(
+            [
+                [
+                    KeyboardButton(label, request_location=label == LOCATION_BUTTON)
+                    for label in row
+                ]
+                for row in reply.keyboard
+            ],
+            resize_keyboard=True,
+        )
+    return None
+
+
+async def _edit_placeholder(update: Update, placeholder, reply: BotReply) -> None:
+    """Replace a "thinking…" placeholder with the reply as safe Telegram HTML."""
+    text = _tidy_llm_markdown(reply.text)
+    markup = _markup(replace(reply, keyboard=None))  # edits only take inline buttons
+    try:
+        await placeholder.edit_text(
+            _render_safe_telegram_html(text, MESSAGE_LIMIT),
+            reply_markup=markup,
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+        )
+        return
+    except Exception:  # noqa: BLE001 - HTML rejected: retry once as plain text
+        log.warning("placeholder HTML edit failed, retrying as plain text", exc_info=True)
+    try:
+        await placeholder.edit_text(
+            _markdown_to_plain_text(text, MESSAGE_LIMIT), reply_markup=markup
+        )
+    except Exception:  # noqa: BLE001 - fall back to a fresh message
+        log.warning("placeholder edit failed", exc_info=True)
+        await _respond(update, replace(reply, audio_bytes=None))
 
 
 async def _respond(update: Update, reply: BotReply) -> None:
@@ -100,10 +161,7 @@ def _safe(handler):
             log.exception("telegram handler failure")
             if update.effective_chat is not None:
                 try:
-                    await update.effective_chat.send_message(
-                        "⚠️ មានបញ្ហាបច្ចេកទេស — សូមព្យាយាមម្តងទៀត។\n"
-                        "Something went wrong on our side — please try again."
-                    )
+                    await update.effective_chat.send_message(TECHNICAL_ERROR)
                 except Exception:  # noqa: BLE001
                     pass
         finally:
@@ -160,13 +218,7 @@ def register_handlers(application: Application, service: BotService) -> None:
                 "⏳ កំពុងដំណើរការការឃ្លាំមើល…\nRunning the watch officer…"
             )
             reply = await service.watch(update.effective_chat.id, query)
-            try:
-                await placeholder.edit_text(
-                    reply.text[:4096], reply_markup=_markup(reply)
-                )
-            except Exception:  # noqa: BLE001 - fall back to a fresh message
-                log.warning("watch placeholder edit failed", exc_info=True)
-                await _respond(update, reply)
+            await _edit_placeholder(update, placeholder, reply)
             return
         await _respond(update, await service.watch(update.effective_chat.id, query))
 
@@ -177,27 +229,50 @@ def register_handlers(application: Application, service: BotService) -> None:
         )
 
     async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        placeholder = await update.effective_chat.send_message(
-            "🤖 កំពុងគិត…\nThinking…"
-        )
+        chat = update.effective_chat
+        menu = await service.menu_button(chat.id, update.message.text)
+        if menu is not None:
+            await _respond(update, menu)
+            return
+        placeholder = await chat.send_message("🤖 កំពុងគិត…\nThinking…")
         try:
-            reply = await service.advisor(
-                update.effective_chat.id, update.message.text
-            )
+            reply = await service.advisor(chat.id, update.message.text)
         except Exception:  # noqa: BLE001 - replace the placeholder, never leave it hanging
             log.exception("advisor handler failure")
-            await placeholder.edit_text(
-                "⚠️ មានបញ្ហាបច្ចេកទេស — សូមព្យាយាមម្តងទៀត។\n"
-                "Something went wrong on our side — please try again."
-            )
+            await placeholder.edit_text(TECHNICAL_ERROR)
             return
+        await _edit_placeholder(update, placeholder, reply)
+
+    async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        chat = update.effective_chat
+        media = update.message.voice or update.message.audio
+        placeholder = await chat.send_message("🎧 កំពុងស្តាប់…\nListening…")
+
+        async def download() -> bytes:
+            telegram_file = await media.get_file()
+            return bytes(await telegram_file.download_as_bytearray())
+
         try:
-            await placeholder.edit_text(
-                reply.text[:4096], reply_markup=_markup(reply)
+            reply = await service.voice(
+                chat.id,
+                download=download,
+                mime_type=media.mime_type or "audio/ogg",
+                duration_seconds=media.duration or 0,
+                file_size=media.file_size,
             )
-        except Exception:  # noqa: BLE001 - fall back to a fresh message
-            log.warning("advisor placeholder edit failed", exc_info=True)
-            await _respond(update, reply)
+        except Exception:  # noqa: BLE001 - replace the placeholder, never leave it hanging
+            log.exception("voice handler failure")
+            await placeholder.edit_text(TECHNICAL_ERROR)
+            return
+        await _edit_placeholder(update, placeholder, reply)
+        if reply.audio_bytes:
+            try:
+                await chat.send_voice(
+                    voice=InputFile(BytesIO(reply.audio_bytes), filename="answer.mp3"),
+                    caption="🔊 ចម្លើយជាសំឡេង / Voice answer",
+                )
+            except Exception:  # noqa: BLE001 - the text answer already went out
+                log.warning("voice answer send failed", exc_info=True)
 
     async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
@@ -228,5 +303,6 @@ def register_handlers(application: Application, service: BotService) -> None:
     application.add_handler(CommandHandler("digest", _safe(digest)))
     application.add_handler(CommandHandler("watch", _safe(watch)))
     application.add_handler(MessageHandler(filters.LOCATION, _safe(on_location)))
+    application.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, _safe(on_voice)))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, _safe(on_text)))
     application.add_handler(CallbackQueryHandler(_safe(on_callback)))

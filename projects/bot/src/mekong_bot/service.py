@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from enum import StrEnum
@@ -22,6 +23,7 @@ from mekong_shared.bulletin import (
     BRAND_WRITTEN,
     commune_deeplink,
     format_bilingual_broadcast,
+    sanitize_khmer_tts,
 )
 from mekong_shared.config import Settings
 from mekong_shared.models import (
@@ -34,6 +36,8 @@ from mekong_shared.models import (
 from mekong_shared.pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 from mekong_shared.repository import Repository
 from mekong_shared.spatial import OutsideBasinError
+from mekong_shared.stt import TranscriptionUnavailable, transcribe_audio
+from mekong_shared.tts import AudioEncodeError, TTSUnavailable
 from mekong_shared.watch import run_watch
 
 try:  # concurrent workstream adds these to shared; bot codes to their contract
@@ -58,21 +62,81 @@ except ImportError:  # ponytail: local stand-ins until shared exports them, then
 
 log = logging.getLogger("mekongpulse.bot")
 
+LOCATION_BUTTON = "📍 ផ្ញើទីតាំង / Send location"
+VOICE_BUTTON = "🎙️ សួរដោយសំឡេង / Ask by voice"
+CROP_BUTTON = "🌾 ជ្រើសដំណាំ / Choose crop"
+MAIN_KEYBOARD = [[LOCATION_BUTTON], [VOICE_BUTTON, CROP_BUTTON]]
+
 WELCOME = (
-    f"🌊 {BRAND_WRITTEN} — ជំនួយការជំនន់ទឹក និងកសិកម្ម\n"
-    "Flood warning and crop advisor for the Mekong, Bassac, and Tonle Sap.\n"
+    f"🌊 សួស្តី! {BRAND_WRITTEN} ជួយការពារស្រែចម្ការរបស់អ្នកពីទឹកជំនន់។\n"
     "\n"
+    "១. 📍 ផ្ញើទីតាំង — មើលហានិភ័យទឹកជំនន់នៅឃុំរបស់អ្នក\n"
+    "២. 🎙️ សួរដោយសំឡេង — ចុចសង្កត់រូបមីក្រូហ្វូន ហើយនិយាយ\n"
+    "៣. 🌾 ជ្រើសដំណាំ — ទទួលដំបូន្មានសម្រាប់ដំណាំរបស់អ្នក\n"
+    "\n"
+    "Hello! Mekong Pulse helps protect your farm from floods.\n"
+    "1. 📍 Send location — see the flood risk for your commune\n"
+    "2. 🎙️ Ask by voice — hold the microphone button and speak\n"
+    "3. 🌾 Choose crop — get advice for your crop\n"
+    "\n"
+    "ពាក្យបញ្ជាទាំងអស់ / All commands: /help"
+)
+
+HELP = (
+    f"🌊 {BRAND_WRITTEN} — ជំនួយ / Help\n"
+    "\n"
+    "📍 ផ្ញើទីតាំង — រកឃុំរបស់អ្នក / send your location to find your commune\n"
+    "🎙️ ផ្ញើសារសំឡេង — សួរជាសំឡេង / send a voice note to ask by voice\n"
+    "💬 សរសេរសំណួរជាខ្មែរ ឬអង់គ្លេស / type a question in Khmer or English\n"
+    "\n"
+    "/risk [ឈ្មោះឃុំ] — កម្រិតហានិភ័យឥឡូវនេះ / current risk + advice\n"
     "/subscribe <ឈ្មោះឃុំ ឬកូដ> — តាមដានឃុំមួយ / track a commune\n"
     "/mysubs — បញ្ជីតាមដាន / your subscriptions\n"
-    "/risk [ឈ្មោះឃុំ] — កម្រិតហានិភ័យឥឡូវនេះ / current risk + advice\n"
     "/report — រាយការណ៍ទឹកនៅវាលរបស់អ្នក / report water at your fields\n"
     "/digest — របាយការណ៍ប្រចាំថ្ងៃ / daily digest\n"
-    "/watch — 🛡 choose a commune / ជ្រើសរើសឃុំ\n"
-    "📍 ផ្ញើទីតាំង — send your location to find your commune\n"
-    "💬 សួរខ្ញុំជាខ្មែរ ឬអង់គ្លេស — ask the agronomy advisor anything\n"
     "\n"
     "ឧទាហរណ៍ / Example: /subscribe Koh Thom"
 )
+
+VOICE_HINT = (
+    "🎙️ ចុចសង្កត់រូបមីក្រូហ្វូន 🎤 នៅខាងក្រោមខាងស្តាំ ហើយនិយាយសំណួររបស់អ្នក។ "
+    "ខ្ញុំនឹងឆ្លើយជាសំឡេង។\n"
+    "ឧទាហរណ៍៖ «តើខ្ញុំគួរច្រូតស្រូវឥឡូវនេះទេ?»\n"
+    "\n"
+    "Hold the 🎤 microphone button (bottom right) and speak your question. "
+    "I will answer with a voice note."
+)
+
+LOCATION_HINT = (
+    "📍 សូមចុចប៊ូតុង «ផ្ញើទីតាំង» នៅលើទូរស័ព្ទ ឬចុច 📎 ហើយជ្រើស «ទីតាំង»។\n"
+    "Tap the Send location button on your phone, or tap 📎 and choose Location."
+)
+
+CROP_NEEDS_COMMUNE = (
+    "🌾 សូមផ្ញើទីតាំងរបស់អ្នកជាមុនសិន ដើម្បីរកឃុំ ឬសរសេរ /subscribe <ឈ្មោះឃុំ>។\n"
+    "First send your location so I can find your commune, or type /subscribe <commune name>."
+)
+
+VOICE_NOT_HEARD = (
+    "🎙️ ខ្ញុំស្តាប់មិនបានច្បាស់ទេ — សូមថតសំឡេងម្តងទៀត ឬសរសេរសំណួរជាអក្សរ។\n"
+    "Sorry, I couldn't hear that clearly — please try again or type your question."
+)
+
+VOICE_TOO_LONG = (
+    "🎙️ សារសំឡេងវែងពេក — សូមសួរឲ្យខ្លី ក្រោម ១ នាទី។\n"
+    "That voice note is too long — please keep your question under 1 minute."
+)
+
+VOICE_RATE_LIMITED = (
+    "⏳ អ្នកបានផ្ញើសារសំឡេងច្រើនពេក — សូមរង់ចាំ ១ នាទី រួចព្យាយាមម្តងទៀត។\n"
+    "Too many voice notes — please wait a minute and try again."
+)
+
+MAX_VOICE_SECONDS = 60
+MAX_VOICE_BYTES = 4_000_000  # same cap as the backend /advisor/transcribe endpoint
+MIN_VOICE_BYTES = 1_500  # Opus silence clips are ~1 KB; real speech is larger
+MAX_SPOKEN_CHARS = 600  # keeps the Khmer voice answer to roughly half a minute
+_KHMER_RE = re.compile("[\u1780-\u17ff]")
 
 FIELD_REPORT_CHOICES: tuple[tuple[str, str], ...] = (
     ("water_reached", "💧 ទឹកមកដល់វាលស្រែ / Water reached the fields"),
@@ -91,12 +155,18 @@ WATCH_USAGE = (
 )
 
 
+def officer_ids(settings: Settings) -> set[int]:
+    raw = settings.officer_telegram_ids or ""
+    return {int(part.strip()) for part in raw.split(",") if part.strip().isdigit()}
+
+
 @dataclass
 class BotReply:
     text: str
     buttons: list[list[tuple[str, str]]] | None = None  # (label, callback_data)
     audio_bytes: bytes | None = None  # Khmer voice bulletin, sent as a Telegram voice note
     edit: bool = False  # replace the originating message instead of sending a new one
+    keyboard: list[list[str]] | None = None  # persistent reply keyboard (button labels)
 
 
 class BotService:
@@ -126,10 +196,44 @@ class BotService:
     # --- commands --------------------------------------------------------------
 
     async def start(self, chat_id: str | int) -> BotReply:
-        return BotReply(WELCOME)
+        return BotReply(WELCOME, keyboard=MAIN_KEYBOARD)
 
     async def help(self, chat_id: str | int) -> BotReply:
-        return BotReply(WELCOME)
+        return BotReply(HELP, keyboard=MAIN_KEYBOARD)
+
+    async def menu_button(self, chat_id: str | int, text: str) -> BotReply | None:
+        """Reply-keyboard taps arrive as plain text; None means route to the advisor."""
+        if text == VOICE_BUTTON:
+            return BotReply(VOICE_HINT)
+        if text == LOCATION_BUTTON:  # clients without request_location send the label
+            return BotReply(LOCATION_HINT, keyboard=MAIN_KEYBOARD)
+        if text == CROP_BUTTON:
+            return await self._crop_menu(chat_id)
+        return None
+
+    async def _crop_menu(self, chat_id: str | int) -> BotReply:
+        subs = await self.repo.subscriptions_for_chat(str(chat_id))
+        codes = list(dict.fromkeys(sub.commune_id for sub in subs))[:8]
+        communes = [c for c in [await self._commune(code) for code in codes] if c is not None]
+        if not communes:
+            return BotReply(CROP_NEEDS_COMMUNE, keyboard=MAIN_KEYBOARD)
+        if len(communes) > 1:
+            return BotReply(
+                "🌾 ជ្រើសឃុំ / Choose a commune:",
+                buttons=[[(self._label(c), f"sub:{c.code}")] for c in communes],
+            )
+        commune = communes[0]
+        prompt = self._stage_prompt(commune)
+        prompt.buttons.append(
+            [
+                (
+                    f"🥬 {crop.label_kh} / {crop.label_en}",
+                    f"croptype:{commune.code}:{crop.value}",
+                )
+                for crop in (CropType.VEGETABLES, CropType.LIVESTOCK)
+            ]
+        )
+        return prompt
 
     @staticmethod
     def _parse_subscribe_args(raw: str) -> tuple[str, CropType | None, date | None]:
@@ -418,7 +522,7 @@ class BotService:
                 "That location is outside the monitored Cambodian basin."
             )
         reply = await self._risk_for(chat_id, resolved.commune.code)
-        header = f"📍 {self._label(resolved.commune)} (via {resolved.method})"
+        header = f"📍 {self._label(resolved.commune)}"
         return BotReply(f"{header}\n\n{reply.text}", buttons=reply.buttons)
 
     async def advisor(self, chat_id: str | int, text: str) -> BotReply:
@@ -448,9 +552,73 @@ class BotService:
         await self.repo.append_turn(str(chat_id), "assistant", reply_text)
         return BotReply(reply_text)
 
+    async def voice(
+        self,
+        chat_id: str | int,
+        *,
+        download: Callable[[], Awaitable[bytes]],
+        mime_type: str,
+        duration_seconds: int,
+        file_size: int | None,
+    ) -> BotReply:
+        """Voice note -> transcript -> advisor answer + short Khmer voice reply."""
+        if not await self._allow_voice(chat_id):
+            return BotReply(VOICE_RATE_LIMITED)
+        if duration_seconds > MAX_VOICE_SECONDS or (file_size or 0) > MAX_VOICE_BYTES:
+            return BotReply(VOICE_TOO_LONG)
+        try:
+            audio = await download()
+        except Exception:  # noqa: BLE001 - Telegram file API hiccup: ask again
+            log.warning("voice note download failed", exc_info=True)
+            return BotReply(VOICE_NOT_HEARD)
+        if len(audio) > MAX_VOICE_BYTES:
+            return BotReply(VOICE_TOO_LONG)
+        if len(audio) < MIN_VOICE_BYTES:
+            return BotReply(VOICE_NOT_HEARD)
+        try:
+            transcript = await transcribe_audio(
+                self.settings, audio, mime_type, state_store=self.pipeline.state_store
+            )
+        except TranscriptionUnavailable as exc:
+            log.warning("voice transcription unavailable: %s", exc)
+            return BotReply(VOICE_NOT_HEARD)
+        reply = await self.advisor(chat_id, transcript)
+        heard = transcript if len(transcript) <= 300 else transcript[:299] + "…"
+        return BotReply(
+            f"🎙️ អ្នកបានសួរ / You asked: «{heard}»\n\n{reply.text}",
+            buttons=reply.buttons,
+            audio_bytes=await self._speak(reply.text),
+        )
+
+    async def _allow_voice(self, chat_id: str | int) -> bool:
+        """Per-chat window, same budget as the web advisor/transcribe endpoints."""
+        limit = self.settings.advisor_rate_limit_per_min
+        store = self.pipeline.state_store
+        if limit <= 0 or store is None:
+            return True
+        return await store.incr_window(f"rl:bot_voice:{chat_id}", 60) <= limit
+
+    async def _speak(self, text: str) -> bytes | None:
+        """Short Khmer-only voice note of an answer; None when there is no Khmer to say."""
+        lines = [line for line in sanitize_khmer_tts(text).splitlines() if _KHMER_RE.search(line)]
+        spoken = ""
+        for line in lines:
+            candidate = f"{spoken}\n{line}" if spoken else line
+            if len(candidate) > MAX_SPOKEN_CHARS:
+                spoken = spoken or line[:MAX_SPOKEN_CHARS]
+                break
+            spoken = candidate
+        if not spoken or self.pipeline.tts is None:
+            return None
+        try:
+            artifact = await self.pipeline.tts.synthesize(spoken)
+        except (TTSUnavailable, AudioEncodeError) as exc:
+            log.warning("voice answer TTS unavailable; sending text only: %s", exc)
+            return None
+        return artifact.data
+
     def _officer_ids(self) -> set[int]:
-        raw = self.settings.officer_telegram_ids or ""
-        return {int(part.strip()) for part in raw.split(",") if part.strip().isdigit()}
+        return officer_ids(self.settings)
 
     def _is_officer(self, chat_id: str | int) -> bool:
         try:
