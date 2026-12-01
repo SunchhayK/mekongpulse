@@ -32,8 +32,9 @@ _SEVERITY_MAP: dict[str, RiskTier] = {
     "MODERATE": RiskTier.ADVISORY,
     "NO_FLOODING": RiskTier.NORMAL,
     "NORMAL": RiskTier.NORMAL,
-    "UNKNOWN": RiskTier.NORMAL,
 }
+# UNKNOWN, missing, or unrecognized severities are "no signal", never NORMAL:
+# missing data must not read as safe (INV-03), so such statuses are skipped.
 
 _INUNDATION_LEVEL_DELTA: dict[str, float] = {
     "HIGH": 0.05,
@@ -54,10 +55,11 @@ def _parse_iso(raw: str | None) -> datetime | None:
     return dt.astimezone(timezone.utc)
 
 
-def _severity_to_tier(raw: str | None) -> RiskTier:
+def _severity_to_tier(raw: str | None) -> RiskTier | None:
+    """Map a Flood Hub severity to a tier; None means no usable signal."""
     if not raw:
-        return RiskTier.NORMAL
-    return _SEVERITY_MAP.get(raw.strip().upper(), RiskTier.NORMAL)
+        return None
+    return _SEVERITY_MAP.get(raw.strip().upper())
 
 
 def _derive_confidence(item: dict[str, Any]) -> tuple[float | None, bool | None]:
@@ -467,6 +469,8 @@ class FloodHubClient:
             if not isinstance(item, dict):
                 continue
             tier = _severity_to_tier(item.get("severity"))
+            if tier is None:
+                continue  # no signal: skip rather than treat as NORMAL
             issued_at = _parse_iso(item.get("issuedTime") or item.get("issued_time")) or now
             time_range = item.get("forecastTimeRange") or item.get("forecast_time_range") or {}
             peak_time = _parse_iso(

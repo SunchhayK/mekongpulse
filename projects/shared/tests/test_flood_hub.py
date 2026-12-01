@@ -237,3 +237,45 @@ async def test_flood_hub_http_error_degrades_gracefully():
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
     assert await client.fetch_station_forecast("019802", 12.0, 105.46) is None
+
+
+def _status(severity: str | None, issued: datetime) -> dict:
+    item = {"issuedTime": issued.isoformat(), "peakTime": (issued + timedelta(days=3)).isoformat()}
+    if severity is not None:
+        item["severity"] = severity
+    return item
+
+
+def test_unknown_severity_is_no_signal_not_normal():
+    """UNKNOWN / missing severity must not read as a NORMAL ("safe") forecast."""
+    issued = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
+    for payload in (
+        {"floodStatuses": [_status("UNKNOWN", issued)]},
+        {"floodStatuses": [_status(None, issued)]},
+        {"floodStatuses": [_status("SEVERITY_UNSPECIFIED", issued)]},
+    ):
+        assert FloodHubClient._parse_forecast("019802", payload) is None
+
+    mixed = {"floodStatuses": [_status("UNKNOWN", issued), _status("ABOVE_NORMAL", issued)]}
+    forecast = FloodHubClient._parse_forecast("019802", mixed)
+    assert forecast is not None
+    assert forecast.peak_severity is RiskTier.ADVISORY
+
+
+def test_unknown_flood_hub_is_skipped_in_fusion_and_never_downgrades():
+    issued = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
+    glofas = FloodForecast(
+        station_id="019802",
+        issued_at=issued,
+        forecast_days=7,
+        peak_severity=RiskTier.WARNING,
+        confidence=0.8,
+        source="glofas_v4",
+        sources=["glofas_v4"],
+    )
+    unknown = FloodHubClient._parse_forecast(
+        "019802", {"floodStatuses": [_status("UNKNOWN", issued)]}
+    )
+    fused = fuse_flood_forecasts(glofas, unknown)
+    assert fused == glofas  # no Flood Hub signal: GloFAS stands alone, confidence untouched
+    assert fused.peak_severity is RiskTier.WARNING
