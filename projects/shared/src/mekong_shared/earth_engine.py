@@ -12,6 +12,10 @@ Earth Engine initialization is strictly lazy and thread-safe so offline runs and
 unit tests never hit the network. When credentials or a GCP project are missing,
 ``get_commune_satellite()`` still returns the commune's GeoJSON boundary, bbox,
 and center with ``gee_status="unconfigured"`` so the map degrades gracefully.
+
+``get_flood_thumbnails()`` renders the same Sentinel-1 VV inputs (dry-season
+baseline and latest pass) as PNG thumbnails for the Gemini second opinion
+(``satellite_inspector.py``); it returns ``None`` instead of raising.
 """
 
 from __future__ import annotations
@@ -36,6 +40,9 @@ _EE_SCOPES = ["https://www.googleapis.com/auth/earthengine.readonly"]
 _HIGH_VOLUME_URL = "https://earthengine-highvolume.googleapis.com"
 _GEE_TIMEOUT_SECONDS = 45.0
 _MAX_GEE_VERTICES = 400
+_THUMBNAIL_DIMENSIONS = 512
+# Same dB stretch for both thumbnails so dark (water) pixels are comparable.
+_SAR_THUMB_VIS = {"min": -25, "max": 0}
 
 SatelliteLayerId = Literal["flood_extent", "dynamic_world", "optical_true_color"]
 GeeStatus = Literal["ready", "unconfigured", "unavailable"]
@@ -61,6 +68,15 @@ class SatelliteStats(BaseModel):
     optical_scene_date: str | None = None
     optical_cloud_pct: float | None = None
     dynamic_world_date: str | None = None
+
+
+class FloodThumbnails(BaseModel):
+    """Sentinel-1 VV PNGs of the commune bounding box, rendered identically."""
+
+    baseline_png: bytes
+    recent_png: bytes
+    baseline_label: str
+    recent_date: str | None = None
 
 
 class CommuneSatelliteState(BaseModel):
@@ -132,6 +148,38 @@ def _default_unavailable_layers() -> list[SatelliteLayer]:
     ]
 
 
+def _commune_geometry(gazetteer: Gazetteer, commune_code: str):
+    """(commune, geometry, boundary GeoJSON, simplified GEE GeoJSON, center)."""
+    commune = gazetteer.get(commune_code)
+    if commune is None:
+        raise CommuneNotFound(commune_code)
+    geom = gazetteer.boundary_geometry(commune_code)
+    boundary_geojson = gazetteer.boundary_geojson(commune_code)
+    gee_geojson = (
+        gazetteer.boundary_geojson(commune_code, simplify_tolerance=0.0002)
+        if geom is not None and _count_vertices(geom) > _MAX_GEE_VERTICES
+        else boundary_geojson
+    )
+    center = (
+        {"lat": round(commune.lat, 6), "lng": round(commune.lng, 6)}
+        if commune.lat is not None and commune.lng is not None
+        else (
+            {"lat": round(geom.centroid.y, 6), "lng": round(geom.centroid.x, 6)}
+            if geom is not None
+            else None
+        )
+    )
+    return commune, geom, boundary_geojson, gee_geojson, center
+
+
+def _aoi_geometry(ee: Any, gee_geojson: dict[str, Any] | None, center: dict[str, float] | None):
+    if gee_geojson is not None:
+        return ee.Geometry(gee_geojson)
+    if center is not None:
+        return ee.Geometry.Point([center["lng"], center["lat"]]).buffer(2500)
+    raise ValueError("Missing AOI geometry and center coordinates")
+
+
 class EarthEngineService:
     """Thread-safe, lazily initialized Google Earth Engine service with StateStore caching."""
 
@@ -141,10 +189,15 @@ class EarthEngineService:
         settings: Settings,
         state_store: StateStore | None = None,
         compute_fn: Callable[[str, dict[str, Any] | None, dict[str, float] | None], dict[str, Any]] | None = None,
+        thumbnail_fn: Callable[
+            [str, dict[str, Any] | None, dict[str, float] | None], FloodThumbnails | None
+        ]
+        | None = None,
     ) -> None:
         self._settings = settings
         self._state_store = state_store
         self._compute_fn = compute_fn
+        self._thumbnail_fn = thumbnail_fn
         self._init_lock = threading.Lock()
         self._ee_initialized = False
 
@@ -214,29 +267,12 @@ class EarthEngineService:
         gazetteer: Gazetteer,
         commune_code: str,
     ) -> CommuneSatelliteState:
-        commune = gazetteer.get(commune_code)
-        if commune is None:
-            raise CommuneNotFound(commune_code)
-
-        geom = gazetteer.boundary_geometry(commune_code)
-        has_boundary = geom is not None
-        boundary_geojson = gazetteer.boundary_geojson(commune_code)
-        gee_geojson = (
-            gazetteer.boundary_geojson(commune_code, simplify_tolerance=0.0002)
-            if has_boundary and _count_vertices(geom) > _MAX_GEE_VERTICES
-            else boundary_geojson
+        commune, geom, boundary_geojson, gee_geojson, center = _commune_geometry(
+            gazetteer, commune_code
         )
+        has_boundary = geom is not None
         bbox = gazetteer.bbox(commune_code)
         area_sq_km = gazetteer.area_sq_km(commune_code)
-        center = (
-            {"lat": round(commune.lat, 6), "lng": round(commune.lng, 6)}
-            if commune.lat is not None and commune.lng is not None
-            else (
-                {"lat": round(geom.centroid.y, 6), "lng": round(geom.centroid.x, 6)}
-                if geom is not None
-                else None
-            )
-        )
 
         cache_key = f"gee:commune:{commune_code}"
         if self._state_store is not None:
@@ -337,25 +373,38 @@ class EarthEngineService:
 
         return state
 
-    def _compute_gee_snapshot(
+    async def get_flood_thumbnails(
         self,
+        gazetteer: Gazetteer,
         commune_code: str,
-        gee_geojson: dict[str, Any] | None,
-        center: dict[str, float] | None,
-    ) -> dict[str, Any]:
-        import ee
+    ) -> FloodThumbnails | None:
+        """Baseline + recent Sentinel-1 PNGs, or None when EE cannot provide them."""
+        _, _, _, gee_geojson, center = _commune_geometry(gazetteer, commune_code)
+        if gee_geojson is None and center is None:
+            return None
+        if self._thumbnail_fn is None:
+            ok, _, _ = await asyncio.to_thread(self._ensure_initialized)
+            if not ok:
+                return None
+        runner = self._thumbnail_fn or self._compute_flood_thumbnails
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(runner, commune_code, gee_geojson, center),
+                timeout=_GEE_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:  # noqa: BLE001 - timeouts included; callers degrade
+            log_event(
+                log,
+                "EARTH_ENGINE_THUMBNAIL_FAILED",
+                commune=commune_code,
+                error=_sanitize_error(exc),
+            )
+            return None
 
-        if gee_geojson is not None:
-            aoi = ee.Geometry(gee_geojson)
-        elif center is not None:
-            aoi = ee.Geometry.Point([center["lng"], center["lat"]]).buffer(2500)
-        else:
-            raise ValueError("Missing AOI geometry and center coordinates")
-
-        now = datetime.now(timezone.utc)
+    def _sentinel1_inputs(self, ee: Any, aoi: Any, now: datetime):
+        """Recent VV collection (widened to 30 days when empty), its size, the
+        dry-season (Jan 1 - Apr 15) baseline collection, and the baseline label."""
         end_str = (now + timedelta(days=1)).strftime("%Y-%m-%d")
-
-        # --- 1. Sentinel-1 SAR flood detection (all-weather) --------------
         sar_days = max(6, self._settings.earth_engine_sar_window_days)
         s1_base = (
             ee.ImageCollection("COPERNICUS/S1_GRD")
@@ -373,6 +422,76 @@ class EarthEngineService:
             recent_s1 = s1_base.filterDate(recent_start, end_str)
             sar_count = int(recent_s1.size().getInfo() or 0)
 
+        dry_year = now.year if now.month >= 4 else now.year - 1
+        dry_s1 = s1_base.filterDate(f"{dry_year}-01-01", f"{dry_year}-04-15")
+        dry_label = f"{dry_year}-01-01 to {dry_year}-04-15 dry-season median"
+        return recent_s1, sar_count, dry_s1, dry_label
+
+    def _compute_flood_thumbnails(
+        self,
+        commune_code: str,
+        gee_geojson: dict[str, Any] | None,
+        center: dict[str, float] | None,
+    ) -> FloodThumbnails | None:
+        import ee
+        import httpx
+
+        aoi = _aoi_geometry(ee, gee_geojson, center)
+        now = datetime.now(timezone.utc)
+        recent_s1, sar_count, dry_s1, dry_label = self._sentinel1_inputs(ee, aoi, now)
+        if sar_count == 0 or int(dry_s1.size().getInfo() or 0) == 0:
+            return None
+
+        recent_sorted = recent_s1.sort("system:time_start", False)
+        recent_vv = recent_sorted.mosaic().focal_median(30, "circle", "meters")
+        dry_vv = dry_s1.median().focal_median(30, "circle", "meters")
+        # Unclipped bounding box: masked (transparent) pixels would read as water.
+        params = {
+            **_SAR_THUMB_VIS,
+            "dimensions": _THUMBNAIL_DIMENSIONS,
+            "region": aoi.bounds(),
+            "format": "png",
+        }
+        baseline_url = dry_vv.getThumbURL(params)
+        recent_url = recent_vv.getThumbURL(params)
+        recent_date = _ms_to_iso_date(recent_sorted.first().get("system:time_start").getInfo())
+
+        with httpx.Client(timeout=_GEE_TIMEOUT_SECONDS) as http:
+            baseline = http.get(baseline_url)
+            baseline.raise_for_status()
+            recent = http.get(recent_url)
+            recent.raise_for_status()
+
+        log_event(
+            log,
+            "EARTH_ENGINE_THUMBNAILS_COMPUTED",
+            commune=commune_code,
+            sar_date=recent_date,
+            baseline_bytes=len(baseline.content),
+            recent_bytes=len(recent.content),
+        )
+        return FloodThumbnails(
+            baseline_png=baseline.content,
+            recent_png=recent.content,
+            baseline_label=dry_label,
+            recent_date=recent_date,
+        )
+
+    def _compute_gee_snapshot(
+        self,
+        commune_code: str,
+        gee_geojson: dict[str, Any] | None,
+        center: dict[str, float] | None,
+    ) -> dict[str, Any]:
+        import ee
+
+        aoi = _aoi_geometry(ee, gee_geojson, center)
+        now = datetime.now(timezone.utc)
+        end_str = (now + timedelta(days=1)).strftime("%Y-%m-%d")
+
+        # --- 1. Sentinel-1 SAR flood detection (all-weather) --------------
+        recent_s1, sar_count, dry_s1, _ = self._sentinel1_inputs(ee, aoi, now)
+
         stats_data: dict[str, Any] = {"sar_scene_count": sar_count}
         flood_layer = SatelliteLayer(
             id="flood_extent",
@@ -381,9 +500,6 @@ class EarthEngineService:
         )
 
         if sar_count > 0:
-            dry_year = now.year if now.month >= 4 else now.year - 1
-            dry_s1 = s1_base.filterDate(f"{dry_year}-01-01", f"{dry_year}-04-15")
-
             recent_sorted = recent_s1.sort("system:time_start", False)
             recent_vv = recent_sorted.mosaic().focal_median(30, "circle", "meters").clip(aoi)
             permanent_water = (

@@ -20,9 +20,11 @@ from .bulletin import (
     format_bilingual_broadcast,
     format_cambodia_time,
 )
+from .earth_engine import EarthEngineService
 from .models import Commune, CommuneRisk, CropStage, CropType, RiskTier
 from .mrc import MRCTelemetryError
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
+from .satellite_inspector import SatelliteInspector
 from .spatial import OutsideBasinError
 from .stations import load_stations
 
@@ -37,8 +39,9 @@ class AdvisorToolContext:
     """Holds the per-request dependencies injected into every tool call.
 
     `authorized` gates the publish action (the officer token); `publisher` is
-    the async callable that posts to the public Telegram channel. Both are
-    optional so existing constructions with just a pipeline keep working.
+    the async callable that posts to the public Telegram channel;
+    `satellite_inspector` is built lazily from the pipeline when not injected.
+    All are optional so existing constructions with just a pipeline keep working.
     """
 
     def __init__(
@@ -47,15 +50,26 @@ class AdvisorToolContext:
         *,
         authorized: bool = False,
         publisher: ChannelPublisher | None = None,
+        satellite_inspector: SatelliteInspector | None = None,
     ) -> None:
         self.pipeline = pipeline
         self.repo = pipeline.repo
         self.authorized = authorized
         self.publisher = publisher
+        self._satellite_inspector = satellite_inspector
 
     @property
     def gazetteer(self):
         return self.pipeline.gazetteer
+
+    @property
+    def satellite_inspector(self) -> SatelliteInspector:
+        if self._satellite_inspector is None:
+            earth_engine = EarthEngineService(
+                settings=self.pipeline.settings, state_store=self.pipeline.state_store
+            )
+            self._satellite_inspector = SatelliteInspector(self.pipeline, earth_engine)
+        return self._satellite_inspector
 
 
 TOOL_DESCRIPTIONS: dict[str, str] = {
@@ -105,6 +119,14 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "ACTION: post a bilingual update to the public Telegram channel (Khmer text "
         "required, English optional). Requires officer authorization; publish only after "
         "drafting with draft_status_update and only when the officer asks."
+    ),
+    "inspect_satellite": (
+        "Gemini second opinion on Sentinel-1 radar imagery for a commune: compares the "
+        "dry-season baseline with the latest radar pass and the official risk tier, and "
+        "returns agreement (consistent, more_water_than_predicted, "
+        "less_water_than_predicted, inconclusive), a Khmer and English summary of the "
+        "observed change, confidence, and caveats. Use it when asked whether the "
+        "satellite or radar agrees with the forecast. It never changes the official tier."
     ),
 }
 
@@ -231,6 +253,17 @@ FUNCTION_DECLARATIONS: list[dict] = [
                 },
             },
             "required": ["khmer_text"],
+        },
+    },
+    {
+        "name": "inspect_satellite",
+        "description": TOOL_DESCRIPTIONS["inspect_satellite"],
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "commune_code": {"type": "string", "description": "MEF commune code, e.g. 080404"}
+            },
+            "required": ["commune_code"],
         },
     },
 ]
@@ -507,6 +540,20 @@ class AdvisorTools:
             stored_risk.forecast_horizon_days if stored_risk is not None else 7,
         )
         return payload
+
+    async def inspect_satellite(self, commune_code: str) -> dict:
+        """Gemini radar second opinion for a commune; never changes the official tier."""
+        try:
+            opinion = await self._ctx.satellite_inspector.inspect(str(commune_code))
+        except CommuneNotFound as exc:
+            return {"error": str(exc)}
+        return {
+            **opinion.model_dump(mode="json"),
+            "note": (
+                "Advisory second opinion only; it never changes the official risk tier. "
+                "Report the official tier from get_commune_risk."
+            ),
+        }
 
     async def draft_status_update(self, commune_ids: list[str], locale: str = "km") -> dict:
         """Deterministic bilingual official status text from stored risk rows.

@@ -39,6 +39,9 @@ Rules:
   action. Never invent water elevations or stage values (INV-01).
 - For evidence questions, call get_commune_evidence and treat missing evidence as
   unknown rather than guessing.
+- When asked whether satellite or radar imagery agrees with the forecast, call
+  inspect_satellite. Present it as a Gemini second opinion with its confidence and
+  caveats; it never changes the official risk tier, and "inconclusive" means no opinion.
 - When telemetry is estimated (fallback/cache), say so and advise conservatively (INV-03).
 - Answer in the user's language: 100% Khmer if they write Khmer, 100% English if they
   write English. Never mix English and Khmer in the same sentence or bullet. Write the
@@ -209,6 +212,7 @@ def _step_from_response(response) -> StepResult:
 
 
 _SUMMARY_PRIORITY_KEYS = (
+    "agreement",
     "risk_tier",
     "water_level_m",
     "commune_code",
