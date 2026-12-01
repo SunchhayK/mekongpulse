@@ -1,14 +1,14 @@
 # List of features offered by the solution
 
-| Feature                        | What it does                                                                                          |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| 15-minute hydro sync           | 4 MRC gauges plus 7-day rain and soil moisture. Automatic station failover.                           |
-| Commune risk engine            | 1,661 communes indexed, 1,544 scored, 4 risk tiers, DEM elevation, target 36 to 72 hour lead time.    |
-| Stage-aware directives         | Harvest, fertilizer hold, sluice prep, or move assets, based on rice stage and rain.                  |
-| Khmer voice bulletins          | 30 to 60 second Gemini voice notes, cached MP3, playable on low-cost smartphones.                     |
-| Telegram and web delivery      | GPS pin risk card, stage onboarding, public channel, risk map, commune page.                          |
-| Agentic officer assistant | ReAct tool calls for telemetry, evidence, crop directives, drafts, and publishing. Khmer voice input, watch inbox, officer approval, field reports. |
+| Feature | What it does |
+| --- | --- |
+| 15-minute river and rain sync | 11 MRC gauges, rain and soil moisture, sensor checks, and an automatic switch to a neighbouring gauge when one fails. |
+| Commune risk engine | All 1,661 communes, 4 risk tiers, ground elevation, and a 7 to 14 day outlook from GloFAS and Google Flood Hub. |
+| Crop-stage instructions | Harvest now, hold fertilizer, open sluice gates or move animals, based on crop, stage and rain. |
+| Khmer voice | Short Gemini voice notes, cached so a shared link plays instantly. Farmers can ask by voice and get a spoken Khmer answer. |
+| Satellite second opinion | Sentinel-1 radar flood view per commune. Gemini reads the image and says whether it agrees with the river reading. |
+| Officer assistant | Drafts bilingual updates from stored data, shows every tool it used, and posts only after an officer approves. |
 
-**One system, three surfaces:** bot, console, and voice page.
+**One system, three places.** The Telegram bot, the officers' dashboard and the public commune voice page.
 
 Visual: six feature cards in a 2x3 grid, one line per card.

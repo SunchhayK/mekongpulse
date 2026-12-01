@@ -1,0 +1,125 @@
+{
+  "window": [
+    "2026-11-01",
+    "2026-12-01"
+  ],
+  "levels_file": "mrc_recent telemetry, fetch-recent on 2026-12-01",
+  "stations_with_data": [
+    "014501",
+    "014901",
+    "019802",
+    "019806",
+    "020102",
+    "033401",
+    "033402",
+    "430102",
+    "550106",
+    "550107"
+  ],
+  "communes_in_gazetteer": 1661,
+  "communes_replayed": 1423,
+  "commune_days": 44113,
+  "commune_days_by_tier": {
+    "NORMAL": 43428,
+    "DANGER": 480,
+    "WARNING": 205
+  },
+  "station_peak": {
+    "014501": {
+      "name": "Stung Treng",
+      "days": 31,
+      "peak_m": 3.848,
+      "peak_day": "2026-11-04",
+      "alarm_m": 10.7,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 0
+    },
+    "014901": {
+      "name": "Kratie",
+      "days": 31,
+      "peak_m": 9.67,
+      "peak_day": "2026-11-05",
+      "alarm_m": 22.0,
+      "flood_m": 23.0,
+      "days_at_or_above_alarm": 0
+    },
+    "019802": {
+      "name": "Kompong Cham",
+      "days": 31,
+      "peak_m": 5.093,
+      "peak_day": "2026-11-01",
+      "alarm_m": 15.2,
+      "flood_m": 16.2,
+      "days_at_or_above_alarm": 0
+    },
+    "019806": {
+      "name": "Neak Luong",
+      "days": 31,
+      "peak_m": 3.803,
+      "peak_day": "2026-11-11",
+      "alarm_m": 7.5,
+      "flood_m": 8.0,
+      "days_at_or_above_alarm": 0
+    },
+    "020102": {
+      "name": "Prek Kdam",
+      "days": 31,
+      "peak_m": 5.179,
+      "peak_day": "2026-11-01",
+      "alarm_m": 9.5,
+      "flood_m": 10.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033401": {
+      "name": "Chaktomuk",
+      "days": 31,
+      "peak_m": 4.501,
+      "peak_day": "2026-11-01",
+      "alarm_m": 10.5,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033402": {
+      "name": "Koh Khel",
+      "days": 31,
+      "peak_m": 4.281,
+      "peak_day": "2026-11-01",
+      "alarm_m": 7.9,
+      "flood_m": 8.4,
+      "days_at_or_above_alarm": 0
+    },
+    "430102": {
+      "name": "Siempang",
+      "days": 31,
+      "peak_m": 5.583,
+      "peak_day": "2026-11-11",
+      "alarm_m": 11.5,
+      "flood_m": 12.5,
+      "days_at_or_above_alarm": 0
+    },
+    "550106": {
+      "name": "Kamrieng",
+      "days": 31,
+      "peak_m": 1.227,
+      "peak_day": "2026-11-07",
+      "alarm_m": 5.0,
+      "flood_m": 6.0,
+      "days_at_or_above_alarm": 0
+    },
+    "550107": {
+      "name": "Phnom Koy",
+      "days": 31,
+      "peak_m": 2.045,
+      "peak_day": "2026-11-05",
+      "alarm_m": 5.0,
+      "flood_m": 6.0,
+      "days_at_or_above_alarm": 0
+    }
+  },
+  "communes_ever_at_or_above": {
+    "WARNING": 57,
+    "DANGER": 25
+  },
+  "scores": null,
+  "note": "No ground truth given: tier counts only, no hit/false-alarm rates."
+}

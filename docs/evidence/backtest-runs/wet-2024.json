@@ -1,0 +1,96 @@
+{
+  "window": [
+    "2024-06-01",
+    "2024-10-31"
+  ],
+  "levels_file": "mrc_ffw levels, fetch-ffw on 2026-12-01",
+  "stations_with_data": [
+    "014501",
+    "014901",
+    "019802",
+    "019806",
+    "020102",
+    "033401",
+    "033402"
+  ],
+  "communes_in_gazetteer": 1661,
+  "communes_replayed": 1157,
+  "commune_days": 166690,
+  "commune_days_by_tier": {
+    "NORMAL": 138890,
+    "DANGER": 9221,
+    "WARNING": 1135,
+    "ADVISORY": 17444
+  },
+  "station_peak": {
+    "014501": {
+      "name": "Stung Treng",
+      "days": 145,
+      "peak_m": 10.44,
+      "peak_day": "2024-09-24",
+      "alarm_m": 10.7,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 0
+    },
+    "014901": {
+      "name": "Kratie",
+      "days": 144,
+      "peak_m": 21.64,
+      "peak_day": "2024-09-25",
+      "alarm_m": 22.0,
+      "flood_m": 23.0,
+      "days_at_or_above_alarm": 0
+    },
+    "019802": {
+      "name": "Kompong Cham",
+      "days": 144,
+      "peak_m": 14.3,
+      "peak_day": "2024-09-26",
+      "alarm_m": 15.2,
+      "flood_m": 16.2,
+      "days_at_or_above_alarm": 0
+    },
+    "019806": {
+      "name": "Neak Luong",
+      "days": 144,
+      "peak_m": 6.53,
+      "peak_day": "2024-09-27",
+      "alarm_m": 7.5,
+      "flood_m": 8.0,
+      "days_at_or_above_alarm": 0
+    },
+    "020102": {
+      "name": "Prek Kdam",
+      "days": 144,
+      "peak_m": 7.82,
+      "peak_day": "2024-09-28",
+      "alarm_m": 9.5,
+      "flood_m": 10.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033401": {
+      "name": "Chaktomuk",
+      "days": 144,
+      "peak_m": 9.1,
+      "peak_day": "2024-09-27",
+      "alarm_m": 10.5,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033402": {
+      "name": "Koh Khel",
+      "days": 144,
+      "peak_m": 7.71,
+      "peak_day": "2024-09-27",
+      "alarm_m": 7.9,
+      "flood_m": 8.4,
+      "days_at_or_above_alarm": 0
+    }
+  },
+  "communes_ever_at_or_above": {
+    "WARNING": 204,
+    "DANGER": 184
+  },
+  "scores": null,
+  "note": "No ground truth given: tier counts only, no hit/false-alarm rates."
+}

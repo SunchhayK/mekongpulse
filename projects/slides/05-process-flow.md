@@ -2,10 +2,10 @@
 
 ![Process flow](assets/diagrams/05-process-flow.png)
 
-**Flow:** 4 MRC gauges and Open-Meteo feed a QC and risk engine. The agronomic engine turns risk, rice stage, and rain into Khmer text and audio. Telegram, the web console, and commune pages deliver it. Field reports feed back into the evidence layer.
+**Flow.** 11 MRC gauges and Open-Meteo feed the sensor checks and the risk engine. The crop engine turns risk, crop stage and rain into a Khmer instruction, which Gemini writes and speaks. Telegram, the dashboard and the commune voice page deliver it. Field reports come back into the evidence view.
 
-Officer approval gates every watch-run publish. The agentic layer runs beside this pipeline: the advisor and watch agent call tools and stop for approval.
+Every public post waits for an officer. The assistant and the watch agent run beside this flow. They draft; they never publish on their own.
 
-Source: `diagrams/05-process-flow.mmd`. Paste into Mermaid Live to edit.
+Source: `diagrams/05-process-flow.mmd` (updated to 11 gauges; re-render the PNG before export).
 
-Visual: full-width flow, left to right. Put the approval note under the flow.
+Visual: full-width flow, left to right. Approval note under the flow.

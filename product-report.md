@@ -40,7 +40,7 @@ MekongPulse reaches farmers through relay people and serves officials and extens
 - **Extension advisors and agri-sector staff (PER-004) — officer assistant.** District/provincial extension officers, co-op staff, and programme officers are the trained-users audience for the officer assistant: they verify a commune's evidence, draft bilingual status updates, and publish to the broadcast channel after signing in with the officer passcode (a short-lived session; the admin token never reaches the browser). They can type or speak their questions and drafts in Khmer.
 - **Secondary audience (web console):** district/provincial disaster management offices (PCDM), agricultural cooperatives and contract-farming exporters (e.g. AMRU Rice) scheduling combines ahead of regional surges, and NGO anticipatory-action programme staff.
 - **Sellers, traders and the general public — public signal only.** Rice collectors, millers and dryers follow the same public Telegram broadcast channel and read-only console as everyone else. MekongPulse deliberately does not sell buyers a harvest-timing advantage: field evidence on Cambodian paddy markets documents a buyer-side information gap, inaccurate weighing and price pressure on distressed farmers, so seller-specific feeds, "verified buyer" access and distress rankings are ruled out by design (`research/sellers-market.md`). The sourced pitch is narrow: the price is published (CRF publishes district wet-paddy prices on Telegram every 1–3 days during harvest as JPG, no archive), the forward-looking commune harvest risk is not.
-- **Tertiary audience (roadmap):** microfinance institutions (Amret, Sathapana, Prasac) wanting crop climate risk feeds for portfolio planning; export and batch APIs are Phase 2, not this release.
+- **Tertiary audience (roadmap): anticipatory-action and insurance programmes.** WFP-style anticipatory cash programmes and parametric crop-insurance schemes that need an auditable, commune-level trigger. We do not sell risk scores to lenders: a credit-risk feed would let a lender tighten terms on exactly the farmers a flood is about to hit (`research/sellers-market.md` §6 documents the same asymmetry with paddy buyers).
 - **Early adopters**: 30 high-vulnerability communes within the Tonle Sap and Bassac flood corridors (e.g. communes of Koh Thom district in Kandal, Peam Chor district in Prey Veng, and Moung Ruessei district in Battambang).
 
 ### 1.3 Unique value proposition (UVP)
@@ -67,20 +67,58 @@ MekongPulse reaches farmers through relay people and serves officials and extens
 
 ### 1.6 Financial model
 
-- **Revenue model**:
-  - B2G & NGO Resilience Licensing: $500/year per district disaster committee for priority alert dispatch and subscriber coverage reporting.
-  - Commercial Cooperative Subscription: $20/month per agricultural cooperative for combine harvest coordination feeds.
-  - Microfinance Anticipatory Underwriting API: $1.50 per query assessing harvest climate risk for microloan originations.
-- **Fixed infrastructure costs**: Google Cloud Run (min-instances=1) ~$15/month; Google Cloud Storage & Firestore ~$5/month.
-- **Variable costs**: Gemini 3 Flash (text bulletin polish + TTS voice synthesis) ~$0.08 per 1,000 alerts; external APIs $0.00 (MRC and Open-Meteo open APIs are free). Marginal cost per commune alert batch < $0.002 USD.
+- **Revenue model (proposed; no revenue yet):**
+  - Licences for disaster committees and NGOs: a yearly fee per district disaster committee for the commune risk view, approved-bulletin export and coverage reports. The $500/year figure in earlier drafts is a team assumption, not a quote from any buyer.
+  - Anticipatory-action trigger feed: commune-level, officer-approved trigger events (readiness and activation) for anticipatory cash programmes. Precedent: WFP's anticipatory action reached 1.2 million people in 2025 and WFP Cambodia committed to pair cash with alerts sent through Cambodia's official early-warning systems (`research/landscape.md` §1.3 [S24][S26]); WFP and RIMES run a Pursat basin trigger with a 7-day readiness and 3-day activation window, and the Anticipation Hub lists six Cambodian anticipatory-action frameworks (`research/features-scan.md` §1.7). IFRC forecast-based financing protocols pre-agree triggers and include early harvest of mature crops as an action (`research/features-scan.md` §1.7). START Network precedent: UNSUPPORTED (not in our research files).
+  - Parametric insurance trigger data: the same trigger feed, priced per covered commune per season for an insurer or a donor-backed scheme. No Cambodian parametric flood product is documented in our research files, so this line is UNSUPPORTED as a market claim and stays a hypothesis to test with partners.
+  - Agricultural co-ops: a small monthly subscription for harvest-coordination feeds (the $20/month figure is a team assumption).
+- **Removed:** the microfinance underwriting API. Selling flood risk to lenders could raise borrowing costs or cut credit for the households most exposed, and 28% of indebted households have already pledged land (`research/cambodia-context.md` §5).
+- **Costs today:** US$0 incremental hosting. The API, PostgreSQL and bot run on an existing self-hosted server behind a free Cloudflare tunnel; the dashboard is on Firebase Hosting's free tier. Gemini usage is metered but not yet measured; no billing export is in the repo.
+- **Pilot budget (assumption):** US$25/month hosting (the team's own Cloud Run estimate, used here as a hosting budget wherever it runs) plus US$50/month Gemini, so US$75/month. Replace with billing data after the first month.
 
-### 1.7 Key metrics (OKRs)
+### 1.7 Impact model and key metrics
 
-- **North Star metric**: Hectares of standing rice protected through proactive harvest acceleration or fertilizer postponement.
-- **Baseline**: 0 (New project kickoff).
-- **Target (90 days)**: 2,500 hectares protected across 30 active early-adopter communes.
-- **Activation metric**: 300 farmers with a stored crop-stage profile across the 30 communes (set once per season in the bot).
-- **Secondary technical metrics**: Warning lead time: 36 to 72 hours; Telegram bot query turnaround < 3.0s (p95); spoken Khmer voice duration 30 to 60 seconds.
+Every number below is either cited (source given), counted from repo data, or an assumption we name. Formulas are shown so anyone can redo them. Facts table: `docs/evidence/facts.md`.
+
+**Why the old target was wrong.** "2,500 ha protected from 300 farmer profiles" implies 8.3 ha per farmer. Cambodia's Agricultural Census 2023 puts the average holding at 1.7 ha, with nearly 44% of holdings under 1 ha (FAO Cambodia, "Cambodia launches landmark agriculture census", 19 May 2025). 300 farmers at 1.7 ha cover about 510 ha. The old figure is retired.
+
+**Reach comes from relays, not from profiles.** Farmers rarely install apps (17 of 400 surveyed could; `research/farmer-reach.md` §4). The realistic path is a commune chief, extension officer or co-op leader who plays the Khmer voice note on a loudspeaker or a shared phone. EWS1294 already works this way: 30% of its users prefer loudspeakers, and in Siem Reap about 80% of registered users passed warnings on (`research/gov-workflow.md` §2, `research/features-scan.md` §1.3).
+
+| Step | Value | Basis |
+| --- | --- | --- |
+| A. Farm holdings per commune | 1,114 | computed: 1.85 M holdings (Census 2023, FAO) ÷ 1,661 communes (MEF 2025 gazetteer). National average; flood-plain communes differ |
+| B. Pilot communes | 30 | plan |
+| C. Share of holdings that hear a relayed bulletin | 30% | **assumption**, set well below the 80% relay rate seen in Siem Reap because our bulletins are new and not yet official |
+| D. Households reached | 10,024 | A × B × C |
+| E. Average holding | 1.7 ha | cited, Census 2023 (FAO) |
+| F. Area in reach | 17,041 ha | D × E |
+| G. Share of that area flooded in a bad year | 4.8% (low) or 15% (high) | low: 152,386 ha affected in 2022 (HRF SitRep No. 2) ÷ 3.2 M ha farmland (Census 2023, FAO). High: **assumption** for communes picked because they flood |
+| H. Share of warned households that act | 27% | **assumption**, borrowed from Rice Crop Manager in the Philippines, where 27% of surveyed farmers received and applied a recommendation (`research/landscape.md` [S36]) |
+| I. Value kept per hectare acted on | US$150 (low) or US$405 (high) | low: one fertilizer application not washed away (about US$150/ha, `research/cambodia-context.md` §4). High: wet-season production cost at risk, US$405–500/ha (CFAP); we use the bottom of the range |
+| J. Avoided loss per season | US$32,866 (low) to US$279,514 (high) | F × G × H × I |
+| K. Technology cost per season | US$375 | **assumption**: US$75/month × 5 wet-season months |
+| L. Technology cost per household reached | US$0.037 | K ÷ D |
+
+Read the result as "tens of thousands to a few hundred thousand dollars a season, for a few hundred dollars of technology", not as a forecast. Field staff, training and printing are not in K and will cost more than the software. A pilot partner's budget should carry them.
+
+**Metrics we will measure in the pilot (targets, not results):**
+
+- North star: households that heard a relayed bulletin and took the advised action, from a short follow-up call after each Warning or Danger event.
+- Reach: households that heard each bulletin, from relay-person logs (commune chief or co-op leader reports a count per playout).
+- Accuracy: hit rate, false-alarm ratio and median lead time per tier from the backtest harness (`docs/evidence/backtest.md`), once NCDM or PRISM commune lists or Sentinel-1 flood extents are in hand. Not measured yet.
+- Advisor quality: tool-call rate before risk claims, numeric fidelity, Khmer purity and out-of-scope refusal on the 28-question eval set (`docs/evidence/llm-evals.md`). Not yet run against Gemini.
+- Lead time: the 36–72 hour figure is a **target**. Nothing in the repo validates it yet.
+- Latency: Telegram pin-to-card under 3 s (p95) remains a target; measured API and voice timings are in `projects/BENCHMARKS.md`.
+
+### 1.7.1 Fits into the national warning chain
+
+MekongPulse is a content layer for the system Cambodia already runs. It is not a second alert system.
+
+- **The chain today.** Sub-decrees 30 (2002) and 61 (2006) set up NCDM → PCDM → DCDM → CCDM, with village teams under Direction 315 (2010) (`research/gov-workflow.md` §1). EWS1294 is government-owned, run by PCDMs in all 25 provinces; provincial officials record or pick a message and send it by voice call, loudspeaker and radio to registered users in their area (`research/gov-workflow.md` §2). It has been CAP-conformant since August 2020, so one alert can feed several channels (`research/features-scan.md` §1.3).
+- **The gap we fill.** EWS1294 messages are hazard warnings without crop advice, and officials compose them from river levels by hand. MekongPulse gives the PCDM officer a ready Khmer draft for a named commune, the crop instruction, the evidence behind it, and a recorded Khmer voice note.
+- **Who presses send.** Always a PCDM official, inside EWS1294. MekongPulse never sends to the public through EWS1294 and never sends SMS or voice calls itself (non-goal 6).
+- **EWS1294-ready export (proposed, not built).** For each officer-approved bulletin, export one CAP 1.2 alert: `identifier`, `sender` (the approving officer), `sent`, `status=Actual`, `msgType=Alert`, `scope=Public`; one `info` block in `km` (and one in `en`) with `category=Met`, `event=Flood`, `urgency`/`severity`/`certainty` mapped from our tier (Danger → Immediate/Severe/Likely, Warning → Expected/Moderate/Likely, Advisory → Future/Minor/Possible; mapping to be agreed with the PCDM), `headline`, `description` (the Khmer bulletin), `instruction` (the crop directive), `web` (commune page link), `resource` (the Khmer MP3, so it can be played as a pre-recorded message), and `area` with the commune name, MEF code as a `geocode`, and the commune polygon. The officer downloads the file or the PCDM's EWS1294 dashboard pulls it; nothing is pushed without that officer.
+- **Upward reporting stays where it is.** Loss and damage go CCDM → DCDM → PCDM → NCDM through KoBoToolbox and WFP PRISM; we do not build a parallel pipeline (non-goal 8). A read-only feed into PRISM is a roadmap item for a partner to request.
 
 ### 1.8 Unfair advantage
 
@@ -95,14 +133,14 @@ MekongPulse reaches farmers through relay people and serves officials and extens
 
 ### 2.1 Executive summary
 
-MekongPulse is an autonomous early warning and agronomic preservation system deployed on Google Cloud Run. It solves the "last-mile actionability gap" of large-scale hydrological models (such as Google Flood Hub and the Mekong River Commission) by translating raw meter river heights into hyper-local, stage-specific crop preservation directives, delivered as natural spoken Khmer voice notes through relay people and a Khmer-first public commune page, backed by a deterministic evidence layer and ground-truth field reports, with a read-only web console and a traced officer assistant for commune and district officials and extension advisors.
+MekongPulse is an autonomous early warning and agronomic preservation system. The dashboard runs on Firebase Hosting and the API is self-hosted behind a Cloudflare tunnel; a Cloud Run deploy path exists but is not in use. It solves the "last-mile actionability gap" of large-scale hydrological models (such as Google Flood Hub and the Mekong River Commission) by translating raw meter river heights into hyper-local, stage-specific crop preservation directives, delivered as natural spoken Khmer voice notes through relay people and a Khmer-first public commune page, backed by a deterministic evidence layer and ground-truth field reports, with a read-only web console and a traced officer assistant for commune and district officials and extension advisors.
 
 ### 2.2 Objectives and success metrics
 
 | Metric name                     | Baseline                              | Target                              | Measurement method                                      |
 | ------------------------------- | ------------------------------------- | ----------------------------------- | ------------------------------------------------------- |
 | Early warning lead time         | 0 to 12 hours (word of mouth)         | 36 to 72 hours                      | Inundation prediction timestamp vs physical dike breach |
-| Agricultural loss reduction     | US$405–500/ha production cost at risk | >= 65% crop value salvaged          | Post-flood cooperative harvest survey                   |
+| Agricultural loss reduction     | US$405–500/ha production cost at risk | Households acting on advice (target set after pilot baseline) | Follow-up call after each Warning/Danger event |
 | Telegram location query latency | N/A                                   | < 3.0 seconds (p95)                 | Telemetry from pin share to audio/card dispatch         |
 | Vernacular audio accessibility  | 0% (Text PDF bulletins)               | 100% of alerts accompanied by audio | Automated verification probe on alert dispatch          |
 
@@ -360,7 +398,7 @@ These invariants are immutable system rules. The implementation MUST NOT violate
 
 - **Tier 1 (Walking Skeleton / Hackathon MVP)**: Live MRC API polling for Prek Kdam and Chaktomuk stations; spatial elevation lookup for top 10 flood-prone communes in Kandal and Kampong Cham; Telegram bot responding to location pins with text risk card and agronomic advice; Cloud Run deployment with health probe.
 - **Tier 2 (Target Competition Scope)**: Full 1,661 commune MEF gazetteer integration (all 1,661 scorable); spoken pure-Khmer voice note audio generation via Gemini TTS; Next.js web console PWA with an interactive Google Maps basin map, Earth Engine commune satellite flood inspector, and switchable basemaps; 15-minute patrol and telemetry scheduling.
-- **Tier 3 (Delivered & Remaining Roadmap)**: Shipped through v0.24.0: printable basin status summary, formula-safe filtered CSV export, alert dispatch log, deterministic evidence/verification layer with 0–100 6-factor confidence (FR-11), ground-truth field reporting plus BigQuery calibration and Sentinel-1 SAR verification (FR-12), dedicated officer assistant and watch-officer approval inbox with HMAC passcode / Firebase Auth sign-in and Khmer STT (FR-13), bilingual daily digest (FR-14), Khmer-first bilingual commune page (FR-15), 11-station Cambodian MRC roster with coastal/80 km watershed gating and rolling failover, 7–14 day multi-source forecasts (GloFAS v4, Google Flood Hub, Open-Meteo ensembles), multi-crop agronomy (`RICE`, `VEGETABLES`, `LIVESTOCK`) with planting-date onboarding and weekly stage-advance reminders, Google Earth Engine satellite flood view (FR-16), and rural 3G PWA offline caching (FR-17). Remaining: SitRep household, hectare, casualty and evacuation fields (needs an official data partner) and commune subscriber coverage as aggregate counts only (ranked #3 in `research/features-scan.md` §2). Public harvest-urgency layer (commune × ripening stage × 36–72h risk window) published to the broadcast channel and console — public signal, never a buyer feed. Upstream→downstream crest-arrival lag display (ranked #5). Photo-attached field reports and crowdsourced community dike-breach reporting with a named validation partner (ranked #2). Social-media posting (Facebook) for the digest and bulletins (`research/farmer-reach.md` §1–2). Anticipatory-action readiness/activation triggers with a partner webhook (ranked #6). Post-flood recovery directives (ranked #8). Subscription into official NCDM cell-broadcast dissemination once the standard lands. MFI portfolio credit scoring API for climate insurance underwriting. Rationale and sources: `research/features-scan.md`, `research/gov-workflow.md`, `research/sellers-market.md`, `research/farmer-reach.md`.
+- **Tier 3 (Delivered & Remaining Roadmap)**: Shipped through v0.24.0: printable basin status summary, formula-safe filtered CSV export, alert dispatch log, deterministic evidence/verification layer with 0–100 6-factor confidence (FR-11), ground-truth field reporting plus BigQuery calibration and Sentinel-1 SAR verification (FR-12), dedicated officer assistant and watch-officer approval inbox with HMAC passcode / Firebase Auth sign-in and Khmer STT (FR-13), bilingual daily digest (FR-14), Khmer-first bilingual commune page (FR-15), 11-station Cambodian MRC roster with coastal/80 km watershed gating and rolling failover, 7–14 day multi-source forecasts (GloFAS v4, Google Flood Hub, Open-Meteo ensembles), multi-crop agronomy (`RICE`, `VEGETABLES`, `LIVESTOCK`) with planting-date onboarding and weekly stage-advance reminders, Google Earth Engine satellite flood view (FR-16), and rural 3G PWA offline caching (FR-17). Remaining: SitRep household, hectare, casualty and evacuation fields (needs an official data partner) and commune subscriber coverage as aggregate counts only (ranked #3 in `research/features-scan.md` §2). Public harvest-urgency layer (commune × ripening stage × 36–72h risk window) published to the broadcast channel and console — public signal, never a buyer feed. Upstream→downstream crest-arrival lag display (ranked #5). Photo-attached field reports and crowdsourced community dike-breach reporting with a named validation partner (ranked #2). Social-media posting (Facebook) for the digest and bulletins (`research/farmer-reach.md` §1–2). Anticipatory-action readiness/activation triggers with a partner webhook (ranked #6). Post-flood recovery directives (ranked #8). Subscription into official NCDM cell-broadcast dissemination once the standard lands. EWS1294-ready CAP export of officer-approved bulletins (§1.7.1). Anticipatory-action and parametric-insurance trigger feed (§1.6); no credit-scoring product for lenders. Rationale and sources: `research/features-scan.md`, `research/gov-workflow.md`, `research/sellers-market.md`, `research/farmer-reach.md`.
 
 ---
 
@@ -408,7 +446,7 @@ demographics:
   name: Bopha Sok
   age: 38
   location: Kaoh Sampov commune (140605), Peam Chor district, Prey Veng Province
-  holding_size: 3.0 hectares (wet-season Phka Rumduol jasmine paddy)
+  holding_size: 1.5 hectares (wet-season Phka Rumduol jasmine paddy; national average holding is 1.7 ha, Census 2023)
 technical_proficiency: Low
 literacy: Low text literacy; heavily prefers audio voice messages
 device_profile: Low-cost Android Smartphone (Xiaomi Redmi 9A, 720p, 3G/4G Data)
@@ -432,26 +470,30 @@ pain_points:
   - "Suffered total crop loss in 2022 due to an unannounced overnight flood."
 ```
 
-#### Persona 3: PER-003 (Microfinance Institution Ag-Loan Officer)
+#### Persona 3: PER-003 (Anticipatory-Action Programme Officer)
 
 ```yaml
 persona_id: PER-003
-role_name: MFI Senior Credit & Risk Officer
+role_name: Anticipatory-Action Programme Officer (NGO / UN agency)
 demographics:
   name: Sovann Rath
   age: 31
-  location: Kampong Cham Regional Office
-  portfolio: 320 active agricultural loans ($1.4M outstanding principal)
+  location: Phnom Penh country office, covering Prey Veng and Kandal
+  portfolio: Pre-agreed cash and early-action plan for flood-prone communes
 technical_proficiency: High
-device_profile: Laptop (MacBook Air / Dell Latitude, Chrome, High-speed Wi-Fi)
+device_profile: Laptop (Chrome, office Wi-Fi) and smartphone (Telegram)
 primary_interfaces:
   - "Public basin risk map and commune risk register (read-only)"
-  - "Automated CSV risk export (Phase 2, not in this release)"
+  - "Commune evidence view and the trigger feed (roadmap)"
 rbac_permissions:
   - "communes:risk_map:read"
 jobs_to_be_done:
-  - "Monitor flood risk across loan portfolio communes to plan anticipatory payment grace periods."
-  - "Identify communes needing emergency harvest credit lines ahead of flood crests (per-commune view now; export in Phase 2)."
+  - "Know, with evidence, when a pre-agreed readiness or activation trigger is met for a named commune."
+  - "Show a donor or auditor why a trigger fired: the gauge reading, the rule, the officer approval."
+pain_points:
+  - "Triggers today sit at basin or station level, not commune level."
+  - "No crop-stage context when deciding whether early harvest support is useful."
+notes: "Replaces the earlier microfinance credit-officer persona. MekongPulse does not provide credit-risk scoring to lenders."
 ```
 
 #### Persona 4: PER-004 (Extension Advisor / Co-op Agri-Support Officer)
@@ -509,8 +551,8 @@ MekongPulse is submitted to the Google Cloud AI Builder Cup 2026 (JAPAC region) 
 
 | Criterion (weight)                            | MekongPulse evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Technical Merit & Gen AI Implementation (40%) | Autonomous multi-agent pipeline (ingestion, spatial reasoner, agronomic engine, sentinel patrol, ADK ReAct advisor with the officer assistant's traced tool calls and officer-gated channel actions); Gemini 3 Flash load-bearing in bulletin polish and TTS voice synthesis while QC, evidence, and confidence stay deterministic by design (no LLM in the trust path); deterministic validation bound by the four system invariants; GCP deployment path (Cloud Run + Cloud Scheduler + Firestore) with the live demo on Firebase Hosting; 15-minute scheduler. |
-| Problem Alignment & Impact (25%)              | Named beneficiaries and targets: 30 early-adopter communes, 300 farmers with stored stage profiles, 2,500 ha protected in 90 days; quantified problem with cited flood losses; measurable 36–72 hour warning lead time; public signal for traders, officials and journalists without selling anyone a timing advantage.                                                                                                                                                                                                                                           |
+| Technical Merit & Gen AI Implementation (40%) | Autonomous multi-agent pipeline (ingestion, spatial reasoner, agronomic engine, sentinel patrol, ADK ReAct advisor with the officer assistant's traced tool calls and officer-gated channel actions); Gemini 3 Flash load-bearing in bulletin polish and TTS voice synthesis while QC, evidence, and confidence stay deterministic by design (no LLM in the trust path); deterministic validation bound by the four system invariants; live demo on Firebase Hosting with a self-hosted API (a Cloud Run deploy path exists but is not in use); 15-minute host cron; Gemini also listens (Khmer voice questions), speaks (Khmer voice replies) and reads Sentinel-1 imagery as a second opinion. |
+| Problem Alignment & Impact (25%)              | Named beneficiaries: a 30-commune pilot reaching about 10,000 households (about 17,000 ha) through relay people, at about US$0.04 of technology cost per household per season (§1.7, every assumption stated); cited flood losses; fits EWS1294 as a content layer (§1.7.1); backtest harness and eval set ready, results pending; public signal for traders, officials and journalists without selling anyone a timing advantage.                                                                                                                                                                                                                                           |
 | Innovation & Creativity (25%)                 | The hazard × stage × spoken Khmer combination, sourced as a market gap: Flood Hub and MRC stop at the hazard, Rice Crop Manager/RiceAdvice stop at agronomy with no hazard trigger, and no surveyed product delivers agronomic instructions as spoken Khmer.                                                                                                                                                                                                                                                                                                      |
 | User Experience & Solution Design (10%)       | Voice-first, relay-mediated delivery (pure-Khmer voice notes and a one-tap commune page for playout); read-only officials' console PWA with an interactive Google Maps basin map, Earth Engine commune satellite flood inspector, 7–14 day forecast hydrographs, and the officer assistant + watch inbox (draft → publish, collapsible tool trace); rural 3G service-worker caching, `Save-Data` basemaps, and offline search fallback; Khmer-first labels throughout with an English toggle; staged fallbacks when audio or telemetry fails.                     |
 

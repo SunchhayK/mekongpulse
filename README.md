@@ -67,6 +67,15 @@
 
 ---
 
+## Evidence and evaluation
+
+- Facts table (every headline number and its source): [`docs/evidence/facts.md`](docs/evidence/facts.md)
+- Backtest harness, real MRC replays and the ground-truth gap: [`docs/evidence/backtest.md`](docs/evidence/backtest.md)
+- Advisor eval set (28 Khmer/English questions) and how to run it against Gemini: [`docs/evidence/llm-evals.md`](docs/evidence/llm-evals.md)
+- Finale pitch kit: [`projects/pitch/`](projects/pitch/)
+
+---
+
 ## Multi-Environment Configuration
 
 MekongPulse supports three operating environments out-of-the-box. All scripts, environment presets, and container definitions live under `projects/`, and the commands below run from the repository root:
@@ -131,6 +140,8 @@ docker compose -f projects/docker-compose.yml up --build
 > **Note**: Uses the existing local PostgreSQL container (`pg_db` on port 5432) via `host.docker.internal:5432`. No duplicate PostgreSQL container is created.
 
 ### 3. Production Deployment (Google Cloud + Firebase)
+
+> The live demo does **not** run on Cloud Run. The dashboard is on Firebase Hosting and the API is self-hosted (section 5). The steps below are kept for a future migration.
 
 The backend, scheduler jobs, and secrets deploy to Google Cloud; the dashboard deploys to Firebase Hosting. Both scripts are dry-run by default — they print every command for review before anything executes:
 
@@ -205,10 +216,10 @@ Caveats: the stack runs with `ENVIRONMENT=staging` (PostgreSQL + local audio; no
 
 ## Testing across projects
 
-Run automated test suites and frontend build verification across all packages (488 tests total):
+Run automated test suites and frontend build verification across all packages (516 tests total, counted 1 Dec 2026; recount after merges and update `docs/evidence/facts.md`):
 
 ```bash
-# 1. Shared Domain Engine (269 tests)
+# 1. Shared Domain Engine (297 tests, incl. backtest and advisor-eval harness tests)
 cd projects/shared && uv run pytest
 
 # 2. Telegram Bot Service (57 tests)
