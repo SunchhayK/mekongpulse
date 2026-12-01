@@ -9,27 +9,41 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from telegram import BotCommand
+from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault
 
-from mekong_shared.config import get_settings
+from mekong_shared.config import Settings, get_settings
 from mekong_shared.logging_utils import configure_logging, log_event
 from mekong_shared.pipeline import Pipeline
 from mekong_shared.repository import create_audio_store, create_repository
 
 from .app import build_application
+from .service import officer_ids
 
 log = logging.getLogger("mekongpulse.bot")
 
-BOT_COMMANDS = [
-    BotCommand("start", "Start / ចាប់ផ្តើម"),
-    BotCommand("watch", "🛡 Watch officer draft / ឃ្លាំមើល"),
-    BotCommand("risk", "Risk + advice / ហានិភ័យ"),
-    BotCommand("report", "Report water / រាយការណ៍ទឹក"),
-    BotCommand("mysubs", "Your communes / ឃុំតាមដាន"),
-    BotCommand("subscribe", "Follow a commune / តាមដានឃុំ"),
-    BotCommand("digest", "Daily digest / របាយការណ៍ប្រចាំថ្ងៃ"),
-    BotCommand("help", "Commands / ជំនួយ"),
+FARMER_COMMANDS = [
+    BotCommand("start", "ចាប់ផ្តើម / Start"),
+    BotCommand("risk", "ហានិភ័យ និងដំបូន្មាន / Risk + advice"),
+    BotCommand("report", "រាយការណ៍ទឹក / Report water"),
+    BotCommand("subscribe", "តាមដានឃុំ / Follow a commune"),
+    BotCommand("mysubs", "ឃុំដែលអ្នកតាមដាន / Your communes"),
+    BotCommand("digest", "របាយការណ៍ប្រចាំថ្ងៃ / Daily digest"),
+    BotCommand("help", "ជំនួយ / Help"),
 ]
+OFFICER_COMMANDS = [
+    *FARMER_COMMANDS,
+    BotCommand("watch", "🛡 ឃ្លាំមើល / Watch officer draft"),
+]
+
+
+async def register_command_menu(bot, settings: Settings) -> None:
+    """Farmers see the public menu; /watch shows only in allowlisted officer chats."""
+    await bot.set_my_commands(FARMER_COMMANDS, scope=BotCommandScopeDefault())
+    for officer_id in sorted(officer_ids(settings)):
+        try:
+            await bot.set_my_commands(OFFICER_COMMANDS, scope=BotCommandScopeChat(officer_id))
+        except Exception as exc:  # noqa: BLE001 - e.g. officer never opened the bot
+            log.warning("could not set the officer menu for %s: %s", officer_id, exc)
 
 
 async def run_polling() -> None:
@@ -46,8 +60,8 @@ async def run_polling() -> None:
 
     await application.initialize()
     try:
-        await application.bot.set_my_commands(BOT_COMMANDS)
-        log_event(logger, "BOT_COMMANDS_REGISTERED", count=len(BOT_COMMANDS))
+        await register_command_menu(application.bot, settings)
+        log_event(logger, "BOT_COMMANDS_REGISTERED", count=len(FARMER_COMMANDS))
     except Exception as exc:  # noqa: BLE001 - the menu must never block polling
         log.warning("could not register the command menu: %s", exc)
     await application.start()

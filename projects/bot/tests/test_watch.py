@@ -89,9 +89,9 @@ async def _noop_publish(text: str) -> dict:
 
 
 def test_command_menu_lists_the_officer_commands():
-    from mekong_bot.main import BOT_COMMANDS
+    from mekong_bot.main import OFFICER_COMMANDS
 
-    names = {command.command for command in BOT_COMMANDS}
+    names = {command.command for command in OFFICER_COMMANDS}
     assert {"watch", "risk", "report", "mysubs", "subscribe", "digest", "help"} <= names
 
 

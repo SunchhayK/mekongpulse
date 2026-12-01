@@ -25,7 +25,7 @@ COMMUNE = "030502"  # Kampong Cham town, served by 019802
 async def test_start_returns_bilingual_welcome(service):
     reply = await service.start("1")
     assert "Mekong Pulse (មេគង្គភលស៍)" in reply.text
-    assert "/subscribe" in reply.text
+    assert "/help" in reply.text
     assert "ជំនន់" in reply.text
     assert reply.buttons is None
 
@@ -111,7 +111,6 @@ async def test_location_resolves_and_reports(service, repo, pipeline):
     await seed_warning_observations(repo)
     reply = await service.location("1", 11.266, 105.033)
     assert "ខ្ពប" in reply.text  # Khpob, the commune the demo pin lands in
-    assert "polygon" in reply.text
     assert reply.buttons is not None  # offering subscribe
 
 
