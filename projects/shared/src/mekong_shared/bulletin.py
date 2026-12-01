@@ -2,15 +2,13 @@
 
 Deterministic Khmer and English Markdown templates always work offline and are the
 source of truth for Telegram broadcasts, web previews, and tests. Spoken Khmer voice
-scripts are generated separately in 100% pure Khmer script (zero Latin characters)
-and optionally polished through `ModelRotator` under strict "Khmer only, no new
-facts" constraints.
+scripts are generated separately and deterministically in 100% pure Khmer script
+(zero Latin characters).
 """
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import html
 import logging
 import re
@@ -174,8 +172,6 @@ _SPOKEN_ACTION_KH: dict[str, str] = {
     "LIVESTOCK_SECURE_SHELTER_AND_WATER": "លើកទ្រុងសត្វឱ្យខ្ពស់ និងស្តុកទឹកស្អាតទុកជាមុន",
     "LIVESTOCK_ADVISORY_WATCH": "ពិនិត្យផ្លូវផ្លាស់ទីសត្វ និងត្រៀមចំណីស្ងួតបម្រុង",
 }
-
-_POLISH_CACHE_TTL_SECONDS = 24 * 3600
 
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
 _MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
@@ -476,23 +472,8 @@ class GeminiTextClient:
             raise last_error
         raise RuntimeError("No Gemini model configured")
 
-    async def polish_khmer(self, template_text: str) -> str:
-        prompt = (
-            "អ្នកគឺជាអ្នកជំនាញភាសាខ្មែរដែលសរសេរសារសំឡេងព្រមានទឹកជំនន់សម្រាប់កសិករ។ "
-            "សូមកែសម្រួលសារខាងក្រោមឱ្យមានលំហូរធម្មជាតិ សុភាពរាបសា និងងាយស្តាប់ ប្រហែល ៣០ វិនាទី។ "
-            "ច្បាប់ដាច់ខាត៖ ប្រើអក្សរខ្មែរ ១០០ ភាគរយ ហាមប្រើពាក្យ ឬអក្សរអង់គ្លេសដាច់ខាត "
-            "ហាមប្រើនិមិត្តសញ្ញា ឬតំណភ្ជាប់ ហើយឈ្មោះប្រព័ន្ធត្រូវសរសេរតែ «មេគង្គភលស៍» ប៉ុណ្ណោះ។ "
-            "ហាមបន្ថែម ឬកែលេខ ឬការណែនាំថ្មី។ ឆ្លើយត្រង់នឹងអត្ថបទសម្រាប់អានចេញសំឡេងតែប៉ុណ្ណោះ។\n\n"
-            f"អត្ថបទដើម៖\n{template_text}"
-        )
-        polished = await self.generate(prompt)
-        sanitized = sanitize_khmer_tts(polished)
-        return sanitized or sanitize_khmer_tts(template_text)
-
 
 class BulletinBuilder:
-    _POLISH_CACHE_LIMIT = 512
-
     def __init__(
         self,
         text_client: GeminiTextClient | None = None,
@@ -501,7 +482,6 @@ class BulletinBuilder:
     ) -> None:
         self._text = text_client
         self._state_store = state_store
-        self._polish_cache: dict[str, str] = {}
 
     # ---- deterministic written templates (Markdown) -----------------------
     def build_templates(
@@ -692,48 +672,6 @@ class BulletinBuilder:
 
         lines.append("សូមបងប្អូនរក្សាសុវត្ថិភាព និងតាមដានសារបន្ទាប់។")
         return sanitize_khmer_tts("\n".join(lines))
-
-    async def build_voice_script(
-        self,
-        commune: Commune,
-        risk: CommuneRisk,
-        directives: list[Directive],
-        station: StationSnapshot | None,
-        weather: WeatherSnapshot | None,
-        *,
-        polish: bool = False,
-        force_polish: bool = False,
-    ) -> str:
-        """Build the 100% pure Khmer spoken voice script (deterministic by default)."""
-        script = self.build_voice_script_template(commune, risk, directives, station, weather)
-        if polish and self._text is not None:
-            cache_key = hashlib.sha256(script.encode("utf-8")).hexdigest()
-            cached: str | None = None
-            if not force_polish:
-                cached = self._polish_cache.get(cache_key)
-                if cached is None and self._state_store is not None:
-                    stored = await self._state_store.get_json(f"voice_polish:{cache_key}")
-                    if isinstance(stored, str) and stored:
-                        cached = stored
-                        self._polish_cache[cache_key] = stored
-            if cached is not None:
-                return cached
-            try:
-                polished = sanitize_khmer_tts(await self._text.polish_khmer(script))
-            except Exception:  # noqa: BLE001 - deterministic script remains the source of truth
-                return script
-            if polished and polished != script:
-                if len(self._polish_cache) >= self._POLISH_CACHE_LIMIT:
-                    self._polish_cache.pop(next(iter(self._polish_cache)))
-                self._polish_cache[cache_key] = polished
-                if self._state_store is not None:
-                    await self._state_store.set_json(
-                        f"voice_polish:{cache_key}",
-                        polished,
-                        ttl_seconds=_POLISH_CACHE_TTL_SECONDS,
-                    )
-                script = polished
-        return script
 
     async def build(
         self,

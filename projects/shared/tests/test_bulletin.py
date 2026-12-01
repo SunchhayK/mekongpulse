@@ -192,86 +192,6 @@ def test_format_bilingual_broadcast_puts_khmer_first_with_separator():
     assert combined == f"សារខ្មែរ\n\n{BILINGUAL_SEPARATOR}\n\nEnglish alert"
 
 
-class FakeTextClient:
-    def __init__(self, reply: str | None = None, boom: bool = False) -> None:
-        self.reply = reply
-        self.boom = boom
-
-    async def polish_khmer(self, text: str) -> str:
-        if self.boom:
-            raise RuntimeError("gemini down")
-        return self.reply or text
-
-
-async def test_voice_script_skips_llm_polish_by_default():
-    engine = AgriDecisionEngine()
-    directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-    client = CountingTextClient()
-    builder = BulletinBuilder(client)  # type: ignore[arg-type]
-    spoken = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather()
-    )
-    assert client.calls == 0
-    assert BRAND_SPOKEN_KH in spoken
-
-
-async def test_voice_script_polish_is_used_when_opted_in():
-    engine = AgriDecisionEngine()
-    directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-    builder = BulletinBuilder(FakeTextClient(reply="សារសំឡេងខ្មែរថ្មីពី មេគង្គ ភលស៍"))  # type: ignore[arg-type]
-    spoken = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
-    )
-    assert spoken == "សារសំឡេងខ្មែរថ្មីពី មេគង្គ ភលស៍"
-
-
-async def test_voice_script_polish_failure_falls_back_to_template():
-    engine = AgriDecisionEngine()
-    directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-    builder = BulletinBuilder(FakeTextClient(boom=True))  # type: ignore[arg-type]
-    spoken = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
-    )
-    assert BRAND_SPOKEN_KH in spoken
-    assert not re.search(r"[A-Za-z]", spoken)
-
-
-class CountingTextClient:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    async def polish_khmer(self, text: str) -> str:
-        self.calls += 1
-        return f"{text} សូមអរគុណ។"
-
-
-async def test_voice_script_polish_is_cached_for_identical_templates():
-    engine = AgriDecisionEngine()
-    client = CountingTextClient()
-    builder = BulletinBuilder(client)  # type: ignore[arg-type]
-
-    warning = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-    first = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather(), polish=True
-    )
-    second = await builder.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), warning, _station(), _weather(), polish=True
-    )
-    assert client.calls == 1
-    assert second == first
-
-    danger = engine.evaluate(RiskTier.DANGER, CropStage.RIPENING)
-    await builder.build_voice_script(
-        _commune(), _risk(RiskTier.DANGER), danger, _station(), _weather(), polish=True
-    )
-    assert client.calls == 2
-
-
-def test_gemini_text_client_has_polish_contract():
-    assert hasattr(GeminiTextClient, "polish_khmer")
-    assert hasattr(GeminiTextClient, "generate")
-
-
 async def test_gemini_text_client_rotates_on_429_and_503(tmp_path):
     """BUG-11: GeminiTextClient.generate() rotates through ModelRotator on 429/503."""
     from types import SimpleNamespace
@@ -308,31 +228,6 @@ async def test_gemini_text_client_rotates_on_429_and_503(tmp_path):
         "unit-bulletin-secondary",
         "unit-bulletin-tertiary",
     ]
-
-
-async def test_voice_polish_cache_shares_via_state_store():
-    """IMP-01: BulletinBuilder shares polished voice script across instances via StateStore."""
-    from mekong_shared.cache import InMemoryStateStore
-
-    store = InMemoryStateStore()
-    engine = AgriDecisionEngine()
-    directives = engine.evaluate(RiskTier.WARNING, CropStage.RIPENING)
-
-    client1 = CountingTextClient()
-    builder1 = BulletinBuilder(client1, state_store=store)  # type: ignore[arg-type]
-    first = await builder1.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
-    )
-
-    client2 = CountingTextClient()
-    builder2 = BulletinBuilder(client2, state_store=store)  # type: ignore[arg-type]
-    second = await builder2.build_voice_script(
-        _commune(), _risk(RiskTier.WARNING), directives, _station(), _weather(), polish=True
-    )
-
-    assert client1.calls == 1
-    assert client2.calls == 0  # served from shared StateStore
-    assert second == first
 
 
 def test_templates_include_7day_rain_multiday_outlook_and_reliability():
