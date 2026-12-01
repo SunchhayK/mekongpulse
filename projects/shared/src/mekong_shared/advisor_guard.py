@@ -61,7 +61,19 @@ class _RecordedCall(Protocol):
     result: Any
 
 
+# A tier word directly followed by a metre value names a gauge threshold
+# ("warning level 9.5 m", "កម្រិតព្រមាន ៩.៥ ម៉ែត្រ"), not the commune's tier.
+# The metre value itself is still checked by `level_claims`.
+_THRESHOLD_NAME = re.compile(
+    r"(?:\b(?:normal|advisory|warning|danger)\b|"
+    + "|".join(_KH_TIER_TERMS)
+    + r")[^\d.,;:!?។\n]{0,15}\d+(?:\.\d+)?\s*(?:m(?![a-zA-Z0-9²³])|metres?\b|meters?\b|ម៉ែត្រ)",
+    re.IGNORECASE,
+)
+
+
 def tier_claims(text: str) -> set[RiskTier]:
+    text = _THRESHOLD_NAME.sub(" ", text.translate(_KH_DIGITS))
     tiers = {RiskTier(match.upper()) for match in _EN_TIER.findall(text)}
     tiers |= {tier for term, tier in _KH_TIER_TERMS.items() if term in text}
     return tiers

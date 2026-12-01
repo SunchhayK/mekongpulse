@@ -527,7 +527,11 @@ async def run_eval(
         else:
             raise ValueError(f"unknown engine {engine!r}")
         try:
-            outcome = await answer_detailed(tools, [], case.question, settings, llm=llm)  # type: ignore[arg-type]
+            # Score the model's raw answer; the grounding guard would otherwise
+            # rewrite exactly the hallucinations this eval exists to measure.
+            outcome = await answer_detailed(  # type: ignore[arg-type]
+                tools, [], case.question, settings, llm=llm, guard=False
+            )
             answer = outcome.text
         except AdvisorUnavailable as exc:
             answer = f"(engine error: {exc})"

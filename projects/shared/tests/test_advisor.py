@@ -601,3 +601,13 @@ async def test_non_llm_errors_still_propagate(advisor_tools, settings):
     # Only provider failures degrade; real bugs must stay visible.
     with pytest.raises(RuntimeError, match="boom"):
         await answer(advisor_tools, [], "status?", settings, llm=_BoomLLM())
+
+
+def test_guard_threshold_names_with_metres_are_not_tier_claims():
+    """'warning level 9.5 m' names a threshold; its metre value is still checked."""
+    from mekong_shared.advisor_guard import tier_claims
+
+    assert tier_claims("កម្រិតព្រមាន ៩.៥ ម៉ែត្រ និងកម្រិតគ្រោះថ្នាក់ 10.5 ម៉ែត្រ") == set()
+    assert tier_claims("warning level 9.5 m, danger level of 10.5 m") == set()
+    assert tier_claims("Prek Kdam is at DANGER, level 12.4 m") == {RiskTier.DANGER}
+    assert tier_claims("ឃុំនេះស្ថិតក្នុងកម្រិតគ្រោះថ្នាក់។") == {RiskTier.DANGER}
