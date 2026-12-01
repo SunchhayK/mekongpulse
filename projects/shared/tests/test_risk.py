@@ -145,22 +145,45 @@ def test_inv03_estimated_telemetry_escalates_conservatively(classifier):
 
 
 def test_elevation_water_surface_near_ground_is_warning(classifier):
-    """Gauge datum + DEM: water surface within 0.3m of ground => WARNING."""
-    # 033401 zero gauge = -1.02 MSL; level 8.0 => water surface 6.98; ground 7.1
-    risk = classifier.classify(make_commune(elevation=7.1), make_station(8.0), make_weather())
+    """Gauge datum + DEM near alarm stage: water surface within 0.3m of ground => WARNING."""
+    # 033401 zero gauge = -1.02 MSL; level 9.5 (1.0m below alarm) => surface 8.48; ground 8.6
+    risk = classifier.classify(make_commune(elevation=8.6), make_station(9.5), make_weather())
     assert risk.tier is RiskTier.WARNING
     assert any("ground" in d for d in risk.drivers)
 
 
 def test_elevation_water_above_ground_is_danger(classifier):
+    """Near alarm stage (within 1.5m), water surface above ground => DANGER."""
+    risk = classifier.classify(make_commune(elevation=8.2), make_station(9.5), make_weather())
+    assert risk.tier is RiskTier.DANGER
+
+
+def test_elevation_rule_capped_at_advisory_far_below_alarm(classifier):
+    """Dry season: river 2.5m below alarm, low-lying ground below the river surface
+    is seasonal inundation, not an emergency => ADVISORY, never WARNING/DANGER."""
+    # level 8.0 => surface 6.98 above ground 6.7 (head <= 0)
     risk = classifier.classify(make_commune(elevation=6.7), make_station(8.0), make_weather())
+    assert risk.tier is RiskTier.ADVISORY
+    assert risk.reason is FloodReason.NONE
+    assert any("seasonal inundation possible" in d for d in risk.drivers)
+    assert any("river 2.50m below alarm stage" in d for d in risk.drivers)
+
+    # within levee margin: surface 6.98, ground 7.1 => head 0.12 => still capped
+    near = classifier.classify(make_commune(elevation=7.1), make_station(8.0), make_weather())
+    assert near.tier is RiskTier.ADVISORY
+
+
+def test_elevation_gate_boundary_is_alarm_minus_1_5m(classifier):
+    """Exactly 1.5m below alarm stage the elevation rule may escalate again."""
+    # level 9.0 => surface 7.98; ground 7.5 => head <= 0
+    risk = classifier.classify(make_commune(elevation=7.5), make_station(9.0), make_weather())
     assert risk.tier is RiskTier.DANGER
 
 
 def test_elevation_rule_keeps_working_with_unknown_distance(classifier):
     """Missing distance data stays conservative (JRN-02): rule still applies."""
-    commune = make_commune(elevation=6.7).model_copy(update={"distance_to_station_km": None})
-    risk = classifier.classify(commune, make_station(8.0), make_weather())
+    commune = make_commune(elevation=8.2).model_copy(update={"distance_to_station_km": None})
+    risk = classifier.classify(commune, make_station(9.5), make_weather())
     assert risk.tier is RiskTier.DANGER
 
 
@@ -234,14 +257,14 @@ def test_flood_hub_multiday_forecast_elevates_tier_and_lead_time():
 
 def test_calibrated_levee_margin_and_lead_time_multiplier(classifier):
     """IMP-07: per-commune levee_margin_m and lead_time_multiplier override defaults."""
-    # water surface = 8.0 - 1.02 = 6.98; ground = 7.40 => head = 0.42m
-    # default margin 0.30m -> NORMAL; calibrated margin 0.50m -> WARNING
-    default_risk = classifier.classify(make_commune(elevation=7.4), make_station(8.0), make_weather())
-    assert default_risk.tier is RiskTier.NORMAL
+    # water surface = 9.5 - 1.02 = 8.48; ground = 8.90 => head = 0.42m
+    # default margin 0.30m -> ADVISORY (approaching alarm); calibrated margin 0.50m -> WARNING
+    default_risk = classifier.classify(make_commune(elevation=8.9), make_station(9.5), make_weather())
+    assert default_risk.tier is RiskTier.ADVISORY
 
     calibrated = classifier.classify(
-        make_commune(elevation=7.4),
-        make_station(8.0),
+        make_commune(elevation=8.9),
+        make_station(9.5),
         make_weather(),
         levee_margin_m=0.50,
     )
@@ -343,12 +366,13 @@ def test_glofas_daily_outlook_manning_anchoring_and_confidence(classifier):
 @pytest.mark.parametrize(
     ("station_id", "level", "alarm", "flood", "danger_ground", "warning_ground"),
     [
-        # Neak Luong (019806): zero_gauge = -0.33 -> surface = 4.67
-        ("019806", 5.0, 7.5, 8.0, 4.5, 4.8),
-        # Stung Treng (014501): zero_gauge = 36.79 -> surface = 43.79
-        ("014501", 7.0, 10.7, 12.0, 43.5, 44.0),
-        # Kratie (014901): zero_gauge = -1.08 -> surface = 13.92
-        ("014901", 15.0, 22.0, 23.0, 13.5, 14.1),
+        # Levels sit within 1.5m of alarm stage so the elevation rule may escalate.
+        # Neak Luong (019806): zero_gauge = -0.33 -> surface = 6.17
+        ("019806", 6.5, 7.5, 8.0, 6.0, 6.3),
+        # Stung Treng (014501): zero_gauge = 36.79 -> surface = 46.29
+        ("014501", 9.5, 10.7, 12.0, 46.0, 46.5),
+        # Kratie (014901): zero_gauge = -1.08 -> surface = 19.92
+        ("014901", 21.0, 22.0, 23.0, 19.5, 20.1),
     ],
 )
 def test_dem_inundation_reads_zero_gauge_from_stations_json(
@@ -365,6 +389,20 @@ def test_dem_inundation_reads_zero_gauge_from_stations_json(
     assert warning_risk.tier is RiskTier.WARNING
     assert warning_risk.reason is FloodReason.RIVER_OVERFLOW
     assert any("water surface" in d for d in warning_risk.drivers)
+
+
+def test_dry_season_neak_luong_low_ground_is_advisory_not_danger(classifier):
+    """Live regression: Neak Luong at 3.03m vs 7.5m alarm flagged Kandal/Takeo DANGER."""
+    st = make_station(3.03, alarm=7.5, flood=8.0, station_id="019806")  # surface 2.70
+    risk = classifier.classify(make_commune(elevation=2.0), st, make_weather())
+    assert risk.tier is RiskTier.ADVISORY
+    assert any("river 4.47m below alarm stage" in d for d in risk.drivers)
+
+
+def test_lead_time_ignores_ground_head_far_below_alarm(classifier):
+    """Dry-season ground below river surface must not report 0h (flooding now)."""
+    risk = classifier.classify(make_commune(elevation=6.7), make_station(8.0, rate=0.05), make_weather())
+    assert risk.lead_time_hours == 80  # (12.0 - 8.0) / 0.05 stage-based
 
 
 def test_dem_inundation_skipped_when_station_zero_gauge_is_none(classifier):

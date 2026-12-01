@@ -42,6 +42,11 @@ SATURATED_DEEP_SOIL_PCT = 38.0
 SATURATED_SURFACE_SOIL_PCT = 42.0
 SATURATED_RAIN_MULTIPLIER = 0.85
 LEVEE_MARGIN_M = 0.30  # empirical buffer: water surface this close to ground = concern
+# Low-lying paddies and floodplain lakes sit below the river surface all dry
+# season. Water surface vs DEM ground only signals an emergency once the river
+# itself is within this margin of alarm stage; further below, the elevation
+# rule caps at ADVISORY (seasonal inundation) and never sets 0h lead time.
+ELEVATION_ESCALATION_ALARM_MARGIN_M = 1.5
 # The nearest gauge's water surface is only a valid inundation proxy inside the
 # flat backwater corridor; 50 km covers the Cambodian Mekong/Bassac floodplain.
 # Beyond it a distant gauge says nothing about local ground and must not
@@ -291,7 +296,16 @@ class SpatialRiskClassifier:
         ):
             water_surface = level + zero
             head = ground_elevation_m - water_surface
-            if head <= 0:
+            if head <= effective_margin and level < alarm - ELEVATION_ESCALATION_ALARM_MARGIN_M:
+                if tier.severity < RiskTier.ADVISORY.severity:
+                    tier = RiskTier.ADVISORY
+                position = "below" if head <= 0 else f"within {head:.2f}m of"
+                drivers.append(
+                    f"low-lying ground {ground_elevation_m:.1f}m {position} river surface "
+                    f"{water_surface:.2f}m — seasonal inundation possible; "
+                    f"river {alarm - level:.2f}m below alarm stage"
+                )
+            elif head <= 0:
                 if tier.severity < RiskTier.DANGER.severity:
                     tier, reason = RiskTier.DANGER, FloodReason.RIVER_OVERFLOW
                 drivers.append(
@@ -494,7 +508,8 @@ class SpatialRiskClassifier:
             return None  # receding or flat: no meaningful arrival estimate
         hours_stage = (flood - level) / rate
         zero = _zero_gauge_elevation(station)
-        if ground_elevation_m is not None and zero is not None and _near_station(distance_km):
+        near_alarm = level >= station.alarm_stage_m - ELEVATION_ESCALATION_ALARM_MARGIN_M
+        if ground_elevation_m is not None and zero is not None and near_alarm and _near_station(distance_km):
             head = ground_elevation_m - (level + zero)
             if head <= 0:
                 return 0
