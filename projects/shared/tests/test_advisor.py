@@ -291,39 +291,95 @@ async def test_draft_status_update_uses_stored_risk_rows(advisor_tools, repo, se
 
 
 async def test_publish_denied_without_officer_authorization(advisor_tools):
-    result = await advisor_tools.publish_to_channel("សារសាធារណៈ")
+    result = await advisor_tools.publish_to_channel([COMMUNE])
     assert result == {"status": "denied", "detail": "Officer authorization required"}
 
 
 async def test_publish_unavailable_without_publisher(repo, make_pipeline):
     context = AdvisorToolContext(make_pipeline(repo), authorized=True)
-    result = await AdvisorTools(context).publish_to_channel("សារសាធារណៈ")
+    result = await AdvisorTools(context).publish_to_channel([COMMUNE])
     assert result == {"status": "unavailable"}
 
 
-async def test_publish_posts_truncated_bilingual_text(repo, make_pipeline):
+async def _authorized_tools(repo, make_pipeline, publisher) -> AdvisorTools:
+    await repo.save_commune_risks(
+        [_risk(COMMUNE, "អង្គរអង្គ", "Angkor Angk", "Prey Veng", RiskTier.WARNING, 72, 12)]
+    )
+    context = AdvisorToolContext(make_pipeline(repo), authorized=True, publisher=publisher)
+    return AdvisorTools(context)
+
+
+async def test_publish_posts_only_the_deterministic_draft(repo, make_pipeline):
+    """The channel receives exactly draft_status_update's text, never model prose."""
+    from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT
+    from mekong_shared.bulletin import format_bilingual_broadcast
+
     sent: list[str] = []
 
     async def fake_publisher(text: str) -> dict:
         sent.append(text)
         return {"message_id": 7}
 
-    context = AdvisorToolContext(
-        make_pipeline(repo), authorized=True, publisher=fake_publisher
+    tools = await _authorized_tools(repo, make_pipeline, fake_publisher)
+    result = await tools.publish_to_channel([COMMUNE])
+    draft = await tools.draft_status_update([COMMUNE])
+
+    assert result == {"status": "posted", "commune_ids": [COMMUNE]}
+    assert sent == [
+        format_bilingual_broadcast(
+            draft["khmer"], draft["english"], limit=TELEGRAM_MESSAGE_LIMIT
+        )
+    ]
+
+
+async def test_publish_rejects_model_free_text(repo, make_pipeline):
+    """Free-text args (old khmer_text contract) never reach the channel."""
+    sent: list[str] = []
+
+    async def fake_publisher(text: str) -> dict:
+        sent.append(text)
+        return {"message_id": 7}
+
+    tools = await _authorized_tools(repo, make_pipeline, fake_publisher)
+    scripted = ScriptedLLM(
+        [
+            StepResult(
+                calls=[("publish_to_channel", {"khmer_text": "ទឹកជំនន់ធំ! ជម្លៀសឥឡូវ"})]
+            ),
+            StepResult(text="done"),
+        ]
     )
-    result = await AdvisorTools(context).publish_to_channel("ក" * 5000, "hello officers")
-    assert result == {"status": "posted"}
-    assert sent == ["ក" * 4096]  # Telegram limit
+    await run_react(tools, [], "publish", scripted)
+    assert sent == []
+    from mekong_shared.adk_tools import FUNCTION_DECLARATIONS
+
+    decl = next(d for d in FUNCTION_DECLARATIONS if d["name"] == "publish_to_channel")
+    assert set(decl["parameters"]["properties"]) == {"commune_ids"}
+
+
+async def test_publish_refuses_communes_without_stored_risk(repo, make_pipeline):
+    sent: list[str] = []
+
+    async def fake_publisher(text: str) -> dict:
+        sent.append(text)
+        return {"message_id": 7}
+
+    tools = await _authorized_tools(repo, make_pipeline, fake_publisher)
+    result = await tools.publish_to_channel([COMMUNE, "999999"])
+    assert result["status"] == "error"
+    assert "999999" in result["detail"]
+    assert sent == []
+    empty = await tools.publish_to_channel([])
+    assert empty["status"] == "error"
+    assert sent == []
 
 
 async def test_publish_surfaces_publisher_failures(repo, make_pipeline):
     async def broken_publisher(text: str) -> dict:
         raise RuntimeError("telegram down")
 
-    context = AdvisorToolContext(
-        make_pipeline(repo), authorized=True, publisher=broken_publisher
-    )
-    result = await AdvisorTools(context).publish_to_channel("សារសាធារណៈ")
+    tools = await _authorized_tools(repo, make_pipeline, broken_publisher)
+    result = await tools.publish_to_channel([COMMUNE])
     assert result["status"] == "error"
     assert "telegram down" in result["detail"]
 

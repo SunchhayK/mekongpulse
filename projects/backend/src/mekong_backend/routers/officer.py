@@ -279,9 +279,12 @@ async def advisor(request: Request, body: AdvisorRequest) -> dict:
         authorized=authorized,
         publisher=_channel_publisher(request),
     )
+    # Only the officer's own turns are trusted: client-supplied assistant turns
+    # could forge prior model/tool output, so they never reach the model.
     history = [
         ConversationTurn(chat_id="officer", role=turn.role, content=turn.content)
         for turn in body.history
+        if turn.role == "user"
     ]
     try:
         outcome = await answer_detailed(

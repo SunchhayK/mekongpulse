@@ -51,8 +51,8 @@ Rules:
   search_commune.
 - Publishing to the public channel requires officer authorization. Prepare updates with
   draft_status_update first (deterministic, stored data only) and call publish_to_channel
-  only when the officer explicitly asks to publish; channel posts place the 100% Khmer
-  block first, followed by a separator (━━━━━━━━━━━━━━━), and the 100% English block below.
+  with the same commune codes only when the officer explicitly asks to publish. You never
+  write channel text: the system posts the deterministic draft for those communes.
   If publish_to_channel returns denied, explain that officer authorization is required.
 """
 

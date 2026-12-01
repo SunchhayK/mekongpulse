@@ -102,9 +102,10 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "first; publish only when the officer explicitly asks."
     ),
     "publish_to_channel": (
-        "ACTION: post a bilingual update to the public Telegram channel (Khmer text "
-        "required, English optional). Requires officer authorization; publish only after "
-        "drafting with draft_status_update and only when the officer asks."
+        "ACTION: post the deterministic draft_status_update text for the given commune "
+        "codes to the public Telegram channel. You cannot supply message text: the "
+        "system builds it from stored risk rows. Requires officer authorization; publish "
+        "only after drafting and only when the officer explicitly asks."
     ),
 }
 
@@ -224,13 +225,13 @@ FUNCTION_DECLARATIONS: list[dict] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "khmer_text": {"type": "string", "description": "Khmer message to publish"},
-                "english_text": {
-                    "type": "string",
-                    "description": "Optional English message appended below the Khmer text",
+                "commune_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "MEF commune codes whose drafted status update to post",
                 },
             },
-            "required": ["khmer_text"],
+            "required": ["commune_ids"],
         },
     },
 ]
@@ -580,27 +581,37 @@ class AdvisorTools:
         english.append(f"_{BRAND_WRITTEN} · {time_en}_")
         return {"khmer": "\n".join(khmer), "english": "\n".join(english)}
 
-    async def publish_to_channel(self, khmer_text: str, english_text: str | None = None) -> dict:
-        """ACTION: post a bilingual update to the public Telegram channel.
+    async def publish_to_channel(self, commune_ids: list[str]) -> dict:
+        """ACTION: post the deterministic status update for `commune_ids` to the channel.
 
-        Result statuses: denied (no officer authorization), unavailable (no
-        publisher wired), posted, or error with a detail.
+        The text is always `draft_status_update`'s template output, so
+        model-authored prose can never reach the public channel. Every
+        requested commune must have a stored risk row. Result statuses: denied
+        (no officer authorization), unavailable (no publisher wired), posted,
+        or error with a detail.
         """
         if not self._ctx.authorized:
             return {"status": "denied", "detail": "Officer authorization required"}
         if self._ctx.publisher is None:
             return {"status": "unavailable"}
+        requested = list(dict.fromkeys(str(code) for code in commune_ids or []))
+        if not requested:
+            return {"status": "error", "detail": "no commune codes provided"}
+        stored = {risk.commune_code for risk in await self._ctx.repo.risk_map()}
+        missing = [code for code in requested if code not in stored]
+        if missing:
+            return {
+                "status": "error",
+                "detail": f"no stored risk data for commune(s) {', '.join(missing)}",
+            }
+        draft = await self.draft_status_update(requested)
         text = format_bilingual_broadcast(
-            str(khmer_text or ""),
-            str(english_text) if english_text is not None else None,
-            limit=TELEGRAM_MESSAGE_LIMIT,
+            draft["khmer"], draft["english"], limit=TELEGRAM_MESSAGE_LIMIT
         )
-        if not text:
-            return {"status": "error", "detail": "empty message"}
         try:
             result = await self._ctx.publisher(text)
         except Exception as exc:  # noqa: BLE001 - action failures are values, not exceptions
             return {"status": "error", "detail": str(exc)}
         if isinstance(result, dict) and (result.get("status") == "error" or "error" in result):
             return {"status": "error", "detail": str(result.get("detail") or result.get("error"))}
-        return {"status": "posted"}
+        return {"status": "posted", "commune_ids": requested}

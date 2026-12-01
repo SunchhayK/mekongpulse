@@ -52,10 +52,10 @@ async def test_advisor_happy_path_renders_tool_calls_and_actions(client, monkeyp
             AdvisorCall(
                 "evaluate_crop_directive", {"commune_id": "140601"}, "ok", "risk_tier=WARNING"
             ),
-            AdvisorCall("publish_to_channel", {"khmer_text": "សារ"}, "ok", "posted"),
+            AdvisorCall("publish_to_channel", {"commune_ids": ["140601"]}, "ok", "posted"),
             AdvisorCall(
                 "publish_to_channel",
-                {"khmer_text": "សារ"},
+                {"commune_ids": ["140601"]},
                 "ok",
                 "denied: Officer authorization required",
             ),
@@ -128,7 +128,8 @@ async def test_officer_token_gates_actions_and_wires_publisher(
         )
         assert captured["authorized"] is True
         assert "140601" in captured["user_text"]
-        assert captured["history"] == [("user", "hi"), ("assistant", "hello")]
+        # Client-supplied assistant turns are dropped: callers cannot forge model output.
+        assert captured["history"] == [("user", "hi")]
 
         posted = await captured["publisher"]("សារសាធារណៈ")
         assert posted == {"message_id": 7}
