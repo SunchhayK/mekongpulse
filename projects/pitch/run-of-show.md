@@ -50,7 +50,7 @@ Open the video in a player paused at V1 before you go on stage, in its own windo
 
 Approving posts to the public Telegram channel configured on the server. Before the finale:
 
-- Decide with the team whether to approve into the real public channel or a private test channel. If the real one, the post must be true on the day: approve only a draft whose commune is genuinely at Warning or Danger from a river or rain rule.
+- Decided (1 Dec): **Approve posts to the real public channel.** The post must be true on the day: approve only the HERO commune's draft at its live tier (Advisory is fine in a calm dry season; never stage a Warning).
 - The phone that buzzes must follow that channel, with notifications on and sound up, Do Not Disturb off, and other chats muted.
 - Run one approve-and-buzz on the morning of 4 Dec to confirm the path. Delete nothing afterwards without asking the team.
 

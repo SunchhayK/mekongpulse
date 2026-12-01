@@ -55,7 +55,7 @@ The officer session lasts 12 hours. A new voice note takes about 36 s to generat
 
 ### 2:05-2:50 | Officer assistant
 
-**Show:** Pre-warmed draft with **Tools used** expanded. Point at **Post it to the channel**; do not click.
+**Show:** Pre-warmed draft with **Tools used** expanded. Click **Approve**: it posts to the public Telegram channel, and the phone on the stand buzzes.
 
 **Say:** "The assistant pulled the station evidence and commune risk, then wrote the bilingual draft. Every tool call is listed. Nothing goes public until an officer approves it."
 
@@ -80,7 +80,7 @@ Fallbacks, cue points and the 5-second rule are in `pitch/run-of-show.md`.
 
 ## Do not
 
-- Do not click **Post it to the channel** unless the run of show calls for the approval moment and the test channel is set.
+- **Approve** posts to the real public channel (team decision, 1 Dec). Approve only a draft that is true on the day, for the HERO commune at its live tier. Never approve a staged or test message.
 - Do not switch crop stages live unless that stage was pre-warmed.
 - Do not quote a hit rate, a lead time or hectares protected. None are measured yet.
 - Do not say the API runs on Cloud Run. It is self-hosted.
