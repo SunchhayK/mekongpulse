@@ -288,7 +288,11 @@ async def advisor(request: Request, body: AdvisorRequest) -> dict:
     ]
     try:
         outcome = await answer_detailed(
-            AdvisorTools(context), history, _officer_prompt(body, pipeline), settings
+            AdvisorTools(context),
+            history,
+            _officer_prompt(body, pipeline),
+            settings,
+            commune_code=body.commune_code,
         )
     except AdvisorUnavailable as exc:
         return problem(
@@ -305,6 +309,8 @@ async def advisor(request: Request, body: AdvisorRequest) -> dict:
         trace_id=getattr(request.state, "trace_id", None),
         tool_calls=len(outcome.calls),
         authorized=authorized,
+        guard_fired=outcome.guard_fired,
+        guard_reason=outcome.guard_reason,
     )
     return {
         "reply": outcome.text,
@@ -313,6 +319,8 @@ async def advisor(request: Request, body: AdvisorRequest) -> dict:
             for call in outcome.calls
         ],
         "actions": _actions(outcome.calls),
+        # Deterministic post-check: true when an unverified risk claim was replaced.
+        "grounding_guard": {"fired": outcome.guard_fired, "reason": outcome.guard_reason},
     }
 
 

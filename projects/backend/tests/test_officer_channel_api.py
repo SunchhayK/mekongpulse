@@ -175,7 +175,7 @@ async def test_publish_failure_becomes_actionable_action(
         ]
     )
 
-    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None):
+    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None, **kwargs):
         result = await tools.publish_to_channel(["030502"])
         call = AdvisorCall(
             "publish_to_channel",

@@ -430,6 +430,103 @@ async def test_answer_detailed_recovers_from_malformed_tool_calls(advisor_tools,
     assert "error" in responses["get_station_telemetry"]
 
 
+# --- grounding guard: risk claims must match this turn's tool results ----------
+
+
+async def _seed_official_row(repo) -> None:
+    await repo.save_commune_risks(
+        [_risk(COMMUNE, "អង្គរអង្គ", "Angkor Angk", "Prey Veng", RiskTier.WARNING, 72, 12)]
+    )
+
+
+async def test_guard_replaces_risk_claim_made_without_tools(advisor_tools, repo, settings):
+    await _seed_official_row(repo)
+    scripted = ScriptedLLM([StepResult(text="Angkor Angk is NORMAL, the river is at 3.2 m.")])
+    outcome = await answer_detailed(
+        advisor_tools, [], "is it safe?", settings, llm=scripted, commune_code=COMMUNE
+    )
+
+    assert outcome.guard_fired is True
+    assert outcome.guard_reason == "risk claim without a risk tool call"
+    assert "NORMAL" not in outcome.text and "3.2" not in outcome.text
+    assert "**Warning**" in outcome.text  # official deterministic tier line
+    assert f"commune?code={COMMUNE}" in outcome.text  # deeplink
+    assert "could not be verified" in outcome.text
+
+
+async def test_guard_fires_when_tier_contradicts_tool_result(advisor_tools, repo, settings):
+    await _seed_official_row(repo)
+    scripted = ScriptedLLM(
+        [
+            StepResult(
+                calls=[("evaluate_crop_directive", {"commune_id": COMMUNE, "crop_stage": "TILLERING"})]
+            ),
+            StepResult(text="Angkor Angk is NORMAL; nothing to worry about."),
+        ]
+    )
+    outcome = await answer_detailed(advisor_tools, [], "status?", settings, llm=scripted)
+
+    assert outcome.guard_fired is True
+    assert outcome.guard_reason == "tier not found in tool results"
+    assert "NORMAL" not in outcome.text
+    assert "**Warning**" in outcome.text  # commune taken from the tool call
+
+
+async def test_guard_fires_when_level_not_in_tool_results(advisor_tools, settings):
+    scripted = ScriptedLLM(
+        [
+            StepResult(calls=[("get_station_telemetry", {"station_id": "019802"})]),
+            StepResult(text="Kompong Cham is at 17.9 m."),
+        ]
+    )
+    outcome = await answer_detailed(advisor_tools, [], "river level?", settings, llm=scripted)
+
+    assert outcome.guard_fired is True
+    assert outcome.guard_reason == "water level not found in tool results"
+    assert "17.9" not in outcome.text
+
+
+async def test_guard_passes_grounded_reply_unchanged(advisor_tools, settings):
+    text = "Kompong Cham is at 15.5 m, 0.3 m above alarm stage: DANGER for Angkor Angk."
+    scripted = ScriptedLLM(
+        [
+            StepResult(
+                calls=[
+                    ("get_station_telemetry", {"station_id": "019802"}),
+                    ("evaluate_crop_directive", {"commune_id": COMMUNE, "crop_stage": "RIPENING"}),
+                ]
+            ),
+            StepResult(text=text),
+        ]
+    )
+    outcome = await answer_detailed(advisor_tools, [], "status?", settings, llm=scripted)
+
+    assert outcome.guard_fired is False
+    assert outcome.guard_reason is None
+    assert outcome.text == text
+
+
+async def test_guard_ignores_replies_without_risk_claims(advisor_tools, settings):
+    scripted = ScriptedLLM([StepResult(text="Which commune would you like me to check?")])
+    outcome = await answer_detailed(advisor_tools, [], "hello", settings, llm=scripted)
+    assert outcome.guard_fired is False
+    assert outcome.text == "Which commune would you like me to check?"
+
+
+async def test_guard_catches_khmer_tier_claims_and_digits(advisor_tools, settings):
+    scripted = ScriptedLLM([StepResult(text="ឃុំនេះមានស្ថានភាពធម្មតា ទឹកកម្ពស់ ៣.២ ម៉ែត្រ។")])
+    outcome = await answer_detailed(advisor_tools, [], "សួរ", settings, llm=scripted)
+    assert outcome.guard_fired is True
+    assert "ស្ថានភាពធម្មតា" not in outcome.text
+    assert "មិនអាចផ្ទៀងផ្ទាត់" in outcome.text  # Khmer note first
+
+
+async def test_answer_string_contract_returns_guarded_text(advisor_tools, settings):
+    scripted = ScriptedLLM([StepResult(text="Everything is NORMAL.")])
+    text = await answer(advisor_tools, [], "status?", settings, llm=scripted)
+    assert "NORMAL" not in text
+
+
 # --- deterministic digest builder ---------------------------------------------
 
 

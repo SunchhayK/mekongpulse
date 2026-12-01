@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import sys
 import types
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
 from mekong_shared.adk_agent import ScriptedLLM, StepResult
-from mekong_shared.models import AudioRef, CropStage, RiskTier
+from mekong_shared.models import AudioRef, CommuneRisk, CropStage, FloodReason, RiskTier
 
 from mekong_bot.service import FIELD_REPORT_CHOICES, BotService
 
@@ -193,6 +193,38 @@ async def test_advisor_scripted_llm_grounds_answer_and_persists_turns(
     turns = await repo.recent_turns("1")
     assert [t.role for t in turns] == ["user", "assistant"]
     assert turns[-1].content == reply.text
+
+
+async def test_advisor_guard_replaces_ungrounded_claim_with_official_status(
+    settings, pipeline, repo
+):
+    """A risk claim with no risk tool call never reaches the farmer verbatim."""
+    await repo.save_commune_risks(
+        [
+            CommuneRisk(
+                commune_code=COMMUNE,
+                commune_name_kh="កំពង់ចាម",
+                commune_name_en="Kampong Cham",
+                province="Kampong Cham",
+                tier=RiskTier.WARNING,
+                score=72,
+                reason=FloodReason.RIVER_OVERFLOW,
+                updated_at=datetime.now(timezone.utc),
+            )
+        ]
+    )
+    await repo.upsert_subscription("1", COMMUNE, "TILLERING")
+    scripted = ScriptedLLM([StepResult(text="Your commune is NORMAL and safe, river 3.0 m.")])
+    service = BotService(settings, pipeline, repo, llm=scripted)
+
+    reply = await service.advisor("1", "Is my commune safe?")
+
+    assert "NORMAL" not in reply.text and "3.0 m" not in reply.text
+    assert "could not be verified" in reply.text
+    assert f"commune?code={COMMUNE}" in reply.text  # official line for the subscribed commune
+    assert "**Warning**" in reply.text
+    turns = await repo.recent_turns("1")
+    assert turns[-1].content == reply.text  # the unverified claim is not persisted either
 
 
 async def test_callback_routing(service, repo):

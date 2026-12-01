@@ -481,6 +481,7 @@
       }
     },
     "toolsUsed": "Data checked ({count})",
+    "guardFired": "Unverified risk details were replaced with the official status",
     "toolStatuses": {
       "ok": "ok",
       "error": "error"
