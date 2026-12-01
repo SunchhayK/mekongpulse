@@ -361,8 +361,8 @@ async def test_sentinel_with_telegram_dispatcher_touches_notified_only_on_succes
     ).run()
 
     escalated = [a for a in summary.alerts if a.commune_id == commune]
-    assert len(escalated) == 1
-    assert escalated[0].recipients_count == 1
+    assert len(escalated) == 2  # public stage-unknown post + subscriber group
+    assert escalated[1].recipients_count == 1
     assert repo.subscriptions[("111", commune)].last_notified_risk_tier is RiskTier.WARNING
     assert repo.subscriptions[("222", commune)].last_notified_risk_tier is None
     assert repo.subscriptions[("222", commune)].last_notified_at is None

@@ -255,15 +255,15 @@ class SentinelPatrol:
                 subscribers = await self._pipeline.repo.subscriptions_for_commune(commune_code)
                 by_profile: dict[tuple[CropType, CropStage | None], list[Subscription]] = {}
                 for sub in subscribers:
-                    if sub.crop_type is CropType.RICE:
-                        effective_stage: CropStage | None = (
-                            sub.crop_stage or CropStage.RIPENING  # INV-03 protective default
-                        )
-                    else:
-                        effective_stage = None
+                    # Rice with no stage stays stage-unknown: never a silent RIPENING default.
+                    effective_stage = sub.crop_stage if sub.crop_type is CropType.RICE else None
                     by_profile.setdefault((sub.crop_type, effective_stage), []).append(sub)
 
-                plan: list[tuple[CropType, CropStage | None, list[Subscription]]] = []
+                # The public channel reaches farmers at every stage, so it always gets
+                # the stage-unknown version (protect inputs, watch the water) first.
+                plan: list[tuple[CropType, CropStage | None, list[Subscription]]] = [
+                    (CropType.RICE, None, by_profile.get((CropType.RICE, None), []))
+                ]
                 for stage in (
                     CropStage.RIPENING,
                     CropStage.TILLERING,
@@ -277,16 +277,12 @@ class SentinelPatrol:
                     group = by_profile.get((crop_type, None))
                     if group is not None:
                         plan.append((crop_type, None, group))
-                if not plan or plan[0][:2] != (CropType.RICE, CropStage.RIPENING):
-                    # No ripening rice subscribers: still post the conservative version publicly.
-                    plan.insert(0, (CropType.RICE, CropStage.RIPENING, []))
 
                 for index, (crop_type, crop_stage, group) in enumerate(plan):
-                    assess_stage = crop_stage or CropStage.RIPENING
                     want_audio = bool(group)
                     assessment = await self._pipeline.assess_commune(
                         commune_code,
-                        assess_stage,
+                        crop_stage,
                         with_audio=want_audio,
                         crop_type=crop_type,
                     )

@@ -43,8 +43,9 @@ async def test_patrol_detects_escalation_across_ticks(repo, settings, make_pipel
     async with running_client(app_rising) as client:
         second = (await client.post("/api/v1/patrol/run")).json()
         escalated = [a for a in second["alerts"] if a["commune_id"] == COMMUNE]
-        assert len(escalated) == 1
-        alert = escalated[0]
+        assert len(escalated) == 2  # public stage-unknown post + ripening subscriber
+        public, alert = escalated
+        assert public["crop_stage"] is None
         assert alert["risk_tier"] == "WARNING"
         assert "ប្រមូលផល" in alert["bulletin_text"]  # harvest directive for ripening rice
         assert second["run"]["alerts_dispatched_count"] == len(second["alerts"])

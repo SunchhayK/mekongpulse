@@ -70,8 +70,10 @@ async def test_ac03_escalation_dispatches_with_debounce(
         dispatcher,
     )
     escalated = [a for a in summary2.alerts if a.commune_id == COMMUNE]
-    assert len(escalated) == 1, [a.commune_id for a in summary2.alerts]
-    alert = escalated[0]
+    # Public stage-unknown post first, then the ripening subscriber's own alert.
+    assert len(escalated) == 2, [a.commune_id for a in summary2.alerts]
+    public, alert = escalated
+    assert public.crop_stage is None and public.recipients_count == 0
     assert alert.risk_tier is RiskTier.WARNING
     assert alert.recipients_count == 1  # one subscriber
     assert alert.lead_time_hours == 35  # (16.2 - 15.5) / 0.02 m/hr
@@ -90,9 +92,9 @@ async def test_ac03_escalation_dispatches_with_debounce(
     )
     assert COMMUNE not in summary3.debounced
     danger_alerts = [a for a in summary3.alerts if a.commune_id == COMMUNE]
-    assert len(danger_alerts) == 1
-    assert danger_alerts[0].risk_tier is RiskTier.DANGER
-    assert len([a for a in repo.sentinel_alerts if a.commune_id == COMMUNE]) == 2
+    assert len(danger_alerts) == 2  # public stage-unknown post + ripening subscriber
+    assert all(a.risk_tier is RiskTier.DANGER for a in danger_alerts)
+    assert len([a for a in repo.sentinel_alerts if a.commune_id == COMMUNE]) == 4  # 2 per escalation
 
     # Run 4 — drops to NORMAL then bounces back to WARNING within 6h => debounced
     # because WARNING.severity <= last.risk_tier.severity (DANGER).
@@ -134,18 +136,19 @@ async def test_escalation_personalizes_by_stored_stage(repo, settings, make_pipe
     )
 
     escalated = [a for a in summary.alerts if a.commune_id == COMMUNE]
-    # Ripening group is dispatched first and carries the public-channel post;
-    # the vegetative group gets its own directive set and no second channel post.
+    # The stage-unknown public post goes first; each stage group then gets its
+    # own directive set and no second channel post.
     assert [a.directive_title for a in escalated] == [
+        "Prepare sluice gates and field drainage",
         "Emergency harvest acceleration",
         "Prepare sluice gates and field drainage",
     ]
-    assert [a.recipients_count for a in escalated] == [1, 1]
+    assert [a.recipients_count for a in escalated] == [0, 1, 1]
     commune_calls = [c for c in dispatcher.calls if c[0] == COMMUNE]
-    assert [(c[2], c[4]) for c in commune_calls] == [(1, True), (1, False)]
+    assert [(c[2], c[4]) for c in commune_calls] == [(0, True), (1, False), (1, False)]
     for chat_id in ("12345", "67890"):
         assert repo.subscriptions[(chat_id, COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
-    assert len([d for d in repo.dispatches if d["commune_id"] == COMMUNE]) == 2
+    assert len([d for d in repo.dispatches if d["commune_id"] == COMMUNE]) == 3  # public + 2 stages
 
 
 async def test_patrol_without_subscribers_records_zero_recipients(
@@ -247,13 +250,14 @@ async def test_escalation_propagates_crop_type_vegetables_and_livestock(
 
     escalated = [a for a in summary.alerts if a.commune_id == COMMUNE]
     assert [a.directive_title for a in escalated] == [
+        "Prepare sluice gates and field drainage",
         "Emergency harvest acceleration",
         "Harvest market-ready vegetables early",
         "Prepare livestock relocation and stockpile fodder",
     ]
-    assert [a.recipients_count for a in escalated] == [1, 1, 1]
+    assert [a.recipients_count for a in escalated] == [0, 1, 1, 1]
     commune_calls = [c for c in dispatcher.calls if c[0] == COMMUNE]
-    assert [(c[2], c[4]) for c in commune_calls] == [(1, True), (1, False), (1, False)]
+    assert [(c[2], c[4]) for c in commune_calls] == [(0, True), (1, False), (1, False), (1, False)]
     for chat_id in ("1001", "1002", "1003"):
         assert repo.subscriptions[(chat_id, COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
 
@@ -291,19 +295,21 @@ async def test_patrol_assigns_real_run_id_before_dispatch_and_groups_by_crop_pro
     )
 
     assert summary.run is not None
-    assert len(seen_during_dispatch) == 3
+    assert len(seen_during_dispatch) == 4
     for run_id, _, _, _, _ in seen_during_dispatch:
         assert run_id is not None
         assert run_id == summary.run.id
 
     profiles = [(ct, cs, count, chan) for _, ct, cs, count, chan in seen_during_dispatch]
     assert profiles == [
-        (CropType.RICE, CropStage.RIPENING, 1, True),
+        (CropType.RICE, None, 0, True),
+        (CropType.RICE, CropStage.RIPENING, 1, False),
         (CropType.RICE, CropStage.TILLERING, 1, False),
         (CropType.VEGETABLES, None, 1, False),
     ]
     escalated = [a for a in summary.alerts if a.commune_id == COMMUNE]
     assert [a.directive_title for a in escalated] == [
+        "Prepare sluice gates and field drainage",
         "Emergency harvest acceleration",
         "Prepare sluice gates and field drainage",
         "Harvest market-ready vegetables early",
@@ -339,8 +345,8 @@ async def test_patrol_touches_notified_only_for_delivered_subscribers(
     )
 
     escalated = [a for a in summary.alerts if a.commune_id == COMMUNE]
-    assert len(escalated) == 1
-    assert escalated[0].recipients_count == 1
+    assert len(escalated) == 2  # public stage-unknown post + ripening group
+    assert escalated[1].recipients_count == 1
     assert repo.subscriptions[("111", COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
     assert repo.subscriptions[("111", COMMUNE)].last_notified_at is not None
     assert repo.subscriptions[("222", COMMUNE)].last_notified_risk_tier is None
@@ -392,8 +398,9 @@ async def test_patrol_single_flight_lock_prevents_concurrent_double_dispatch(
     summary1 = await task1
     assert summary1.skipped is False
     assert summary1.run is not None
-    assert len([a for a in summary1.alerts if a.commune_id == COMMUNE]) == 1
-    assert len([c for c in dispatcher.calls if c[0] == COMMUNE]) == 1
+    # One dispatch pass: public stage-unknown post + ripening group.
+    assert len([a for a in summary1.alerts if a.commune_id == COMMUNE]) == 2
+    assert len([c for c in dispatcher.calls if c[0] == COMMUNE]) == 2
     assert len(repo.patrol_runs) == 2  # baseline + single escalation run
 
     # Lock is also released when sync fails so future runs recover cleanly.
@@ -494,3 +501,38 @@ async def test_all_clear_waits_out_the_debounce_window(repo, settings, make_pipe
 
     assert dispatcher.for_commune() == []
     assert repo.subscriptions[("111", COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
+
+
+async def test_public_post_never_tells_everyone_to_emergency_harvest(repo, settings, make_pipeline):
+    """The channel reaches farmers at every stage: it gets stage-unknown advice.
+
+    Rice subscribers with no stage (legacy rows) share that post's profile
+    instead of a silent RIPENING default.
+    """
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    await repo.upsert_subscription("111", COMMUNE, None, crop_type="RICE")
+    calls: list[tuple[object, list[str], bool]] = []
+
+    async def dispatcher(alert, subscribers, post_to_channel=True) -> int:
+        if alert.commune_id == COMMUNE:
+            calls.append((alert, [s.telegram_chat_id for s in subscribers], post_to_channel))
+        return len(subscribers)
+
+    await _patrol(repo, settings, make_pipeline, healthy_handlers(levels={STATION: 12.5}), dispatcher)
+    calls.clear()
+    await _patrol(
+        repo,
+        settings,
+        make_pipeline,
+        healthy_handlers(levels={STATION: 15.5}, rates={STATION: 0.02}),
+        dispatcher,
+    )
+
+    [(alert, chat_ids, post_to_channel)] = calls
+    assert post_to_channel is True
+    assert alert.crop_stage is None
+    assert chat_ids == ["111"]
+    assert "harvest" not in alert.directive_title.lower()
+    assert "Emergency harvest" not in alert.english_bulletin
+    assert "Protect seed and inputs" in alert.english_bulletin

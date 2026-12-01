@@ -396,11 +396,14 @@ class AdvisorTools:
         }
 
     async def evaluate_crop_directive(
-        self, commune_id: str, crop_stage: str = "RIPENING", crop_type: str = "RICE"
+        self, commune_id: str, crop_stage: str | None = None, crop_type: str = "RICE"
     ) -> dict:
-        """Risk tier + ordered agronomic directives for a commune, crop type, and crop stage."""
+        """Risk tier + ordered agronomic directives for a commune, crop type, and crop stage.
+
+        No stage means stage unknown: stage-agnostic directives, never a RIPENING default.
+        """
         try:
-            stage = CropStage(str(crop_stage).strip().upper())
+            stage = CropStage(str(crop_stage).strip().upper()) if crop_stage else None
         except ValueError:
             return {
                 "error": f"invalid crop_stage {crop_stage!r}",
@@ -478,7 +481,7 @@ class AdvisorTools:
         """Spoken Khmer MP3 bulletin for a commune; text when TTS is unavailable."""
         try:
             assessment = await self._ctx.pipeline.assess_commune(
-                commune_id, CropStage.RIPENING, with_audio=True
+                commune_id, None, with_audio=True
             )
         except (CommuneNotFound, AssessmentUnavailable) as exc:
             return {"error": str(exc)}
@@ -589,7 +592,7 @@ class AdvisorTools:
                 weather = weather_by_province.get(commune.province_code or "")
                 directives = self._ctx.pipeline.agri.evaluate(
                     risk.tier,
-                    CropStage.RIPENING,
+                    None,  # a draft reaches every stage: stage-unknown advice
                     rain_48h_mm=weather.precipitation_48h_mm if weather else 0.0,
                     soil_moisture_pct=weather.soil_moisture_pct if weather else None,
                     lead_time_hours=risk.lead_time_hours,

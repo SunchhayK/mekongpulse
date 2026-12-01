@@ -288,6 +288,9 @@ async def test_draft_status_update_uses_stored_risk_rows(advisor_tools, repo, se
     assert f"{settings.web_base_url.rstrip('/')}/en/commune?code={COMMUNE}" in single["english"]
     assert "អ្វីដែលត្រូវធ្វើឥឡូវនេះ" in single["khmer"]
     assert "What to do now" in single["english"]
+    # A draft goes to everyone: stage-unknown advice, never a RIPENING harvest order.
+    assert "Protect seed and inputs" in single["english"]
+    assert "Emergency harvest" not in single["english"]
 
 
 async def test_publish_denied_without_officer_authorization(advisor_tools):
@@ -611,3 +614,13 @@ def test_guard_threshold_names_with_metres_are_not_tier_claims():
     assert tier_claims("warning level 9.5 m, danger level of 10.5 m") == set()
     assert tier_claims("Prek Kdam is at DANGER, level 12.4 m") == {RiskTier.DANGER}
     assert tier_claims("ឃុំនេះស្ថិតក្នុងកម្រិតគ្រោះថ្នាក់។") == {RiskTier.DANGER}
+
+
+async def test_evaluate_crop_directive_without_stage_is_stage_unknown(advisor_tools, repo):
+    await repo.save_commune_risks(
+        [_risk(COMMUNE, "អង្គរអង្គ", "Angkor Angk", "Prey Veng", RiskTier.WARNING, 72, 12)]
+    )
+    result = await advisor_tools.evaluate_crop_directive(COMMUNE)
+    codes = [d["action_code"] for d in result["directives"]]
+    assert "STAGE_UNKNOWN_PROTECT_AND_MONITOR" in codes
+    assert not any("HARVEST" in code for code in codes)
