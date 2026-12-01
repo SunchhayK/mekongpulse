@@ -278,6 +278,7 @@ async def advisor(request: Request, body: AdvisorRequest) -> dict:
         pipeline,
         authorized=authorized,
         publisher=_channel_publisher(request),
+        satellite_inspector=getattr(request.app.state, "satellite_inspector", None),
     )
     history = [
         ConversationTurn(chat_id="officer", role=turn.role, content=turn.content)
