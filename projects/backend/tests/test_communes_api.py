@@ -62,6 +62,18 @@ async def test_assess_warning_ripening_returns_harvest_plan(client, repo):
     assert body["english_bulletin"]
 
 
+async def test_assess_without_stage_gives_no_harvest_directive(client, repo):
+    """Missing crop_stage must not silently default to RIPENING (emergency harvest)."""
+    await _seed_warning_state(repo)
+    response = await client.post(f"/api/v1/communes/{COMMUNE}/assess", json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["risk_tier"] == "WARNING"
+    codes = [d["action_code"] for d in body["directives"]]
+    assert "EMERGENCY_HARVEST_ACCELERATION" not in codes
+    assert "STAGE_UNKNOWN_PROTECT_AND_MONITOR" in codes
+
+
 async def test_assess_force_requires_officer(client):
     response = await client.post(
         f"/api/v1/communes/{COMMUNE}/assess",

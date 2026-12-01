@@ -84,6 +84,9 @@ async def run_watch(
             _watch_prompt(commune, risk, draft, previous_tier),
             pipeline.settings,
             llm=llm,
+            # The prompt already carries the stored risk row and deterministic
+            # draft, and the rationale is never published: no reply guard here.
+            guard=False,
         )
         rationale = outcome.text
         calls = outcome.calls

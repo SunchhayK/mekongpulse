@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .adk_tools import FUNCTION_DECLARATIONS, AdvisorTools
+from .advisor_guard import check_grounding, commune_codes, official_status_text
 from .cache import StateStore
 from .config import Settings
 from .model_rotation import create_genai_client, rotator_for
@@ -51,8 +52,8 @@ Rules:
   search_commune.
 - Publishing to the public channel requires officer authorization. Prepare updates with
   draft_status_update first (deterministic, stored data only) and call publish_to_channel
-  only when the officer explicitly asks to publish; channel posts place the 100% Khmer
-  block first, followed by a separator (━━━━━━━━━━━━━━━), and the 100% English block below.
+  with the same commune codes only when the officer explicitly asks to publish. You never
+  write channel text: the system posts the deterministic draft for those communes.
   If publish_to_channel returns denied, explain that officer authorization is required.
 """
 
@@ -109,12 +110,20 @@ class AdvisorCall:
     args: dict
     status: str
     summary: str
+    # Raw tool result, kept for the grounding guard (never serialized to clients).
+    result: object = field(default=None, repr=False, compare=False)
 
 
 @dataclass
 class AdvisorOutcome:
     text: str
     calls: list[AdvisorCall]
+    # Why the grounding guard replaced the model reply; None when it passed.
+    guard_reason: str | None = None
+
+    @property
+    def guard_fired(self) -> bool:
+        return self.guard_reason is not None
 
 
 class StepLLM(Protocol):
@@ -282,6 +291,7 @@ class _RecordingTools:
                     args=call_args,
                     status=status,
                     summary=_summarize_tool_result(result),
+                    result=result,
                 )
             )
             return result
@@ -491,11 +501,22 @@ async def answer_detailed(
     settings: Settings,
     *,
     llm: StepLLM | None = None,
+    commune_code: str | None = None,
+    guard: bool = True,
 ) -> AdvisorOutcome:
-    """One advisor turn with tool-call tracing. `llm` injects a test engine."""
+    """One advisor turn with tool-call tracing. `llm` injects a test engine.
+
+    With `guard`, a reply whose tier words or metre levels are not backed by
+    this turn's risk-tool results is replaced by the official stored status
+    (for `commune_code`, else the communes the tools touched).
+    """
     recorded = _RecordingTools(tools)
     text = await _run_engine(recorded, history, user_text, settings, llm)
-    return AdvisorOutcome(text=text, calls=recorded.calls)
+    reason = check_grounding(text, recorded.calls) if guard else None
+    if reason is not None:
+        log.warning("Advisor grounding guard fired: %s", reason)
+        text = await official_status_text(tools, commune_codes(recorded.calls, commune_code))
+    return AdvisorOutcome(text=text, calls=recorded.calls, guard_reason=reason)
 
 
 async def answer(
@@ -505,7 +526,10 @@ async def answer(
     settings: Settings,
     *,
     llm: StepLLM | None = None,
+    commune_code: str | None = None,
 ) -> str:
-    """One advisor turn. `llm` injects a scripted/deterministic engine for tests."""
-    outcome = await answer_detailed(tools, history, user_text, settings, llm=llm)
+    """One (grounding-guarded) advisor turn. `llm` injects a scripted engine for tests."""
+    outcome = await answer_detailed(
+        tools, history, user_text, settings, llm=llm, commune_code=commune_code
+    )
     return outcome.text

@@ -411,3 +411,16 @@ async def test_patrol_single_flight_lock_prevents_concurrent_double_dispatch(
     recovered = await patrol.run()
     assert recovered.skipped is False
     assert recovered.run is not None
+
+
+async def test_prewarm_targets_stage_unknown_view(repo, settings, make_pipeline):
+    """The commune page's default (no stage) view is the one pre-warmed, not RIPENING."""
+    pipeline = make_pipeline(repo, healthy_handlers(levels={STATION: 12.5}), weather=weather_payload(0.0))
+    stages: list[CropStage | None] = []
+
+    async def record(code, stage, **kwargs):
+        stages.append(stage)
+
+    pipeline.assess_commune = record  # type: ignore[method-assign]
+    await SentinelPatrol(pipeline, settings=settings)._presynthesize_commune_audio(COMMUNE)
+    assert stages == [None]

@@ -134,11 +134,9 @@ class SentinelPatrol:
             log_event(log, "SENTINEL_LOCK_RELEASE_FAILED", error=str(exc))
 
     async def _presynthesize_commune_audio(self, commune_code: str) -> None:
-        """Pre-warm default RIPENING Khmer MP3 audio for instant /commune playback (IMP-06)."""
+        """Pre-warm the default (stage-unknown) Khmer MP3 for instant /commune playback (IMP-06)."""
         try:
-            await self._pipeline.assess_commune(
-                commune_code, CropStage.RIPENING, with_audio=True
-            )
+            await self._pipeline.assess_commune(commune_code, None, with_audio=True)
         except Exception as exc:  # noqa: BLE001 - pre-warming must never break patrol
             log_event(
                 log,
@@ -244,7 +242,6 @@ class SentinelPatrol:
                     # No ripening rice subscribers: still post the conservative version publicly.
                     plan.insert(0, (CropType.RICE, CropStage.RIPENING, []))
 
-                ripening_synthesized = False
                 for index, (crop_type, crop_stage, group) in enumerate(plan):
                     assess_stage = crop_stage or CropStage.RIPENING
                     want_audio = bool(group)
@@ -254,13 +251,6 @@ class SentinelPatrol:
                         with_audio=want_audio,
                         crop_type=crop_type,
                     )
-                    if (
-                        crop_type is CropType.RICE
-                        and assess_stage is CropStage.RIPENING
-                        and want_audio
-                        and assessment.audio is not None
-                    ):
-                        ripening_synthesized = True
                     alert = SentinelAlert(
                         patrol_run_id=run.id,
                         commune_id=commune_code,
@@ -311,8 +301,7 @@ class SentinelPatrol:
 
                 prewarm_candidate: tuple[int, float, str] | None = None
                 if (
-                    not ripening_synthesized
-                    and self._pipeline.audio_store is not None
+                    self._pipeline.audio_store is not None
                     and self._settings.has_gemini
                 ):
                     prewarm_candidate = (

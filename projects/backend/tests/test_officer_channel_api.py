@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from mekong_shared.adk_agent import AdvisorCall, AdvisorOutcome
+from mekong_shared.models import CommuneRisk, FloodReason, RiskTier
 
 from mekong_backend.routers import officer
 
@@ -158,11 +160,26 @@ async def test_publish_failure_becomes_actionable_action(
         make_app, repo, make_pipeline, settings, bot, admin_token="tok-123"
     )
 
-    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None):
-        result = await tools.publish_to_channel("សារសាធារណៈ")
+    await repo.save_commune_risks(
+        [
+            CommuneRisk(
+                commune_code="030502",
+                commune_name_kh="កំពង់ចាម",
+                commune_name_en="Kampong Cham",
+                province="Kampong Cham",
+                tier=RiskTier.WARNING,
+                score=72,
+                reason=FloodReason.RIVER_PULSE,
+                updated_at=datetime.now(timezone.utc),
+            )
+        ]
+    )
+
+    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None, **kwargs):
+        result = await tools.publish_to_channel(["030502"])
         call = AdvisorCall(
             "publish_to_channel",
-            {"khmer_text": "សារសាធារណៈ"},
+            {"commune_ids": ["030502"]},
             result["status"],
             f"{result['status']}: {result.get('detail', '')}".strip(),
         )

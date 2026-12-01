@@ -24,6 +24,7 @@ export interface ChatMessage {
   content: string;
   toolCalls?: AdvisorToolCall[];
   actions?: AdvisorAction[];
+  guardFired?: boolean;
 }
 
 const MARKDOWN_COMPONENTS: Components = {
@@ -318,7 +319,13 @@ export function AssistantChat({
       );
       setMessages((current) => [
         ...current,
-        { role: "assistant", content: reply.reply, toolCalls: reply.tool_calls, actions: reply.actions },
+        {
+          role: "assistant",
+          content: reply.reply,
+          toolCalls: reply.tool_calls,
+          actions: reply.actions,
+          guardFired: reply.grounding_guard?.fired ?? false,
+        },
       ]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -409,6 +416,11 @@ export function AssistantChat({
                   ))}
                 </ul>
               </details>
+            )}
+            {message.guardFired && (
+              <p className="officer-action label-small" data-status="guard">
+                {t("guardFired")}
+              </p>
             )}
             {message.actions?.map((action, actionIndex) => (
               <p key={actionIndex} className="officer-action label-small" data-status={action.status}>

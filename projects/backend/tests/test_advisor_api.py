@@ -52,17 +52,17 @@ async def test_advisor_happy_path_renders_tool_calls_and_actions(client, monkeyp
             AdvisorCall(
                 "evaluate_crop_directive", {"commune_id": "140601"}, "ok", "risk_tier=WARNING"
             ),
-            AdvisorCall("publish_to_channel", {"khmer_text": "សារ"}, "ok", "posted"),
+            AdvisorCall("publish_to_channel", {"commune_ids": ["140601"]}, "ok", "posted"),
             AdvisorCall(
                 "publish_to_channel",
-                {"khmer_text": "សារ"},
+                {"commune_ids": ["140601"]},
                 "ok",
                 "denied: Officer authorization required",
             ),
         ],
     )
 
-    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None):
+    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None, **kwargs):
         return outcome
 
     monkeypatch.setattr(officer, "answer_detailed", fake_answer_detailed)
@@ -84,6 +84,31 @@ async def test_advisor_happy_path_renders_tool_calls_and_actions(client, monkeyp
         {"type": "telegram_post", "status": "posted", "detail": None},
         {"type": "telegram_post", "status": "denied", "detail": "Officer authorization required"},
     ]
+    assert body["grounding_guard"] == {"fired": False, "reason": None}
+
+
+async def test_advisor_exposes_grounding_guard_and_forwards_focus_commune(client, monkeypatch):
+    captured: dict = {}
+
+    async def fake_answer_detailed(tools, history, user_text, settings, **kwargs):
+        captured.update(kwargs)
+        return AdvisorOutcome(
+            text="Official status: ...",
+            calls=[],
+            guard_reason="risk claim without a risk tool call",
+        )
+
+    monkeypatch.setattr(officer, "answer_detailed", fake_answer_detailed)
+    response = await client.post(
+        "/api/v1/advisor", json={"message": "is it safe?", "commune_code": "140601"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["grounding_guard"] == {
+        "fired": True,
+        "reason": "risk claim without a risk tool call",
+    }
+    assert captured["commune_code"] == "140601"
 
 
 async def test_officer_token_gates_actions_and_wires_publisher(
@@ -101,7 +126,7 @@ async def test_officer_token_gates_actions_and_wires_publisher(
     )
     captured: dict = {}
 
-    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None):
+    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None, **kwargs):
         captured["authorized"] = tools._ctx.authorized
         captured["user_text"] = user_text
         captured["history"] = [(turn.role, turn.content) for turn in history]
@@ -128,7 +153,8 @@ async def test_officer_token_gates_actions_and_wires_publisher(
         )
         assert captured["authorized"] is True
         assert "140601" in captured["user_text"]
-        assert captured["history"] == [("user", "hi"), ("assistant", "hello")]
+        # Client-supplied assistant turns are dropped: callers cannot forge model output.
+        assert captured["history"] == [("user", "hi")]
 
         posted = await captured["publisher"]("សារសាធារណៈ")
         assert posted == {"message_id": 7}
@@ -146,7 +172,7 @@ async def test_session_bearer_authorizes_advisor(
     app = make_app(repository=repo, pipeline=make_pipeline(repo), settings_override=locked)
     captured: dict = {}
 
-    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None):
+    async def fake_answer_detailed(tools, history, user_text, settings, *, llm=None, **kwargs):
         captured["authorized"] = tools._ctx.authorized
         return AdvisorOutcome(text="ok", calls=[])
 

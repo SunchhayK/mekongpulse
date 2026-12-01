@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Awaitable, Callable
 from uuid import uuid4
 
-from mekong_shared.adk_agent import AdvisorUnavailable, StepLLM, answer
+from mekong_shared.adk_agent import AdvisorUnavailable, StepLLM, answer_detailed
 from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT, AdvisorToolContext, AdvisorTools
 from mekong_shared.agronomy import stage_for_planting_date
 from mekong_shared.bulletin import (
@@ -426,14 +426,22 @@ class BotService:
         if not text:
             return BotReply("សូមសរសេរសំណួរ / Please type a question.")
         history = await self.repo.recent_turns(str(chat_id), limit=12)
+        subs = await self.repo.subscriptions_for_chat(str(chat_id))
+        # One subscribed commune is the farmer's commune for the grounding guard.
+        commune_hint = subs[0].commune_id if len(subs) == 1 else None
         try:
-            reply_text = await answer(self.tools, history, text, self.settings, llm=self.llm)
+            outcome = await answer_detailed(
+                self.tools, history, text, self.settings, llm=self.llm, commune_code=commune_hint
+            )
         except AdvisorUnavailable:
             return BotReply(
                 "🤖 មិនអាចភ្ជាប់ AI advisor បានទេ (ត្រូវការ GEMINI_API_KEY)។\n"
                 "សាកប្រើ /risk សម្រាប់ទិន្នន័យផ្ទាល់។\n"
                 "The advisor needs a Gemini key; use /risk for live risk and directives meanwhile."
             )
+        reply_text = outcome.text
+        if outcome.guard_fired:
+            log.warning("advisor guard fired for chat %s: %s", chat_id, outcome.guard_reason)
         if not reply_text.strip():
             reply_text = "សូមសួរឡើងវិញ / I could not produce an answer; please rephrase."
         await self.repo.append_turn(str(chat_id), "user", text)
@@ -704,7 +712,8 @@ class BotService:
 
     async def _risk_for(self, chat_id: str | int, code: str) -> BotReply:
         subs = await self.repo.subscriptions_for_chat(str(chat_id))
-        stage = CropStage.RIPENING
+        # Unknown stage stays None: stage-agnostic directives, never emergency harvest.
+        stage: CropStage | None = None
         crop_type = CropType.RICE
         subscribed = False
         for sub in subs:
@@ -722,11 +731,25 @@ class BotService:
                 f"⚠️ មិនទាន់អាចវាយតម្លៃឃុំ {code} បានទេ (មិនមានទិន្នន័យស្ថានីយ)\n"
                 "No station telemetry for this commune yet — try again after the next sync."
             )
+        text = self._risk_card(result, web_base_url=self.settings.web_base_url)
         buttons = None
+        stage_unknown = crop_type is CropType.RICE and stage is None
+        if stage_unknown:
+            note = (
+                "\n\nℹ️ មិនទាន់កំណត់ដំណាក់កាលដំណាំ — មិនទាន់ផ្តល់ការណែនាំប្រមូលផល ឬតាមដំណាក់កាលទេ។ "
+                "សូមជ្រើសដំណាក់កាលដំណាំរបស់អ្នក។\n"
+                "Crop stage not set — harvest and other stage-specific advice is withheld. "
+                "Choose your crop stage for field-specific actions."
+            )
+            text = text[: TELEGRAM_MESSAGE_LIMIT - len(note)] + note
         if not subscribed:
             buttons = [[("🔔 ចុះឈ្មោះតាមដាន / Subscribe to alerts", f"sub:{code}")]]
+        elif stage_unknown:
+            commune = await self._commune(code)
+            if commune is not None:
+                buttons = self._stage_prompt(commune).buttons
         return BotReply(
-            self._risk_card(result, web_base_url=self.settings.web_base_url),
+            text,
             buttons=buttons,
             audio_bytes=await self._voice_bytes(result),
         )

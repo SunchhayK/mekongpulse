@@ -1,0 +1,173 @@
+"""Deterministic grounding guard for advisor replies (INV-01).
+
+An LLM reply may only state a risk tier or a water level in metres when
+that turn's risk tools returned it. `check_grounding` is a pure rule over the
+reply text and the recorded tool calls; `official_status_text` builds the
+replacement from stored risk rows (same templates as `draft_status_update`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable, Sequence
+from typing import Any, Protocol
+
+from .adk_tools import AdvisorTools, _status_line_en, _status_line_kh
+from .models import RiskTier
+
+MAX_OFFICIAL_LINES = 3
+
+# Tools whose results carry tiers or water levels a reply may cite.
+RISK_TOOLS = frozenset(
+    {
+        "get_station_telemetry",
+        "evaluate_crop_directive",
+        "get_commune_risk",
+        "get_commune_evidence",
+        "draft_status_update",
+        "synthesize_voice_bulletin",
+    }
+)
+
+REASON_NO_RISK_TOOL = "risk claim without a risk tool call"
+REASON_TIER_MISMATCH = "tier not found in tool results"
+REASON_LEVEL_MISMATCH = "water level not found in tool results"
+
+_EN_TIER = re.compile(r"\b(normal|advisory|warning|danger)\b", re.IGNORECASE)
+# Khmer tier vocabulary from RiskTier.label_kh, bulletin headings and km.json
+# `Tier`. Very common verbs such as តាមដាន ("monitor") are left out on purpose.
+_KH_TIER_TERMS: dict[str, RiskTier] = {
+    "សុវត្ថិភាព": RiskTier.NORMAL,
+    "ស្ថានភាពធម្មតា": RiskTier.NORMAL,
+    "ស្ថានភាពទឹកធម្មតា": RiskTier.NORMAL,
+    "កម្រិតធម្មតា": RiskTier.NORMAL,
+    "ប្រុងប្រយ័ត្ន": RiskTier.ADVISORY,
+    "ព្រមាន": RiskTier.WARNING,
+    "គ្រោះថ្នាក់": RiskTier.DANGER,
+    "អាសន្ន": RiskTier.DANGER,
+}
+_METRES = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:m(?![a-zA-Z0-9²³])|metres?\b|meters?\b|ម៉ែត្រ)"
+)
+_KH_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
+_LEVEL_TOLERANCE_M = 0.051  # a reply may round a level to one decimal
+
+
+class _RecordedCall(Protocol):
+    name: str
+    args: dict
+    status: str
+    result: Any
+
+
+def tier_claims(text: str) -> set[RiskTier]:
+    tiers = {RiskTier(match.upper()) for match in _EN_TIER.findall(text)}
+    tiers |= {tier for term, tier in _KH_TIER_TERMS.items() if term in text}
+    return tiers
+
+
+def level_claims(text: str) -> list[float]:
+    return [float(value) for value in _METRES.findall(text.translate(_KH_DIGITS))]
+
+
+def _walk(value: Any, key: str = "") -> Iterable[tuple[str, Any]]:
+    if isinstance(value, dict):
+        for child_key, child in value.items():
+            yield from _walk(child, str(child_key))
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child, key)
+    else:
+        yield key, value
+
+
+def _grounded_levels(results: Sequence[Any]) -> set[float]:
+    """Metre values from `*_m` fields and metre mentions in tool text, plus their differences."""
+    levels: set[float] = set()
+    for key, value in _walk(list(results)):
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and key.endswith("_m"):
+            levels.add(float(value))
+        elif isinstance(value, str):
+            levels.update(level_claims(value))
+    return levels | {abs(a - b) for a in levels for b in levels}
+
+
+def _grounded_tiers(results: Sequence[Any]) -> set[RiskTier]:
+    """Tier values from `*tier` fields; text-only results (drafts) count by their wording.
+
+    Free text inside a structured result (e.g. a bulletin saying "above warning
+    level") does not ground a tier: only the result's tier fields do.
+    """
+    tiers: set[RiskTier] = set()
+    for result in results:
+        fields = [
+            value
+            for key, value in _walk(result)
+            if key.endswith("tier") and value in RiskTier.__members__
+        ]
+        if fields:
+            tiers.update(RiskTier(value) for value in fields)
+        else:
+            tiers |= tier_claims(json.dumps(result, ensure_ascii=False, default=str))
+    return tiers
+
+
+def check_grounding(reply: str, calls: Sequence[_RecordedCall]) -> str | None:
+    """Return why the reply is ungrounded, or None when every claim is backed by a tool result."""
+    claimed_tiers = tier_claims(reply)
+    claimed_levels = level_claims(reply)
+    if not claimed_tiers and not claimed_levels:
+        return None
+    results = [
+        call.result
+        for call in calls
+        if call.name in RISK_TOOLS and call.status == "ok" and call.result is not None
+    ]
+    if not results:
+        return REASON_NO_RISK_TOOL
+    if claimed_tiers - _grounded_tiers(results):
+        return REASON_TIER_MISMATCH
+    grounded = _grounded_levels(results)
+    for level in claimed_levels:
+        if not any(abs(level - known) <= _LEVEL_TOLERANCE_M for known in grounded):
+            return REASON_LEVEL_MISMATCH
+    return None
+
+
+def commune_codes(calls: Sequence[_RecordedCall], hint: str | None = None) -> list[str]:
+    """Commune codes in play this turn: the caller's hint first, then tool args/results."""
+    codes: list[str] = [hint] if hint else []
+    for call in calls:
+        for source in (call.args, call.result):
+            for key, value in _walk(source):
+                if key in ("commune_id", "commune_code", "commune_ids") and isinstance(value, str):
+                    codes.append(value)
+    return list(dict.fromkeys(codes))
+
+
+async def official_status_text(tools: AdvisorTools, codes: Sequence[str]) -> str:
+    """Bilingual replacement reply: a note plus the stored official tier line per commune."""
+    ctx = tools._ctx
+    web_base_url = ctx.pipeline.settings.web_base_url
+    lines_kh: list[str] = []
+    lines_en: list[str] = []
+    for code in list(codes)[:MAX_OFFICIAL_LINES]:
+        risk = await ctx.repo.get_commune_risk(code)
+        if risk is None:
+            continue
+        commune = ctx.gazetteer.get(code)
+        lines_kh.append(_status_line_kh(risk, commune, web_base_url))
+        lines_en.append(_status_line_en(risk, commune, web_base_url))
+    if lines_kh:
+        kh = "ស្ថានភាពផ្លូវការ៖\n" + "\n".join(lines_kh)
+        en = "Official status:\n" + "\n".join(lines_en)
+    else:
+        kh = "សូមសួរអំពីឃុំជាក់លាក់ ដើម្បីទទួលបានស្ថានភាពផ្លូវការ។"
+        en = "Ask about a specific commune to get its official status."
+    return (
+        "⚠️ ចម្លើយមានព័ត៌មានហានិភ័យដែលមិនអាចផ្ទៀងផ្ទាត់ជាមួយទិន្នន័យ Mekong Pulse បាន "
+        f"ដូច្នេះត្រូវបានដកចេញ។\n{kh}\n\n"
+        "⚠️ The answer contained risk details that could not be verified against "
+        f"Mekong Pulse data, so they were withheld.\n{en}"
+    )

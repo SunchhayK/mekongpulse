@@ -372,6 +372,8 @@ export interface AdvisorReply {
   reply: string;
   tool_calls: AdvisorToolCall[];
   actions: AdvisorAction[];
+  /** Deterministic post-check: fired when an unverified risk claim was replaced. */
+  grounding_guard?: { fired: boolean; reason: string | null };
 }
 
 export interface AdvisorRequest {
