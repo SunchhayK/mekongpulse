@@ -15,6 +15,7 @@ import {
   subscribeGoogleMapsAuthFailure,
 } from "@/lib/google-maps";
 import { defaultBasemap, type SatelliteBasemapId } from "@/lib/pwa-utils";
+import { SatelliteOpinionCard } from "./SatelliteOpinionCard";
 import "./commune-satellite-map.css";
 
 export interface CommuneSatelliteMapProps {
@@ -360,6 +361,10 @@ export function CommuneSatelliteMap({ communeCode }: CommuneSatelliteMapProps) {
             </span>
           </div>
         </div>
+      )}
+
+      {data.gee_status === "ready" && stats?.sar_scene_date && (
+        <SatelliteOpinionCard communeCode={data.commune_code} sarSceneDate={stats.sar_scene_date} />
       )}
 
       {data.gee_status === "ready" && (

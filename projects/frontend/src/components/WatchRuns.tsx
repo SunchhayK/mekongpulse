@@ -230,7 +230,11 @@ export function WatchRuns({
                 </span>
               </div>
               <p className="body-small muted watch-meta">
-                {run.trigger === "transition" ? t("triggerTransition") : t("triggerManual")}
+                {run.trigger === "transition"
+                  ? t("triggerTransition")
+                  : run.trigger === "satellite_mismatch"
+                    ? t("triggerSatelliteMismatch")
+                    : t("triggerManual")}
                 {" · "}
                 {t("created", { time: formatTime(run.created_at) })}
                 {" · "}

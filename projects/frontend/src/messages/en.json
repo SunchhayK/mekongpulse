@@ -392,6 +392,7 @@
     "failed": "Failed",
     "triggerManual": "Manual check",
     "triggerTransition": "Risk change",
+    "triggerSatelliteMismatch": "Radar shows more water",
     "tierChange": "{previous} to {current}",
     "noPrevious": "none",
     "rationale": "Summary",
@@ -589,6 +590,28 @@
     "estimatedBoundaryNote": "Approximate commune center (no official polygon)",
     "geeUnconfigured": "Showing reference satellite map and commune boundary. Live Earth Engine flood overlays activate once EARTH_ENGINE_PROJECT and Google Cloud credentials are configured on the backend.",
     "geeUnavailable": "Showing reference satellite map and commune boundary. Live Earth Engine overlays are temporarily unavailable.",
-    "attribution": "Base imagery: Google Maps (reference). Observed water overlays: Google Earth Engine (ESA Copernicus Sentinel-1/2 & Google Dynamic World)."
+    "attribution": "Base imagery: Google Maps (reference). Observed water overlays: Google Earth Engine (ESA Copernicus Sentinel-1/2 & Google Dynamic World).",
+    "opinion": {
+      "title": "Gemini second opinion",
+      "subtitle": "Gemini compares the latest Sentinel-1 radar pass ({date}) with the dry-season baseline.",
+      "loading": "Gemini is comparing the radar passes…",
+      "unavailable": "The Gemini second opinion is unavailable right now.",
+      "agreementAria": "Radar agreement with the forecast",
+      "agreement": {
+        "consistent": "Radar agrees with the forecast",
+        "more_water_than_predicted": "More water than predicted",
+        "less_water_than_predicted": "Less water than predicted",
+        "inconclusive": "Inconclusive"
+      },
+      "confidence": "Confidence: {level}",
+      "confidenceLevels": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      },
+      "caveatsTitle": "Caveats",
+      "flaggedForReview": "Flagged to the officer watch inbox for review.",
+      "notOfficial": "Advisory only. This second opinion does not change the official risk level."
+    }
   }
 }

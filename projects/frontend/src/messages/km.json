@@ -392,6 +392,7 @@
     "failed": "បរាជ័យ",
     "triggerManual": "ពិនិត្យដោយដៃ",
     "triggerTransition": "ការផ្លាស់ប្តូរហានិភ័យ",
+    "triggerSatelliteMismatch": "រ៉ាដាឃើញទឹកច្រើនជាងការព្យាករ",
     "tierChange": "{previous} ទៅ {current}",
     "noPrevious": "គ្មាន",
     "rationale": "សេចក្តីសង្ខេប",
@@ -589,6 +590,28 @@
     "estimatedBoundaryNote": "ចំណុចកណ្តាលឃុំប៉ាន់ស្មាន (គ្មានព្រំប្រទល់ផ្លូវការ)",
     "geeUnconfigured": "កំពុងបង្ហាញផែនទីផ្កាយរណបយោង និងព្រំប្រទល់ឃុំ។ ស្រទាប់ទឹកជំនន់ Earth Engine នឹងដំណើរការនៅពេលកំណត់ EARTH_ENGINE_PROJECT និងសិទ្ធិ Google Cloud នៅផ្នែកខាងក្រោយ។",
     "geeUnavailable": "កំពុងបង្ហាញផែនទីផ្កាយរណបយោង និងព្រំប្រទល់ឃុំ។ ស្រទាប់ទឹកជំនន់ Earth Engine មិនអាចប្រើបានបណ្តោះអាសន្នទេ។",
-    "attribution": "ផែនទីមូលដ្ឋាន៖ Google Maps (យោង)។ ស្រទាប់ផ្ទៃទឹកជាក់ស្តែង៖ Google Earth Engine (ESA Copernicus Sentinel-1/2 និង Google Dynamic World)។"
+    "attribution": "ផែនទីមូលដ្ឋាន៖ Google Maps (យោង)។ ស្រទាប់ផ្ទៃទឹកជាក់ស្តែង៖ Google Earth Engine (ESA Copernicus Sentinel-1/2 និង Google Dynamic World)។",
+    "opinion": {
+      "title": "មតិទីពីររបស់ Gemini",
+      "subtitle": "Gemini ប្រៀបធៀបរូបភាពរ៉ាដា Sentinel-1 ចុងក្រោយ ({date}) ជាមួយរូបភាពមូលដ្ឋានរដូវប្រាំង។",
+      "loading": "Gemini កំពុងប្រៀបធៀបរូបភាពរ៉ាដា…",
+      "unavailable": "មតិទីពីររបស់ Gemini មិនអាចប្រើបាននៅពេលនេះទេ។",
+      "agreementAria": "ភាពស៊ីគ្នារវាងរ៉ាដា និងការព្យាករ",
+      "agreement": {
+        "consistent": "រ៉ាដាស៊ីគ្នានឹងការព្យាករ",
+        "more_water_than_predicted": "ទឹកច្រើនជាងការព្យាករ",
+        "less_water_than_predicted": "ទឹកតិចជាងការព្យាករ",
+        "inconclusive": "មិនអាចសន្និដ្ឋានបាន"
+      },
+      "confidence": "កម្រិតទំនុកចិត្ត៖ {level}",
+      "confidenceLevels": {
+        "low": "ទាប",
+        "medium": "មធ្យម",
+        "high": "ខ្ពស់"
+      },
+      "caveatsTitle": "ចំណុចត្រូវប្រុងប្រយ័ត្ន",
+      "flaggedForReview": "បានបញ្ជូនទៅប្រអប់តាមដានរបស់មន្ត្រី ដើម្បីពិនិត្យ។",
+      "notOfficial": "សម្រាប់ជាព័ត៌មានយោងតែប៉ុណ្ណោះ។ មតិទីពីរនេះមិនផ្លាស់ប្តូរកម្រិតហានិភ័យផ្លូវការទេ។"
+    }
   }
 }

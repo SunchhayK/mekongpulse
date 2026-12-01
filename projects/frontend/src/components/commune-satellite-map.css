@@ -177,6 +177,82 @@
   border: 2px solid var(--navy);
 }
 
+/* Gemini second opinion card: advisory, visually subordinate to the risk tier. */
+.commune-sat-opinion {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--slate);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+}
+
+.commune-sat-opinion[data-tone="ok"] { border-left-color: var(--tier-normal); }
+.commune-sat-opinion[data-tone="alert"] { border-left-color: var(--tier-warning); }
+.commune-sat-opinion[data-tone="info"] { border-left-color: var(--sky-deep); }
+
+.commune-sat-opinion-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.commune-sat-opinion-title {
+  margin: 0;
+  color: var(--navy-deep);
+}
+
+.commune-sat-opinion-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.commune-sat-opinion-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  background: var(--mist);
+  color: var(--slate);
+}
+
+.commune-sat-opinion-badge[data-tone="ok"] {
+  border-color: var(--tier-normal-border);
+  background: var(--tier-normal-wash);
+  color: var(--tier-normal-ink);
+}
+
+.commune-sat-opinion-badge[data-tone="alert"] {
+  border-color: var(--tier-warning-border);
+  background: var(--tier-warning-wash);
+  color: var(--tier-warning-ink);
+}
+
+.commune-sat-opinion-badge[data-tone="info"] {
+  border-color: rgb(3 105 161 / 0.3);
+  background: rgb(14 165 233 / 0.08);
+  color: var(--sky-deep);
+}
+
+.commune-sat-opinion-caveats {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.commune-sat-opinion-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-strong);
+  color: var(--slate);
+  font-weight: 500;
+}
+
 .commune-sat-notice {
   margin: 0;
   padding: 10px 14px;
