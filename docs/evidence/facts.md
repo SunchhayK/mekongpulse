@@ -1,0 +1,103 @@
+# MekongPulse facts table (single source of truth)
+
+Every headline number used in the deck, README, demo script and pitch must come from this table. If a number changes, change it here first, then everywhere else. Checked on 1 Dec 2026 unless a row says otherwise.
+
+Labels: **measured** (we ran it), **counted** (from repo data), **cited** (external source in `research/`), **computed** (arithmetic on cited or counted inputs, formula shown), **assumption** (our guess, must be said out loud), **target** (a goal, not a result).
+
+## Coverage and data
+
+| Fact | Value | Label | Source |
+| --- | --- | --- | --- |
+| River gauges in the roster | 11 Cambodian MRC gauges | counted | `projects/data/stations.json` v1.3.0 (verified 2026-11-29) |
+| Gauges reporting live, 1 Dec 2026 04:51 UTC | 10 of 11 (Kampong Luong 020106 returned no data; Stung Treng was served by failover) | measured | `GET /api/v1/telemetry/latest` on the hosted API, and MRC `recent` endpoint via `scripts/backtest.py fetch-recent` |
+| Communes in the gazetteer | 1,661 (MEF 2025 list) | counted | `projects/data/commune_gazetteer_2025.json` `stats` |
+| Communes with a boundary polygon | 1,544 (the other 117 use backfilled centroids) | counted | same file |
+| Communes with a risk row in the live risk map | 1,648 of 1,661 at 04:51 UTC 1 Dec 2026. The 13 missing all map to Kampong Luong | measured | `GET /api/v1/communes/risk-map` |
+| Live tier counts at that time | Normal 1,399, Advisory 237, Warning 4, Danger 8 | measured | same call. Changes every 15 minutes, never print it on a slide |
+| Batheay (030101) on 1 Dec 2026 | Normal | measured | same call. Do not use it as the demo hero commune |
+| Dry-season Danger calls on 1 Dec 2026 | All 8 Danger communes came from the elevation rule while every gauge sat 4 to 11 m below alarm | measured | same call, `drivers` field |
+| Data sources | MRC telemetry (15 min), Open-Meteo rain and soil, GloFAS v4 and Google Flood Hub forecasts, Earth Engine Sentinel-1/2 and Dynamic World | counted | `projects/shared/src/mekong_shared/config.py`, README |
+| Map library | Google Maps JavaScript API (`@googlemaps/js-api-loader`). Leaflet is gone | counted | `projects/frontend/package.json` |
+
+## Engineering
+
+| Fact | Value | Label | Source |
+| --- | --- | --- | --- |
+| Automated tests on `main` (b2a27b4) | 488: shared 269, backend 128, bot 57, frontend 34 | measured | `uv run pytest` in each package and `bun test`, 1 Dec 2026. Two shared ADK rotation tests fail intermittently in the full run and pass alone |
+| Automated tests on this branch | 516: shared 297 (+10 backtest, +18 eval), backend 128, bot 57, frontend 34 | measured | same commands, 1 Dec 2026 |
+| Tests after the concurrent branches merge | Recount. Say "500+ automated tests" until then | rule | rerun the four commands in README "Testing across projects" |
+| Commune lookup from a GPS point | 0.011 ms mean, 0.017 ms p95 (500 commune centroids, Apple M1 Pro). Say "under a millisecond" | measured | ad-hoc `Gazetteer.resolve` timing, 1 Dec 2026 |
+| 15-minute sync wall time | 1.65 to 1.87 s (cached weather); 8 to 9 s on the first sync after restart | measured | `projects/BENCHMARKS.md` (18 Oct 2026) |
+| Risk map over the public URL | 443 ms median; 25 to 66 ms on localhost; 52.5 KiB gzipped | measured | `projects/BENCHMARKS.md` |
+| Advisor turn with one tool call (Vertex) | 11.5 s | measured | `projects/BENCHMARKS.md` |
+| Watch run (evidence, draft, 3 tool calls) | 17.8 s | measured | `projects/BENCHMARKS.md` |
+| Khmer speech to text, ~60 s clip | 6.3 s | measured | `projects/BENCHMARKS.md` |
+| New Khmer voice note (TTS) | 35.9 s first time; 25 ms when cached | measured | `projects/BENCHMARKS.md`. The old deck's "1,820 to 2,150 ms" TTS figure has no source; drop it |
+| Dashboard | LCP 491 ms, TTFB 191 ms | measured | `projects/BENCHMARKS.md` |
+| Gemini models | Text `gemini-3.8-flash` with fallbacks 3.7 / 3.6 / 3.5-flash-lite; TTS `gemini-3.8-flash-lite-tts` | counted | `config.py` defaults |
+| Where it runs | Dashboard on Firebase Hosting. API, Postgres and bot on a self-hosted laptop server behind a Cloudflare tunnel. Not on Cloud Run | counted | README "Self-Hosted API" |
+
+## Evidence of accuracy
+
+| Fact | Value | Label | Source |
+| --- | --- | --- | --- |
+| Backtest hit rate / false-alarm rate / lead time | **Not measured.** No commune-level ground truth yet | gap | `docs/evidence/backtest.md` |
+| Real-data replays run | 4 windows: wet seasons 2022, 2024, 2026 (7 gauges, MRC FFW daily levels) and 1 Nov to 1 Dec 2026 (10 gauges) | measured | `docs/evidence/backtest-runs/` |
+| Gauge days at or above alarm, 3 wet seasons, 7 mainstream gauges | 3 (Stung Treng, Aug 2026) | measured | same |
+| Advisor eval set | 28 questions, 13 in Khmer. Real Gemini score **not measured yet** | counted | `docs/evidence/llm-evals.md` |
+| Lead time "36 to 72 hours" | **target**, never validated | target | product report. Say "target" or drop it |
+
+## Problem and context (cited)
+
+| Fact | Value | Label | Source |
+| --- | --- | --- | --- |
+| 2022 floods | 152,386 ha farmland affected, 85,482 households, 15 deaths, 14 provinces (1 Sep to 11 Oct 2022, mid-event) | cited | HRF SitRep No. 2, `research/cambodia-context.md` §1. One year, not "every year" |
+| 2026 floods | 255 communes, 73,922 households, 10 provinces affected as of 29 Sep 2026 | cited | World Vision SitRep #2 citing NCDM, `research/gov-workflow.md` §1 |
+| Wet-season rice production cost | US$405 to 500 per ha | cited | CFAP, `research/cambodia-context.md` §1 |
+| One fertilizer application | about US$150 per ha (range 120 to 240) | cited + computed | `research/cambodia-context.md` §4 |
+| Average farm holding | 1.7 ha; nearly 44% of holdings under 1 ha; 1.85 million holdings on 3.2 million ha | cited | FAO Cambodia, "Cambodia launches landmark agriculture census" (19 May 2025), Cambodia Agricultural Census 2023. Fetched 1 Dec 2026 |
+| EWS1294 | National, government-owned, run by PCDMs in all 25 provinces; about 120,000 registered users and 774,400+ alerts (2022); about 190,000 users (Jan 2024); CAP-conformant since Aug 2020 | cited | `research/gov-workflow.md` §2, `research/features-scan.md` §1.3 |
+| EWS1294 delivery preference | 46% prefer the voice call, 30% loudspeakers; 79% of non-users had never heard of it | cited | PIN impact assessment, `research/gov-workflow.md` §2 |
+| Relay behaviour | Siem Reap: 25,000 registered users, about 80% relayed the warning onward | cited | UNDRR case study, `research/features-scan.md` §1.3 |
+| App competence | 17 of 400 surveyed farmers could install and use an agri app | cited | Hem et al. 2024, `research/farmer-reach.md` §4 |
+| Land titles as collateral | 28% of indebted households pledged land | cited | Guermond et al. 2022, `research/cambodia-context.md` §5 |
+
+## Money
+
+| Fact | Value | Label | Source |
+| --- | --- | --- | --- |
+| Hosting cost today | US$0 incremental: existing laptop server, free Cloudflare tunnel, Firebase Hosting free tier | counted | README, slide 09 |
+| Hosting if moved to Cloud Run | US$20 to 25 per month | assumption | team estimate on slide 09. Not deployed; appendix only |
+| Gemini cost per alert or per turn | Not measured. No billing export in the repo | gap | the old "$0.08 per 1,000 alerts" and "< $0.002 per batch" have no computation behind them; drop them |
+| Pilot technology budget | US$75 per month: $25 hosting + $50 Gemini | assumption | product report §1.6 impact model |
+
+## Impact model (all derived, see `product-report.md` §1.7)
+
+| Fact | Value | Label | Formula |
+| --- | --- | --- | --- |
+| Holdings per commune (national average) | about 1,114 | computed | 1.85 M holdings / 1,661 communes |
+| Households reached in a 30-commune pilot | about 10,000 | computed on an assumption | 30 × 1,114 × 30% relay reach (assumption) |
+| Hectares within reach | about 17,000 ha | computed | 10,024 × 1.7 ha |
+| Technology cost per household reached | about US$0.04 per season | computed on assumptions | $75 × 5 months / 10,024 |
+| Avoided loss per season, low case | about US$33,000 | computed on assumptions | 17,041 ha × 4.8% flooded × 27% act × $150 |
+| Avoided loss per season, high case | about US$280,000 | computed on assumptions | 17,041 ha × 15% flooded × 27% act × $405 |
+| Old "2,500 ha from 300 farmers" | Retired. Implies 8.3 ha per farmer against a 1.7 ha average | n/a | 2,500 / 300 |
+
+## Manual edits for `ByteLab_Submission_MekongPulse.pptx`
+
+The .pptx is older than the slide markdown (it still says 4 gauges, 267 tests, Leaflet). Fix these by hand; slide numbers are positions in the .pptx:
+
+| Slide | Current text | Change to |
+| --- | --- | --- |
+| 1 | "seasonal floods devastate over 150,000 hectares of farmland annually" | "In 2022, floods affected 152,386 ha of farmland (NCDM via HRF)". It is one year's figure, not an annual one |
+| 2 | "267 green tests passing", "API Container on Cloud Run architecture" | "500+ automated tests" (recount after merges); "API self-hosted behind a Cloudflare tunnel; dashboard on Firebase Hosting" |
+| 3 | "polls 4 permanent ... MRC river gauges", "(36 to 72 hours lead time)" | "11 MRC gauges"; "target lead time 36 to 72 hours, not yet validated" |
+| 4 | "Eliminates US$150/ha wasted", "Averts Microfinance Default", "0.17 ms", "guarantees 0% LLM hallucination" | "Can avoid about US$150/ha of washed-away fertilizer"; drop the microfinance line; "under a millisecond"; "the risk verdict never comes from the LLM" |
+| 5 | "Automated polling of 4 MRC river gauges", "0.17 ms", "65%+ estimated crop value salvaged" | "11 gauges"; "under a millisecond"; drop the 65% line (it was a target) |
+| 7 | "Read-only interactive Leaflet map", "Zero external map tiles required" | "Google Maps basin view with clustering; offline service worker caches API reads and audio" |
+| 9 | "Gemini 3.8 Flash TTS", "Google Cloud Run", "Cloud Firestore", "Cloud Storage", "Cloud Secret Manager & Cloud Scheduler", "Leaflet" | "Gemini 3.8 Flash-Lite TTS"; runtime "FastAPI + Postgres on a self-hosted server, Cloudflare tunnel, host cron"; move the GCP services to "if migrated"; "Google Maps" |
+| 10 | Cloud Run fixed costs as current; "$0.02 / $0.06 per 1,000"; "saves $250k+ capex"; "Salving 1 hectare ... funds 10 months of nationwide operations" | "Today: US$0 incremental hosting. Pilot budget US$75/month (assumption)"; drop the per-1,000 and $250k lines (no source); use the per-household cost from this table |
+| 11 | "Interactive Leaflet map" | "Google Maps basin view" |
+| 12 | "0.17 ms", "267 / 267", "147 shared, 83 backend, 37 bot", TTS "1,820 ms to 2,150 ms", "1,850 ms" ingestion of "4 MRC Stations", "600 MB Cloud Run budget", "0% LLM hallucination" | Replace with the Engineering rows above: under 1 ms lookup; test counts; TTS 35.9 s first / 25 ms cached; sync 1.65 to 1.87 s for 11 gauges; drop the Cloud Run memory line and the 0% claim |
+| 13 | "MFI Climate Risk API: Anticipatory portfolio underwriting" | "Anticipatory-action and parametric triggers for WFP-style programmes"; add "EWS1294-ready export (proposed)" |
+| 14 | "267 automated tests passing", "Cloud Run deployment script" | test count from this table; "Self-hosted API; Cloud Run script exists but is not deployed" |
