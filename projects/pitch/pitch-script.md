@@ -4,7 +4,7 @@ Two speakers. **A** runs the story and the laptop. **B** holds the phone and run
 
 Numbers rule: every number spoken here is in `../../docs/evidence/facts.md`. Live counts (how many communes are in Danger today) are read off the screen, never memorised.
 
-Before you rehearse, confirm with the team which of these have merged into the build you will demo: the dry-season false-alarm fix, the Gemini Sentinel-1 second opinion, Telegram voice questions with Khmer voice replies, and the runtime grounding guard. If one has not merged, cut its line (marked ⚑) and use the fallback line next to it.
+All four features marked ⚑ (the dry-season false-alarm fix, the Gemini Sentinel-1 second opinion, Telegram voice questions with Khmer voice replies, and the runtime grounding guard) are merged on `integrate/finale-judge-fixes`. The radar second opinion and voice questions have only been tested offline: run each one live on the deployed build the morning of the demo. If one fails there, cut its ⚑ line and use the fallback line next to it.
 
 ## 0:00-0:20 | Hook (20 s)
 
