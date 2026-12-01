@@ -2,7 +2,7 @@
 
 Team ByteLab. Track: Sustainability & Social Impact.
 
-One file per template slide. Copy the title, bullets, and visual note into the deck. The set is 12 content slides. Slide 1 carries the team line, so no separate cover slide is included.
+One file per template slide. Copy the title, bullets, and visual note into the deck. The set is 14 content slides; 13 and 14 are new (impact model, Gemini's roles). Slide 1 carries the team line, so no separate cover slide is included. Every number must match `../../docs/evidence/facts.md`. Recommended order for the finale: `../pitch/slide-order.md`.
 
 | # | Slide | File | Visual |
 |---|---|---|---|
@@ -18,18 +18,20 @@ One file per template slide. Copy the title, bullets, and visual note into the d
 | 10 | Prototype snapshots | `10-snapshots.md` | 3 screenshots |
 | 11 | Benchmarks | `11-benchmarks.md` | Service-path benchmark table |
 | 12 | Future development | `12-future-development.md` | 3-column roadmap |
+| 13 | Impact model | `13-impact.md` | Funnel with assumption tags |
+| 14 | Gemini's roles | `14-gemini-roles.md` | Five icons + "rules decide risk" line |
 
 ## Assets
 
 - `assets/screenshots/` has three prototype screens: console, officer assistant, Khmer commune page.
-- `assets/diagrams/` has rendered PNGs for slides 5 and 7.
+- `assets/diagrams/` has rendered PNGs for slides 5 and 7. They predate the 11-gauge update in `diagrams/*.mmd`; re-render before export.
 - `diagrams/` has the editable Mermaid sources. Paste a `.mmd` file into Mermaid Live or render with `mmdc`.
 
-Slide 9 itemizes Cloud Run, Firestore, GCS, Secret Manager, Scheduler, Firebase Hosting, Vertex text, TTS, and STT. Slide 11 separates service-path latency from application timings and labels the current self-hosted demo against the GCP target.
+Slide 9 separates today's self-hosted cost from the pilot budget and labels every assumption. Slide 11 separates service-path latency from code metrics and states the backtest gap.
 
 ## Presenter script
 
-See `../demo-script.md` for the 3:40 live demo run of show, pre-warm checklist, and fallbacks.
+See `../pitch/pitch-script.md` (3:00 pitch) and `../pitch/run-of-show.md` (demo cues, fallbacks, morning-of checklist). `../demo-script.md` is the longer walkthrough.
 
 ## Sources
 
@@ -37,4 +39,4 @@ See `../demo-script.md` for the 3:40 live demo run of show, pre-warm checklist, 
 - Technical: `../../technical-report.md`
 - Research: `../../research/landscape.md`
 - Benchmarks: `../BENCHMARKS.md`
-- Test counts measured 19 Oct 2026: 155 shared, 89 backend, 44 bot. Total 288.
+- Facts table: `../../docs/evidence/facts.md` (test counts measured 1 Dec 2026: 488 on main, 516 on the evidence branch).

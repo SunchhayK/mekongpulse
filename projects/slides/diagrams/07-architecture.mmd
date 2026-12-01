@@ -1,8 +1,8 @@
 %%{init: {"theme": "base", "themeVariables": {"fontFamily": "Arial", "fontSize": "15px", "primaryColor": "#e8f2fb", "primaryBorderColor": "#213a63", "primaryTextColor": "#14213d", "lineColor": "#5b7a99"}}}%%
 flowchart TB
-  MRC["MRC telemetry<br/>4 stations"]
+  MRC["MRC telemetry<br/>11 stations"]
   OM["Open-Meteo<br/>rain + soil"]
-  CRON["Scheduler<br/>15 min"]
+  CRON["Host cron<br/>15 min"]
 
   ENGINE["Shared engine<br/>ingest · spatial · agronomy · evidence"]
 
@@ -12,12 +12,11 @@ flowchart TB
 
   ENGINE --> GEM["Gemini 3.8 Flash<br/>text + ReAct"]
   ENGINE --> TTS["Gemini 3.8<br/>Flash-Lite TTS"]
-  ENGINE --> PG[("PostgreSQL<br/>dev / staging")]
-  ENGINE --> FS[("Firestore<br/>cloud target")]
+  ENGINE --> PG[("PostgreSQL")]
 
-  TTS --> AUDIO[("Audio store<br/>local / GCS")]
+  TTS --> AUDIO[("Audio store<br/>local disk")]
 
-  ENGINE --> API["FastAPI gateway<br/>Caddy blue/green"]
+  ENGINE --> API["FastAPI on self-hosted server<br/>Cloudflare tunnel"]
   API --> STT["Gemini audio<br/>Khmer STT"]
   API --> WEB["Next.js 14<br/>Firebase Hosting"]
   API --> BOT["Telegram bot"]

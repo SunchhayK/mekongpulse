@@ -2,12 +2,12 @@
 
 ![Architecture](assets/diagrams/07-architecture.png)
 
-**Current demo:** Next.js static export on Firebase Hosting. FastAPI and PostgreSQL in Caddy blue/green containers on a self-hosted host with public HTTPS ingress. Audio on local disk.
+**What runs today.** The dashboard is a static Next.js site on Firebase Hosting. The API, PostgreSQL and the Telegram bot run in Docker on our own server, reached through a Cloudflare tunnel. A host cron job runs the 15-minute sync. Audio sits on local disk.
 
-**Cloud target:** Cloud Run, Firestore, Cloud Storage, Secret Manager, and Cloud Scheduler.
+**Why not Cloud Run yet.** The pilot does not need it, and the self-hosted box costs nothing extra. The Cloud Run deploy script exists and the code already supports Firestore and Cloud Storage, but we have not deployed it.
 
-**Agentic layer:** the ReAct advisor and watch agent call tools for telemetry, evidence, crop directives, drafts, and publishing. Every call is traced. Publishing waits for an officer.
+**Gemini layer.** Text and voice through Vertex AI, with an ordered fallback across four Gemini models. The assistant and watch agent call tools for river data, evidence, crop instructions, drafts and publishing. Every call is logged. Publishing waits for an officer.
 
-Source: `diagrams/07-architecture.mmd`. Paste into Mermaid Live to edit.
+Source: `diagrams/07-architecture.mmd` (updated; re-render the PNG before export).
 
-Visual: portrait architecture on the left, deployment notes on the right.
+Visual: architecture on the left, "runs today" notes on the right.
