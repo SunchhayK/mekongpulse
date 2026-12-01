@@ -23,6 +23,7 @@ from mekong_shared.logging_utils import configure_logging, log_event
 from mekong_shared.models import RiskTier, SentinelAlert
 from mekong_shared.pipeline import Pipeline
 from mekong_shared.repository import create_audio_store, create_repository
+from mekong_shared.satellite_inspector import SatelliteInspector
 from mekong_shared.security import new_trace_id, parse_traceparent
 from mekong_shared.sentinel import SentinelPatrol
 from mekong_shared.tasks import create_task_queue
@@ -56,6 +57,7 @@ def create_app(
     state_store=None,
     task_queue=None,
     earth_engine: EarthEngineService | None = None,
+    satellite_inspector: SatelliteInspector | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     logger = configure_logging("mekong-backend")
@@ -83,6 +85,9 @@ def create_app(
                 state_store=store,
             )
         app.state.pipeline = pl
+        app.state.satellite_inspector = satellite_inspector or SatelliteInspector(
+            pl, app.state.earth_engine
+        )
         await pl.ensure_seeded()
 
         tg = telegram_app

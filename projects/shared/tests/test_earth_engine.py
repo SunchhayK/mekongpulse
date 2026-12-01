@@ -6,7 +6,12 @@ import pytest
 
 from mekong_shared.cache import InMemoryStateStore
 from mekong_shared.config import DATA_DIR_DEFAULT, Settings
-from mekong_shared.earth_engine import EarthEngineService, SatelliteLayer, SatelliteStats
+from mekong_shared.earth_engine import (
+    EarthEngineService,
+    FloodThumbnails,
+    SatelliteLayer,
+    SatelliteStats,
+)
 from mekong_shared.pipeline import CommuneNotFound
 from mekong_shared.spatial import load_gazetteer
 
@@ -175,3 +180,42 @@ async def test_earth_engine_unknown_commune_raises_not_found(monkeypatch):
     service = EarthEngineService(settings=_unconfigured_settings(monkeypatch))
     with pytest.raises(CommuneNotFound):
         await service.get_commune_satellite(gaz, "999999")
+
+
+async def test_flood_thumbnails_use_injected_fetcher(monkeypatch):
+    gaz = _gazetteer()
+    thumbs = FloodThumbnails(
+        baseline_png=b"base",
+        recent_png=b"recent",
+        baseline_label="2026-01-01 to 2026-04-15 dry-season median",
+        recent_date="2026-11-27",
+    )
+    seen = []
+
+    def fake_thumbnails(code, geojson, center):
+        seen.append((code, geojson is not None, center is not None))
+        return thumbs
+
+    service = EarthEngineService(
+        settings=_unconfigured_settings(monkeypatch), thumbnail_fn=fake_thumbnails
+    )
+    assert await service.get_flood_thumbnails(gaz, POLYGON_COMMUNE) == thumbs
+    assert seen == [(POLYGON_COMMUNE, True, True)]
+
+
+async def test_flood_thumbnails_degrade_to_none(monkeypatch):
+    gaz = _gazetteer()
+
+    def failing(code, geojson, center):
+        raise RuntimeError("thumbnail 500")
+
+    failing_service = EarthEngineService(
+        settings=_unconfigured_settings(monkeypatch), thumbnail_fn=failing
+    )
+    assert await failing_service.get_flood_thumbnails(gaz, POLYGON_COMMUNE) is None
+
+    unconfigured = EarthEngineService(settings=_unconfigured_settings(monkeypatch))
+    assert await unconfigured.get_flood_thumbnails(gaz, POLYGON_COMMUNE) is None
+
+    with pytest.raises(CommuneNotFound):
+        await unconfigured.get_flood_thumbnails(gaz, "999999")

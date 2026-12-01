@@ -21,13 +21,24 @@ from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 log = logging.getLogger("mekongpulse.watch")
 
 
+SATELLITE_MISMATCH_TRIGGER = "satellite_mismatch"
+
+
 def _watch_prompt(
     commune: Commune,
     risk: CommuneRisk,
     draft: dict,
     previous_tier: RiskTier | None,
+    trigger: str,
 ) -> str:
     previous = previous_tier.value if previous_tier else "none"
+    satellite_note = (
+        "This run was flagged because the Gemini radar second opinion saw more water "
+        "than the official tier predicts. Call inspect_satellite and tell the officer "
+        "whether to raise the tier manually; you cannot change it yourself.\n\n"
+        if trigger == SATELLITE_MISMATCH_TRIGGER
+        else ""
+    )
     return (
         "You are the MekongPulse watch officer. A watch run was triggered for "
         f"commune {commune.code} ({commune.name_en or commune.name_kh}). "
@@ -37,6 +48,7 @@ def _watch_prompt(
         "Then explain in 3-4 short sentences why an officer should review the draft: "
         "what changed, what it means for this commune, and what action is recommended. "
         "Do not publish, do not invent readings, and do not change the deterministic draft.\n\n"
+        f"{satellite_note}"
         f"Deterministic draft (Khmer):\n{draft.get('khmer', '')}\n\n"
         f"Deterministic draft (English):\n{draft.get('english', '')}"
     )
@@ -81,7 +93,7 @@ async def run_watch(
         outcome = await answer_detailed(
             tools,
             [],
-            _watch_prompt(commune, risk, draft, previous_tier),
+            _watch_prompt(commune, risk, draft, previous_tier, trigger),
             pipeline.settings,
             llm=llm,
             # The prompt already carries the stored risk row and deterministic

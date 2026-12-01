@@ -236,6 +236,29 @@ export interface CommuneSatelliteState {
   layers: SatelliteLayer[];
 }
 
+/* --- Gemini radar second opinion (GET /api/v1/communes/{code}/satellite/opinion) --- */
+
+export type SatelliteAgreement =
+  | "consistent"
+  | "more_water_than_predicted"
+  | "less_water_than_predicted"
+  | "inconclusive";
+
+export interface SatelliteOpinion {
+  commune_code: string;
+  agreement: SatelliteAgreement;
+  observed_change_summary_en: string;
+  observed_change_summary_kh: string;
+  confidence: "low" | "medium" | "high";
+  caveats: string[];
+  official_risk_tier: RiskTier | null;
+  sar_scene_date: string | null;
+  baseline_label: string | null;
+  model: string | null;
+  cached: boolean;
+  generated_at: string;
+}
+
 /* --- Evidence layer (GET /api/v1/communes/{code}/evidence) --------------- */
 
 export type EvidenceConfidence = "high" | "medium" | "low";
@@ -589,6 +612,10 @@ export const api = {
     request<EvidencePayload>(`/api/v1/communes/${communeCode}/evidence`),
   satellite: (communeCode: string) =>
     request<CommuneSatelliteState>(`/api/v1/communes/${communeCode}/satellite`, {
+      timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
+    }),
+  satelliteOpinion: (communeCode: string) =>
+    request<SatelliteOpinion>(`/api/v1/communes/${communeCode}/satellite/opinion`, {
       timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
     }),
   reports: (communeCode: string, limit = 20) =>

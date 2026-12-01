@@ -58,3 +58,15 @@ async def test_pick_watch_commune_returns_a_scored_commune(repo, make_pipeline):
     pipeline = await _synced(repo, make_pipeline)
     code = await pick_watch_commune(pipeline)
     assert code in {risk.commune_code for risk in await repo.risk_map()}
+
+
+async def test_satellite_mismatch_run_asks_the_agent_to_review_the_radar(repo, make_pipeline):
+    pipeline = await _synced(repo, make_pipeline)
+    scripted = ScriptedLLM([StepResult(text="Radar shows more water; review the draft.")])
+
+    run = await run_watch(pipeline, COMMUNE, trigger="satellite_mismatch", llm=scripted)
+
+    assert run.trigger == "satellite_mismatch"
+    assert run.status is AgentRunStatus.PENDING_APPROVAL
+    prompt = scripted.contents_seen[0][-1]["parts"][0]["text"]
+    assert "inspect_satellite" in prompt and "more water" in prompt

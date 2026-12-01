@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 from pydantic import BaseModel, Field
 
 from mekong_shared.earth_engine import CommuneSatelliteState
@@ -22,8 +22,10 @@ from mekong_shared.models import (
     FieldReportStatus,
 )
 from mekong_shared.pipeline import CommuneNotFound
+from mekong_shared.satellite_inspector import SatelliteOpinion
+from mekong_shared.watch import SATELLITE_MISMATCH_TRIGGER
 
-from ..deps import client_ip_for, get_endpoint_limiter
+from ..deps import client_ip_for, get_endpoint_limiter, get_task_queue
 from ..officer_auth import resolve_officer_identity
 from ..problems import problem
 
@@ -329,6 +331,71 @@ async def commune_satellite(commune_code: str, request: Request) -> CommuneSatel
         flooded_pct=state.stats.flooded_area_pct if state.stats else None,
     )
     return state
+
+
+async def _flag_satellite_mismatch(task_queue, opinion: SatelliteOpinion) -> None:
+    """Queue a pending-approval watch run (never a publish), once per radar pass."""
+    tier = opinion.official_risk_tier.value if opinion.official_risk_tier else "unknown"
+    try:
+        task = await task_queue.enqueue_watch_run(
+            commune_code=opinion.commune_code,
+            trigger=SATELLITE_MISMATCH_TRIGGER,
+            previous_tier=None,
+            dedup_key=(
+                f"satellite_mismatch:{opinion.commune_code}:{opinion.sar_scene_date}:{tier}"
+            ),
+        )
+        log_event(
+            log,
+            "SATELLITE_MISMATCH_FLAGGED",
+            commune=opinion.commune_code,
+            deduplicated=task.deduplicated,
+        )
+    except Exception:  # noqa: BLE001 - flagging must never fail the opinion response
+        log.exception("failed to flag satellite mismatch for commune %s", opinion.commune_code)
+
+
+@router.get("/{commune_code}/satellite/opinion")
+async def commune_satellite_opinion(
+    commune_code: str, request: Request, background_tasks: BackgroundTasks
+) -> SatelliteOpinion:
+    """Gemini radar second opinion; advisory only, never changes the risk tier."""
+    settings = request.app.state.settings
+    trace_id = getattr(request.state, "trace_id", None)
+    limiter = get_endpoint_limiter(request)
+    client_ip = client_ip_for(request)
+    limit = getattr(settings, "satellite_rate_limit_per_min", 15)
+    if not await limiter.allow(
+        "commune_satellite_opinion", client_ip, limit=limit, window_seconds=60
+    ):
+        log_event(
+            log,
+            "COMMUNE_SATELLITE_OPINION_RATE_LIMITED",
+            trace_id=trace_id,
+            commune=commune_code,
+            client=client_ip,
+        )
+        return problem(
+            429,
+            "Too many satellite requests",
+            "Rate limit exceeded for satellite views; please try again shortly.",
+            type_suffix="rate-limited",
+            trace_id=trace_id,
+            headers={"Retry-After": "60"},
+        )
+    opinion = await request.app.state.satellite_inspector.inspect(commune_code)
+    task_queue = get_task_queue(request)
+    if opinion.agreement == "more_water_than_predicted" and task_queue is not None:
+        background_tasks.add_task(_flag_satellite_mismatch, task_queue, opinion)
+    log_event(
+        log,
+        "COMMUNE_SATELLITE_OPINION_VIEWED",
+        trace_id=trace_id,
+        commune=commune_code,
+        agreement=opinion.agreement,
+        cached=opinion.cached,
+    )
+    return opinion
 
 
 @router.get("/{commune_code}")
