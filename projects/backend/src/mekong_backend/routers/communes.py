@@ -33,7 +33,8 @@ router = APIRouter(prefix="/api/v1/communes", tags=["communes"])
 
 
 class AssessRequest(BaseModel):
-    crop_stage: CropStage = CropStage.RIPENING
+    # None = stage unknown: stage-agnostic directives, never a silent RIPENING default.
+    crop_stage: CropStage | None = None
     crop_type: CropType = CropType.RICE
     with_audio: bool = False
     force: bool = False
@@ -183,7 +184,7 @@ async def assess(commune_code: str, body: AssessRequest, request: Request) -> As
         tier=result.risk_tier.value,
         directive=result.directive,
         crop_type=body.crop_type.value,
-        crop_stage=body.crop_stage.value,
+        crop_stage=body.crop_stage.value if body.crop_stage is not None else None,
         forced=body.force,
     )
     return result

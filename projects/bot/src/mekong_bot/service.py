@@ -704,7 +704,8 @@ class BotService:
 
     async def _risk_for(self, chat_id: str | int, code: str) -> BotReply:
         subs = await self.repo.subscriptions_for_chat(str(chat_id))
-        stage = CropStage.RIPENING
+        # Unknown stage stays None: stage-agnostic directives, never emergency harvest.
+        stage: CropStage | None = None
         crop_type = CropType.RICE
         subscribed = False
         for sub in subs:
@@ -722,11 +723,25 @@ class BotService:
                 f"⚠️ មិនទាន់អាចវាយតម្លៃឃុំ {code} បានទេ (មិនមានទិន្នន័យស្ថានីយ)\n"
                 "No station telemetry for this commune yet — try again after the next sync."
             )
+        text = self._risk_card(result, web_base_url=self.settings.web_base_url)
         buttons = None
+        stage_unknown = crop_type is CropType.RICE and stage is None
+        if stage_unknown:
+            note = (
+                "\n\nℹ️ មិនទាន់កំណត់ដំណាក់កាលដំណាំ — មិនទាន់ផ្តល់ការណែនាំប្រមូលផល ឬតាមដំណាក់កាលទេ។ "
+                "សូមជ្រើសដំណាក់កាលដំណាំរបស់អ្នក។\n"
+                "Crop stage not set — harvest and other stage-specific advice is withheld. "
+                "Choose your crop stage for field-specific actions."
+            )
+            text = text[: TELEGRAM_MESSAGE_LIMIT - len(note)] + note
         if not subscribed:
             buttons = [[("🔔 ចុះឈ្មោះតាមដាន / Subscribe to alerts", f"sub:{code}")]]
+        elif stage_unknown:
+            commune = await self._commune(code)
+            if commune is not None:
+                buttons = self._stage_prompt(commune).buttons
         return BotReply(
-            self._risk_card(result, web_base_url=self.settings.web_base_url),
+            text,
             buttons=buttons,
             audio_bytes=await self._voice_bytes(result),
         )

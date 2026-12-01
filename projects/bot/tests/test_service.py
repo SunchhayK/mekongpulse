@@ -102,6 +102,25 @@ async def test_risk_for_unsubscribed_offers_subscribe_button(service, repo):
     assert reply.buttons == [[("🔔 ចុះឈ្មោះតាមដាន / Subscribe to alerts", f"sub:{COMMUNE}")]]
 
 
+async def test_risk_for_unsubscribed_never_defaults_to_harvest(service, repo):
+    """Non-subscriber at WARNING: stage unknown => no emergency harvest, prompt to set stage."""
+    await seed_warning_observations(repo)
+    reply = await service.risk("9", COMMUNE)
+    assert "Emergency harvest" not in reply.text
+    assert "ប្រមូលផលបន្ទាន់" not in reply.text
+    assert "crop stage" in reply.text.lower()
+
+
+async def test_risk_for_rice_subscriber_without_stage_offers_stage_buttons(service, repo):
+    await seed_warning_observations(repo)
+    await repo.upsert_subscription("9", COMMUNE, None, crop_type="RICE")
+    reply = await service.risk("9", COMMUNE)
+    assert "Emergency harvest" not in reply.text
+    assert reply.buttons is not None
+    data = {row[0][1] for row in reply.buttons}
+    assert data == {f"crop:{COMMUNE}:{stage.value}" for stage in CropStage}
+
+
 async def test_risk_without_subscription_hint(service):
     reply = await service.risk("1")
     assert "/subscribe" in reply.text

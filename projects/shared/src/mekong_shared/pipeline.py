@@ -96,7 +96,7 @@ def _risk_changed(prev: CommuneRisk | None, current: CommuneRisk) -> bool:
 
 def audio_cache_signature(
     commune_code: str,
-    crop_stage: CropStage,
+    crop_stage: CropStage | None,
     risk: CommuneRisk,
     station: StationSnapshot | None,
     weather: WeatherSnapshot | None,
@@ -105,7 +105,7 @@ def audio_cache_signature(
     """Digest of the inputs the spoken bulletin is derived from."""
     parts = [
         commune_code,
-        crop_stage.value,
+        crop_stage.value if crop_stage is not None else "STAGE_UNKNOWN",
         risk.tier.value,
         risk.reason.value,
         str(risk.lead_time_hours or 0),
@@ -694,7 +694,7 @@ class Pipeline:
     async def assess_commune(
         self,
         commune_code: str,
-        crop_stage: CropStage,
+        crop_stage: CropStage | None,
         *,
         with_audio: bool = False,
         force_audio: bool = False,
@@ -702,7 +702,10 @@ class Pipeline:
     ) -> AssessmentResult:
         with traced_span(
             "pipeline.assess_commune",
-            {"commune_code": commune_code, "crop_stage": crop_stage.value},
+            {
+                "commune_code": commune_code,
+                "crop_stage": crop_stage.value if crop_stage is not None else "STAGE_UNKNOWN",
+            },
         ):
             commune = self.gazetteer.get(commune_code) or await self.repo.get_commune(commune_code)
             if commune is None:

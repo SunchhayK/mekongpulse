@@ -51,7 +51,7 @@ class AgriDecisionEngine:
     def evaluate(
         self,
         tier: RiskTier,
-        crop_stage: CropStage,
+        crop_stage: CropStage | None,
         *,
         rain_48h_mm: float = 0.0,
         soil_moisture_pct: float | None = None,
@@ -267,6 +267,12 @@ class AgriDecisionEngine:
                         priority=50,
                     )
                 )
+
+        # 3d) Stage unknown (e.g. a non-subscriber): stage-specific advice such as
+        # emergency harvest could harm seedlings, so give only conservative,
+        # stage-agnostic actions and ask the farmer to set their stage.
+        if crop_stage is None and tier.at_least(RiskTier.ADVISORY):
+            directives.append(self._stage_unknown_directive(tier))
 
         # 4) Danger: protect movable assets and livestock.
         if tier is RiskTier.DANGER:
@@ -551,6 +557,29 @@ class AgriDecisionEngine:
             ),
             urgency=Urgency.HIGH,
             priority=40,
+        )
+
+    @staticmethod
+    def _stage_unknown_directive(tier: RiskTier) -> Directive:
+        return Directive(
+            action_code="STAGE_UNKNOWN_PROTECT_AND_MONITOR",
+            family="MONITOR",
+            title_en="Protect seed and inputs, watch the water",
+            title_kh="ការពារគ្រាប់ពូជ និងជី ហើយតាមដានកម្រិតទឹក",
+            instruction_en=(
+                "Move stored seed, fertilizer and fuel above flood level, prepare to move "
+                "livestock and equipment to high ground, and follow daily water updates. "
+                "Your crop stage is not set, so field-specific advice is withheld: "
+                "subscribe and choose your crop stage for tailored actions."
+            ),
+            instruction_kh=(
+                "សូមលើកគ្រាប់ពូជ ជី និងប្រេង ទុកលើទីខ្ពស់ផុតពីទឹកជំនន់ ត្រៀមផ្លាស់សត្វ "
+                "និងគ្រឿងចក្រទៅទីទួលខ្ពស់ ហើយតាមដានព័ត៌មានទឹកប្រចាំថ្ងៃ។ "
+                "អ្នកមិនទាន់កំណត់ដំណាក់កាលដំណាំទេ ដូច្នេះមិនទាន់មានការណែនាំតាមស្រែ៖ "
+                "សូមចុះឈ្មោះ និងជ្រើសដំណាក់កាលដំណាំ ដើម្បីទទួលការណែនាំត្រឹមត្រូវ។"
+            ),
+            urgency=Urgency.MEDIUM if tier.at_least(RiskTier.WARNING) else Urgency.LOW,
+            priority=35,
         )
 
     @staticmethod

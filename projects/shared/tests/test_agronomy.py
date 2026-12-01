@@ -503,3 +503,22 @@ async def test_switching_rice_to_vegetables_clears_crop_stage_in_all_repos():
     assert pg2.crop_type is CropType.VEGETABLES
     assert pg2.crop_stage is None
     assert "EXCLUDED.crop_type <> 'RICE'" in " ".join(captured[-1][0].split())
+
+
+def test_unknown_stage_never_gives_harvest_directive():
+    """Stage unknown (non-subscriber): no harvest/stage-specific advice at any tier."""
+    for tier in (RiskTier.ADVISORY, RiskTier.WARNING, RiskTier.DANGER):
+        directives = engine.evaluate(tier, None, rain_48h_mm=65.0, lead_time_hours=24)
+        codes = {d.action_code for d in directives}
+        assert not any(d.family == "HARVEST" for d in directives), tier
+        assert "HOLD_CHEMICAL_FERTILIZER" not in codes
+        assert "STAGE_UNKNOWN_PROTECT_AND_MONITOR" in codes
+        generic = next(d for d in directives if d.action_code == "STAGE_UNKNOWN_PROTECT_AND_MONITOR")
+        assert "crop stage" in generic.instruction_en.lower()
+        assert "livestock" in generic.instruction_en.lower()
+        assert "ដំណាក់កាល" in generic.instruction_kh
+
+
+def test_unknown_stage_normal_tier_is_normal_operations():
+    directives = engine.evaluate(RiskTier.NORMAL, None)
+    assert primary_directive(directives).action_code == "MONITOR_NORMAL_OPERATIONS"
