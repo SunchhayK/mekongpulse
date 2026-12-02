@@ -664,3 +664,46 @@ async def test_gemini_text_client_retries_without_rejected_thinking_config(tmp_p
     assert len(configs) == 2
     assert configs[1].thinking_config is None
     assert configs[1].response_mime_type == "application/json"
+
+
+def test_khmer_threshold_phrase_does_not_trip_tier_changed_guard():
+    body_kh, body_en = _templates(RiskTier.DANGER)
+    with_stage = body_kh + "\n• ទឹកទន្លេលើសកម្រិតប្រុងប្រយ័ត្ន។"
+    assert (
+        validate_polished_bulletin(with_stage, body_en, body_kh, body_en, RiskTier.DANGER)
+        is None
+    )
+    # A real tier downgrade without a gauge threshold context is still rejected.
+    downgraded = body_kh.replace("ប្រកាសអាសន្នទឹកជំនន់", "កម្រិតប្រុងប្រយ័ត្ន")
+    assert (
+        validate_polished_bulletin(downgraded, body_en, body_kh, body_en, RiskTier.DANGER)
+        == "khmer_tier_changed:ADVISORY"
+    )
+
+
+async def test_gemini_text_client_json_mode_prefers_lite_model(tmp_path):
+    from types import SimpleNamespace
+
+    from mekong_shared.config import Settings
+
+    seen_models: list[str] = []
+
+    class _Models:
+        def generate_content(self, *, model, contents, config=None):
+            seen_models.append(model)
+            return SimpleNamespace(text='{"khmer": "ក", "english": "a"}')
+
+    settings = Settings(
+        _env_file=None,
+        environment="development",
+        data_dir=tmp_path,
+        audio_dir=tmp_path / "audio",
+        gemini_api_key="test-key",
+        use_vertex_ai=False,
+        gemini_text_model="unit-heavy-flash",
+        gemini_fallback_models="unit-fast-flash-lite",
+    )
+    client = GeminiTextClient(settings, client=SimpleNamespace(models=_Models()))
+    await client.generate("p", json_mode=True)
+    await client.generate("p", json_mode=False)
+    assert seen_models == ["unit-fast-flash-lite", "unit-heavy-flash"]

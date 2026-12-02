@@ -448,8 +448,15 @@ class GeminiTextClient:
 
     async def generate(self, prompt: str, *, json_mode: bool = False) -> str:
         client = self._get_client()
+        chain = self._settings.gemini_model_chain
+        if json_mode:
+            # Prefer fast lite models for structured JSON bulletin polishing;
+            # full reasoning models stay in the chain as fallbacks.
+            chain = [m for m in chain if "lite" in m.lower()] + [
+                m for m in chain if "lite" not in m.lower()
+            ]
         rotator = rotator_for(
-            self._settings.gemini_model_chain,
+            chain,
             state_store=self._state_store,
         )
         last_error: BaseException | None = None
@@ -589,8 +596,16 @@ def _kh_tier_terms(tier: RiskTier) -> tuple[str, ...]:
     return tuple(terms)
 
 
+_KH_THRESHOLD_RE = re.compile(
+    r"(?:លើស|ក្រោម|ដល់|ជិត|ឈានដល់|ចុះក្រោម)?\s*កម្រិត(?:ប្រុងប្រយ័ត្ន|ព្រមាន|គ្រោះថ្នាក់|ទឹកជំនន់)"
+    r"(?:ទឹកជំនន់)?\s*(?:\(\s*[0-9០-៩]+(?:[.,][0-9០-៩]+)?\s*(?:ម៉ែត្រ|m)\s*\)|[0-9០-៩]+(?:[.,][0-9០-៩]+)?\s*(?:ម៉ែត្រ|m))"
+    r"|(?:លើស|ក្រោម|ដល់|ជិត|ឈានដល់|ចុះក្រោម)\s*កម្រិត(?:ប្រុងប្រយ័ត្ន|ព្រមាន|គ្រោះថ្នាក់)"
+)
+
+
 def _kh_tiers(text: str) -> set[RiskTier]:
-    return {t for t in RiskTier if any(term in text for term in _kh_tier_terms(t))}
+    stripped = _KH_THRESHOLD_RE.sub(" ", text)
+    return {t for t in RiskTier if any(term in stripped for term in _kh_tier_terms(t))}
 
 
 def validate_polished_bulletin(
