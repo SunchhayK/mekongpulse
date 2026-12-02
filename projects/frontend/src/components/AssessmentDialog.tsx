@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { EvidencePanel } from "@/components/EvidencePanel";
 import { FieldReportsList } from "@/components/FieldReportsList";
 import { Link } from "@/i18n/navigation";
 import { api, ApiError, type Assessment, type EvidencePayload } from "@/lib/api";
 import { formatDateTime } from "@/lib/design";
+import {
+  buildSyntheticCommuneDialog,
+  type AssessmentDialogContext,
+  type SyntheticCommuneDialog,
+} from "@/lib/replay-utils";
 import { CloseIcon, VolumeIcon } from "./icons";
 import { RiskBadge } from "./RiskBadge";
 import { VoicePlayer } from "./VoicePlayer";
@@ -17,9 +22,21 @@ export interface AssessmentDialogProps {
   onClose: () => void;
   /** Notifies the page when a fresh assessment arrives */
   onAssessment?: (assessment: Assessment) => void;
+  /**
+   * Replay / What-if context. When set, the dialog renders a deterministic bulletin from
+   * the replayed/simulated row and never calls the live assess/evidence APIs.
+   */
+  modeContext?: AssessmentDialogContext;
 }
 
-export function AssessmentDialog({ communeCode, onClose, onAssessment }: AssessmentDialogProps) {
+export type { AssessmentDialogContext };
+
+export function AssessmentDialog({
+  communeCode,
+  onClose,
+  onAssessment,
+  modeContext,
+}: AssessmentDialogProps) {
   const t = useTranslations("Dialog");
   const evidenceT = useTranslations("Evidence");
   const reportsT = useTranslations("FieldReports");
@@ -36,6 +53,11 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const requestId = useRef(0);
+  const synthetic = useMemo(
+    () => (modeContext ? buildSyntheticCommuneDialog(modeContext) : null),
+    [modeContext],
+  );
+  const isSynthetic = synthetic !== null;
 
   // Open/close native <dialog> via showModal() so it lives in the browser top layer
   // above map overlays without manual z-index hacks, focus traps, or Esc handlers.
@@ -75,8 +97,11 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
   }, []);
 
   useEffect(() => {
-    if (!communeCode) {
+    if (!communeCode || isSynthetic) {
+      // Invalidate any in-flight live request so it cannot land in Replay/What-if.
+      requestId.current += 1;
       setAssessment(null);
+      setLoading(false);
       setGeneratingAudio(false);
       setError(null);
       return;
@@ -106,10 +131,10 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
       .finally(() => {
         if (requestId.current === id) setLoading(false);
       });
-  }, [communeCode, onAssessment, t]);
+  }, [communeCode, isSynthetic, onAssessment, t]);
 
   async function generateVoice() {
-    if (!communeCode || generatingAudio) return;
+    if (!communeCode || generatingAudio || isSynthetic) return;
     const id = requestId.current;
     setGeneratingAudio(true);
     try {
@@ -125,9 +150,10 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
   }
 
   useEffect(() => {
-    if (!communeCode) {
+    if (!communeCode || isSynthetic) {
       setEvidence(null);
       setEvidenceError(null);
+      setEvidenceLoading(false);
       return;
     }
     let cancelled = false;
@@ -148,7 +174,7 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t is memoized per namespace
-  }, [communeCode]);
+  }, [communeCode, isSynthetic]);
 
   const closedByProps = { closedby: "any" } as Record<string, string>;
 
@@ -167,7 +193,21 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
         <div className="dialog-inner">
           <div className="dialog-head">
             <div>
-              {assessment ? (
+              {synthetic && modeContext ? (
+                <>
+                  <h1 id={titleId} className="dialog-title" lang="km">
+                    {synthetic.communeNameKh}
+                  </h1>
+                  <p className="body-small muted" style={{ margin: "4px 0 0" }}>
+                    {modeContext.mode === "replay"
+                      ? t("replaySubtitle", {
+                          name: synthetic.communeNameEn,
+                          date: modeContext.dateLabel,
+                        })
+                      : t("scenarioSubtitle", { name: synthetic.communeNameEn })}
+                  </p>
+                </>
+              ) : assessment ? (
                 <>
                   <h1 id={titleId} className="dialog-title" lang="km">
                     {assessment.commune_name_kh}
@@ -212,7 +252,18 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
             </button>
           </div>
 
-          {loading && (
+          {synthetic && modeContext && (
+            <SyntheticBody
+              synthetic={synthetic}
+              modeLabel={
+                modeContext.mode === "replay"
+                  ? t("replayPill", { date: modeContext.dateLabel })
+                  : t("scenarioPill")
+              }
+            />
+          )}
+
+          {!isSynthetic && loading && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-busy="true">
               <div className="shimmer" style={{ height: 44 }} />
               <div className="shimmer" style={{ height: 96 }} />
@@ -220,13 +271,13 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
             </div>
           )}
 
-          {!loading && error && (
+          {!isSynthetic && !loading && error && (
             <p className="error-banner body-small" role="alert">
               {error}
             </p>
           )}
 
-          {!loading && assessment && (
+          {!isSynthetic && !loading && assessment && (
             <>
               <div className="commune-facts">
                 <RiskBadge
@@ -321,6 +372,7 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
             </>
           )}
 
+          {!isSynthetic && (
           <div className="disclosures-stack">
             <details className="disclosure">
               <summary className="label-medium">
@@ -356,6 +408,7 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
               </div>
             </details>
           </div>
+          )}
 
           <div className="dialog-actions">
             <Link
@@ -363,7 +416,7 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
               href={{ pathname: "/commune", query: { code: communeCode } }}
               onClick={() => dialogRef.current?.close()}
             >
-              {t("openFullPage")}
+              {isSynthetic ? t("openLivePage") : t("openFullPage")}
             </Link>
             <button
               type="button"
@@ -376,5 +429,150 @@ export function AssessmentDialog({ communeCode, onClose, onAssessment }: Assessm
         </div>
       )}
     </dialog>
+  );
+}
+
+function formatSigned(value: number, digits: number): string {
+  return `${value > 0 ? "+" : ""}${value.toFixed(digits)}`;
+}
+
+function SyntheticBody({
+  synthetic,
+  modeLabel,
+}: {
+  synthetic: SyntheticCommuneDialog;
+  modeLabel: string;
+}) {
+  const t = useTranslations("Dialog");
+  const communeT = useTranslations("Commune");
+  const tierT = useTranslations("Tier");
+  const st = synthetic.station;
+  const rows: [string, string][] = [];
+  if (st) {
+    rows.push([t("gaugeLabel"), st.name]);
+    rows.push([t("levelLabel"), t("meters", { value: st.levelM.toFixed(2) })]);
+    rows.push([t("alarmLabel"), t("meters", { value: st.alarmM.toFixed(2) })]);
+    rows.push([t("floodLabel"), t("meters", { value: st.floodM.toFixed(2) })]);
+    rows.push([t("marginLabel"), t("meters", { value: formatSigned(-st.marginToAlarmM, 2) })]);
+    if (synthetic.mode === "replay") {
+      rows.push([t("change24hLabel"), t("meters", { value: formatSigned(st.delta24hM, 2) })]);
+    }
+    if (st.appliedDeltaM != null) {
+      rows.push([t("appliedDeltaLabel"), t("meters", { value: formatSigned(st.appliedDeltaM, 2) })]);
+    }
+  }
+  if (synthetic.mode === "scenario" && st?.appliedRainDeltaMm != null) {
+    rows.push([
+      t("appliedRainLabel"),
+      t("millimeters", { value: formatSigned(st.appliedRainDeltaMm, 0) }),
+    ]);
+  }
+  rows.push([t("scoreLabel"), t("scorePill", { score: synthetic.score })]);
+
+  return (
+    <>
+      <div className="commune-facts">
+        <RiskBadge
+          tier={synthetic.tier}
+          leadTimeHours={synthetic.leadTimeHours ?? undefined}
+          size="large"
+        />
+        <span className="confidence-pill label-small mono">
+          {t("scorePill", { score: synthetic.score })}
+        </span>
+        <span className="status-pill label-small">{modeLabel}</span>
+        {synthetic.liveTier && synthetic.liveTier !== synthetic.tier && (
+          <span className="forecast-badge label-small" data-tier={synthetic.tier}>
+            {t("liveShift", { live: tierT(synthetic.liveTier), tier: tierT(synthetic.tier) })}
+          </span>
+        )}
+      </div>
+
+      <div className="voice-card">
+        <p
+          className="body-small"
+          role="note"
+          style={{ margin: "0 0 12px", color: "#b9c8e4", lineHeight: 1.6 }}
+        >
+          {synthetic.mode === "replay" ? t("replayNotice") : t("scenarioNotice")}
+        </p>
+        <div className="transcript-stack">
+          <p
+            className="body-medium"
+            lang="km"
+            style={{ margin: "0 0 10px", color: "#e8eefb", lineHeight: 1.85 }}
+          >
+            {synthetic.bulletinKh}
+          </p>
+          <p className="body-small" lang="en" style={{ margin: 0, color: "#c9d6ee", lineHeight: 1.6 }}>
+            {synthetic.bulletinEn}
+          </p>
+        </div>
+      </div>
+
+      {synthetic.directives.length > 0 && (
+        <div>
+          <h2 className="title-small" style={{ margin: "0 0 10px" }}>
+            {communeT("directivesTitle")}
+          </h2>
+          <ol className="directive-list">
+            {synthetic.directives.map((directive) => (
+              <li key={directive.action_code}>
+                <div className="directive-content">
+                  <div className="title-small" lang="km">
+                    {directive.title_kh}
+                  </div>
+                  <div className="body-small" lang="km">
+                    {directive.instruction_kh}
+                  </div>
+                  <div className="body-small muted" lang="en">
+                    {directive.title_en}: {directive.instruction_en}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      <div className="disclosures-stack">
+        <details className="disclosure" open>
+          <summary className="label-medium">
+            <span>{t("breakdownTitle")}</span>
+          </summary>
+          <div className="disclosure-body">
+            {!st && (
+              <p className="body-small muted" style={{ margin: "0 0 8px" }}>
+                {t("noGauge")}
+              </p>
+            )}
+            <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px" }}>
+              {rows.map(([label, value]) => (
+                <div key={label} style={{ display: "contents" }}>
+                  <dt className="body-small muted">{label}</dt>
+                  <dd className="body-small mono" style={{ margin: 0 }}>
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <h3 className="label-medium" style={{ margin: "12px 0 6px" }}>
+              {t("driversLabel")}
+            </h3>
+            {synthetic.drivers.length > 0 ? (
+              <ul className="body-small" style={{ margin: 0, paddingInlineStart: "1.2em", lineHeight: 1.6 }}>
+                {synthetic.drivers.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="body-small muted" style={{ margin: 0 }}>
+                {t("noDrivers")}
+              </p>
+            )}
+          </div>
+        </details>
+      </div>
+    </>
   );
 }

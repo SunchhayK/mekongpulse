@@ -1,6 +1,7 @@
 import type { HydroObservation } from "@/components/HydrographChart";
 import type {
   CommuneRiskRow,
+  CropStage,
   FloodRiskTier,
   HarvestTriageItem,
   StationTelemetry,
@@ -465,4 +466,318 @@ export function applyScenarioStationDeltas(
     if (delta == null || delta === 0) return s;
     return { ...s, level_m: round(s.level_m + delta, 2) };
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Synthetic commune dialog (Replay / What-if): no live API calls      */
+/* ------------------------------------------------------------------ */
+
+/** Map/list commune row as used by the dashboard. */
+export type CommuneRisk = CommuneRiskRow;
+
+export type AssessmentDialogContext =
+  | {
+      mode: "replay";
+      dateIso: string;
+      dateLabel: string;
+      row: CommuneRisk;
+      station?: StationTelemetry;
+      liveRow?: CommuneRisk;
+    }
+  | {
+      mode: "scenario";
+      row: CommuneRisk;
+      liveRow?: CommuneRisk;
+      station?: StationTelemetry;
+      stationDeltaM?: number;
+      rainDeltaMm?: number;
+      cropStage?: CropStage;
+    };
+
+export interface SyntheticDirective {
+  action_code: string;
+  title_kh: string;
+  title_en: string;
+  instruction_kh: string;
+  instruction_en: string;
+}
+
+export interface SyntheticStationSummary {
+  stationId: string;
+  name: string;
+  levelM: number;
+  alarmM: number;
+  floodM: number;
+  /** alarm − level (positive = below alarm) */
+  marginToAlarmM: number;
+  /** flood − level (positive = below flood stage) */
+  marginToFloodM: number;
+  delta24hM: number;
+  appliedDeltaM: number | null;
+  appliedRainDeltaMm: number | null;
+}
+
+export interface SyntheticCommuneDialog {
+  mode: "replay" | "scenario";
+  communeNameKh: string;
+  communeNameEn: string;
+  province: string | null;
+  tier: FloodRiskTier;
+  liveTier?: FloodRiskTier;
+  score: number;
+  leadTimeHours: number | null;
+  drivers: string[];
+  station: SyntheticStationSummary | null;
+  bulletinKh: string;
+  bulletinEn: string;
+  directives: SyntheticDirective[];
+}
+
+const TIER_KH: Record<FloodRiskTier, string> = {
+  NORMAL: "សុវត្ថិភាព",
+  ADVISORY: "តាមដាន",
+  WARNING: "ព្រមាន",
+  DANGER: "គ្រោះថ្នាក់",
+};
+
+const TIER_DIRECTIVES: Record<FloodRiskTier, SyntheticDirective[]> = {
+  DANGER: [
+    {
+      action_code: "EMERGENCY_HARVEST",
+      title_kh: "ប្រមូលផលបន្ទាន់",
+      title_en: "Emergency harvest",
+      instruction_kh: "ប្រមូលស្រូវដែលទុំភ្លាមៗ ហើយរក្សាទុកនៅកន្លែងខ្ពស់ផុតពីទឹក។",
+      instruction_en: "Harvest mature rice now and store it on high ground above flood level.",
+    },
+    {
+      action_code: "MOVE_LIVESTOCK_SEED",
+      title_kh: "ផ្លាស់ទីសត្វ និងគ្រាប់ពូជ",
+      title_en: "Move livestock and seed",
+      instruction_kh: "នាំសត្វពាហនៈ គ្រាប់ពូជ និងជីទៅទីទួលខ្ពស់។",
+      instruction_en: "Move livestock, seed stock and fertilizer to raised ground.",
+    },
+    {
+      action_code: "FOLLOW_AUTHORITIES",
+      title_kh: "ធ្វើតាមការណែនាំអាជ្ញាធរ",
+      title_en: "Follow local authorities",
+      instruction_kh: "តាមដានការណែនាំពីអាជ្ញាធរឃុំ និង គ.ក.ន.ក ជានិច្ច។",
+      instruction_en: "Follow commune authority and NCDM instructions at all times.",
+    },
+  ],
+  WARNING: [
+    {
+      action_code: "PREPARE_HARVEST_DRAIN",
+      title_kh: "ត្រៀមប្រមូលផល និងបង្ហូរទឹក",
+      title_en: "Prepare harvest and drain paddies",
+      instruction_kh: "ត្រៀមកម្លាំងពលកម្ម និងម៉ាស៊ីនច្រូត ហើយបើកប្រឡាយបង្ហូរទឹកចេញពីស្រែ។",
+      instruction_en: "Line up labour and harvesters, and open drainage channels from paddies.",
+    },
+    {
+      action_code: "PROTECT_INPUTS",
+      title_kh: "ការពារជី និងគ្រាប់ពូជ",
+      title_en: "Protect inputs",
+      instruction_kh: "លើកជី និងគ្រាប់ពូជឱ្យខ្ពស់ផុតពីដី។",
+      instruction_en: "Raise fertilizer and seed stock off the ground.",
+    },
+  ],
+  ADVISORY: [
+    {
+      action_code: "HOLD_FERTILIZER_MONITOR",
+      title_kh: "ផ្អាកដាក់ជី និងតាមដានទឹក",
+      title_en: "Hold fertilizer and monitor water",
+      instruction_kh: "ផ្អាកការដាក់ជី ហើយពិនិត្យកម្ពស់ទឹកទន្លេរៀងរាល់ថ្ងៃ។",
+      instruction_en: "Pause fertilizer application and check the river level daily.",
+    },
+  ],
+  NORMAL: [
+    {
+      action_code: "ROUTINE_FARMING",
+      title_kh: "បន្តការងារកសិកម្មធម្មតា",
+      title_en: "Continue routine farming",
+      instruction_kh: "កម្រិតទឹកស្ថិតក្នុងកម្រិតធម្មតា។ បន្តការងារស្រែតាមផែនការ។",
+      instruction_en: "Water levels are within normal range. Continue field work as planned.",
+    },
+  ],
+};
+
+const CROP_STAGE_DIRECTIVES: Record<CropStage, SyntheticDirective> = {
+  RIPENING: {
+    action_code: "CROP_RIPENING_HARVEST_FIRST",
+    title_kh: "ស្រូវកំពុងទុំ៖ ប្រមូលផលមុន",
+    title_en: "Ripening crop: harvest first",
+    instruction_kh: "ស្រូវកំពុងទុំ — ផ្តល់អាទិភាពប្រមូលផលស្រែដែលទាបជាងគេមុនទឹកឡើង។",
+    instruction_en: "Crop is ripening — prioritise harvesting the lowest-lying fields before water rises.",
+  },
+  FLOWERING: {
+    action_code: "CROP_FLOWERING_DRAIN",
+    title_kh: "ស្រូវកំពុងចេញផ្កា៖ រក្សាប្រព័ន្ធបង្ហូរទឹក",
+    title_en: "Flowering crop: keep fields drained",
+    instruction_kh: "ស្រូវកំពុងចេញផ្កា — សម្អាតប្រឡាយបង្ហូរ ដើម្បីកុំឱ្យទឹកលិចដើមស្រូវយូរ។",
+    instruction_en: "Crop is flowering — clear drainage so plants are not submerged for long.",
+  },
+  VEGETATIVE: {
+    action_code: "CROP_VEGETATIVE_BUND",
+    title_kh: "ស្រូវកំពុងលូតលាស់៖ ពង្រឹងភ្លឺស្រែ",
+    title_en: "Vegetative crop: reinforce bunds",
+    instruction_kh: "ពង្រឹងភ្លឺស្រែ និងត្រៀមបង្ហូរទឹកចេញ ដើម្បីការពារដើមស្រូវ។",
+    instruction_en: "Reinforce field bunds and prepare to drain water to protect plants.",
+  },
+  TILLERING: {
+    action_code: "CROP_TILLERING_DELAY",
+    title_kh: "ស្រូវកំពុងបែកគុម្ព៖ ពន្យារការស្ទូងបន្ថែម",
+    title_en: "Tillering crop: delay new planting",
+    instruction_kh: "ពន្យារការស្ទូង ឬសាបព្រួសបន្ថែម រហូតដល់កម្រិតទឹកថយចុះ។",
+    instruction_en: "Delay further transplanting or sowing until water levels recede.",
+  },
+};
+
+function signed(value: number, digits: number): string {
+  const r = round(value, digits);
+  return `${r > 0 ? "+" : ""}${r.toFixed(digits)}`;
+}
+
+function buildStationSummary(ctx: AssessmentDialogContext): SyntheticStationSummary | null {
+  const s = ctx.station;
+  if (!s) return null;
+  const isScenario = ctx.mode === "scenario";
+  const appliedDeltaM = isScenario && ctx.stationDeltaM != null ? ctx.stationDeltaM : null;
+  const appliedRainDeltaMm = isScenario && ctx.rainDeltaMm != null ? ctx.rainDeltaMm : null;
+  return {
+    stationId: s.station_id,
+    name: s.name,
+    levelM: round(s.level_m, 2),
+    alarmM: s.alarm_stage_m,
+    floodM: s.flood_stage_m,
+    marginToAlarmM: round(s.alarm_stage_m - s.level_m, 2),
+    marginToFloodM: round(s.flood_stage_m - s.level_m, 2),
+    delta24hM: round(s.rate_of_rise_m_per_hr * 24, 2),
+    appliedDeltaM,
+    appliedRainDeltaMm,
+  };
+}
+
+function gaugeSentences(st: SyntheticStationSummary, mode: "replay" | "scenario"): {
+  en: string;
+  kh: string;
+} {
+  const level = st.levelM.toFixed(2);
+  const alarm = st.alarmM.toFixed(2);
+  const flood = st.floodM.toFixed(2);
+  const aboveAlarm = st.marginToAlarmM < 0;
+  const aboveFlood = st.marginToFloodM < 0;
+  const marginAlarm = Math.abs(st.marginToAlarmM).toFixed(2);
+  const prefixEn = mode === "scenario" ? "simulated " : "";
+  const prefixKh = mode === "scenario" ? "ក្លែងធ្វើ " : "";
+
+  const posEn = aboveFlood
+    ? `${Math.abs(st.marginToFloodM).toFixed(2)} m above the flood stage (${flood} m)`
+    : aboveAlarm
+      ? `${marginAlarm} m above the alarm stage (${alarm} m), flood stage ${flood} m`
+      : `${marginAlarm} m below the alarm stage (${alarm} m), flood stage ${flood} m`;
+  const posKh = aboveFlood
+    ? `លើសកម្រិតទឹកជំនន់ (${flood} ម៉ែត្រ) ${Math.abs(st.marginToFloodM).toFixed(2)} ម៉ែត្រ`
+    : aboveAlarm
+      ? `លើសកម្រិតប្រុងប្រយ័ត្ន (${alarm} ម៉ែត្រ) ${marginAlarm} ម៉ែត្រ កម្រិតទឹកជំនន់ ${flood} ម៉ែត្រ`
+      : `ទាបជាងកម្រិតប្រុងប្រយ័ត្ន (${alarm} ម៉ែត្រ) ${marginAlarm} ម៉ែត្រ កម្រិតទឹកជំនន់ ${flood} ម៉ែត្រ`;
+
+  let en = `Gauge ${st.name}: ${prefixEn}level ${level} m, ${posEn}.`;
+  let kh = `ស្ថានីយ ${st.name}៖ កម្ពស់ទឹក${prefixKh}${level} ម៉ែត្រ ${posKh}។`;
+
+  if (mode === "replay") {
+    en += ` 24-hour change: ${signed(st.delta24hM, 2)} m.`;
+    kh += ` ការប្រែប្រួលក្នុង ២៤ ម៉ោង៖ ${signed(st.delta24hM, 2)} ម៉ែត្រ។`;
+  } else if (st.appliedDeltaM != null) {
+    en += ` Scenario applied ${signed(st.appliedDeltaM, 2)} m to this gauge.`;
+    kh += ` សេណារីយ៉ូបានបន្ថែម ${signed(st.appliedDeltaM, 2)} ម៉ែត្រ លើស្ថានីយនេះ។`;
+  }
+  return { en, kh };
+}
+
+/**
+ * Deterministic bilingual bulletin + directives for a replayed or simulated commune.
+ * Grounded only in the provided row/station numbers; never calls the live API.
+ */
+export function buildSyntheticCommuneDialog(ctx: AssessmentDialogContext): SyntheticCommuneDialog {
+  const { row, liveRow } = ctx;
+  const station = buildStationSummary(ctx);
+  const tierEn = row.tier;
+  const tierKh = TIER_KH[row.tier];
+  const province = row.province;
+  const placeEn = province
+    ? `${row.commune_name_en} commune, ${province} province`
+    : `${row.commune_name_en} commune`;
+  const placeKh = province
+    ? `ឃុំ${row.commune_name_kh} ខេត្ត${province}`
+    : `ឃុំ${row.commune_name_kh}`;
+
+  const en: string[] = [];
+  const kh: string[] = [];
+
+  if (ctx.mode === "replay") {
+    en.push(`2026 flood replay · ${ctx.dateLabel} (${ctx.dateIso}).`);
+    kh.push(`ការចាក់បញ្ចាំងឡើងវិញទឹកជំនន់ឆ្នាំ ២០២៦ · ${ctx.dateLabel} (${ctx.dateIso})។`);
+    en.push(`${placeEn}: ${tierEn} risk (score ${row.score}/100).`);
+    kh.push(`${placeKh}៖ កម្រិតហានិភ័យ ${tierKh} (ពិន្ទុ ${row.score}/100)។`);
+  } else {
+    en.push("What-if scenario (simulated, not an observed reading).");
+    kh.push("សេណារីយ៉ូ «ចុះបើ» (ការក្លែងធ្វើ មិនមែនការវាស់វែងជាក់ស្តែងទេ)។");
+    const shiftEn =
+      liveRow && liveRow.tier !== row.tier ? ` Live tier today: ${liveRow.tier} → simulated ${tierEn}.` : "";
+    const shiftKh =
+      liveRow && liveRow.tier !== row.tier
+        ? ` កម្រិតបច្ចុប្បន្ន៖ ${TIER_KH[liveRow.tier]} → ក្លែងធ្វើ ${tierKh}។`
+        : "";
+    en.push(`${placeEn}: simulated ${tierEn} risk (score ${row.score}/100).${shiftEn}`);
+    kh.push(`${placeKh}៖ ហានិភ័យក្លែងធ្វើ ${tierKh} (ពិន្ទុ ${row.score}/100)។${shiftKh}`);
+  }
+
+  if (station) {
+    const g = gaugeSentences(station, ctx.mode);
+    en.push(g.en);
+    kh.push(g.kh);
+  }
+
+  if (ctx.mode === "scenario" && ctx.rainDeltaMm != null && ctx.rainDeltaMm !== 0) {
+    const where = province ?? row.commune_name_en;
+    en.push(`Scenario rainfall: ${signed(ctx.rainDeltaMm, 0)} mm applied to ${where}.`);
+    kh.push(`ទឹកភ្លៀងក្នុងសេណារីយ៉ូ៖ ${signed(ctx.rainDeltaMm, 0)} មីលីម៉ែត្រ សម្រាប់ ${province ?? row.commune_name_kh}។`);
+  }
+
+  if (row.drivers.length > 0) {
+    en.push(`Drivers: ${row.drivers.join(", ")}.`);
+    kh.push(`កត្តាជំរុញ៖ ${row.drivers.join(", ")}។`);
+  }
+
+  if (ctx.mode === "replay") {
+    en.push(
+      "This is a historical replay of recorded 2026 river stages using deterministic risk rules; it contains no rainfall or forecast figures.",
+    );
+    kh.push(
+      "នេះជាការចាក់បញ្ចាំងឡើងវិញនូវកម្ពស់ទឹកទន្លេដែលបានកត់ត្រាក្នុងឆ្នាំ ២០២៦ ដោយប្រើច្បាប់ហានិភ័យកំណត់ជាមុន ហើយមិនមានតួលេខទឹកភ្លៀង ឬការព្យាករណ៍ទេ។",
+    );
+  } else {
+    en.push("Simulated with deterministic risk rules from today's live readings plus the deltas above.");
+    kh.push("ក្លែងធ្វើដោយច្បាប់ហានិភ័យកំណត់ជាមុន ពីទិន្នន័យបច្ចុប្បន្ន បូកនឹងការប្រែប្រួលខាងលើ។");
+  }
+
+  const directives = [...TIER_DIRECTIVES[row.tier]];
+  if (ctx.mode === "scenario" && ctx.cropStage && row.tier !== "NORMAL") {
+    directives.push(CROP_STAGE_DIRECTIVES[ctx.cropStage]);
+  }
+
+  return {
+    mode: ctx.mode,
+    communeNameKh: row.commune_name_kh,
+    communeNameEn: row.commune_name_en,
+    province,
+    tier: row.tier,
+    liveTier: liveRow?.tier,
+    score: row.score,
+    leadTimeHours: row.lead_time_hours,
+    drivers: [...row.drivers],
+    station,
+    bulletinKh: kh.join(" "),
+    bulletinEn: en.join(" "),
+    directives,
+  };
 }

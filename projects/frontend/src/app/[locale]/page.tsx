@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertLog } from "@/components/AlertLog";
-import { AssessmentDialog } from "@/components/AssessmentDialog";
+import { AssessmentDialog, type AssessmentDialogContext } from "@/components/AssessmentDialog";
 import { BasinMap, type ReplayOverlayMeta } from "@/components/BasinMap";
 import { BottomNav } from "@/components/BottomNav";
 import { CommuneSearch } from "@/components/CommuneSearch";
@@ -306,6 +306,55 @@ export default function DashboardPage() {
     }
     return stations;
   }, [mapMode, replayFrame, replayData, scenarioResult, stations, locale]);
+
+  // Replay / What-if commune dialog: render the replayed or simulated state instead of
+  // the live assessment. Live mode passes undefined so the dialog is unchanged.
+  const dialogModeContext = useMemo<AssessmentDialogContext | undefined>(() => {
+    if (!selectedCommuneCode || mapMode === "live") return undefined;
+    const row = activeRows.find((r) => r.commune_code === selectedCommuneCode);
+    if (!row) return undefined;
+    const liveRow = riskRows.find((r) => r.commune_code === selectedCommuneCode);
+    const station = row.station_id
+      ? activeStations.find((s) => s.station_id === row.station_id)
+      : undefined;
+    if (isReplay && replayFrame) {
+      return {
+        mode: "replay",
+        dateIso: replayFrame.dateIso,
+        dateLabel: replayFrame.dateLabel,
+        row,
+        station,
+        liveRow,
+      };
+    }
+    if (isScenario && scenarioResult) {
+      return {
+        mode: "scenario",
+        row,
+        liveRow,
+        station,
+        stationDeltaM: row.station_id
+          ? scenarioResult.applied_station_deltas_m[row.station_id]
+          : undefined,
+        rainDeltaMm: row.province
+          ? scenarioResult.applied_province_rain_deltas_mm[row.province]
+          : undefined,
+        cropStage: scenarioInitialRequest?.crop_stage,
+      };
+    }
+    return undefined;
+  }, [
+    selectedCommuneCode,
+    mapMode,
+    activeRows,
+    riskRows,
+    activeStations,
+    isReplay,
+    replayFrame,
+    isScenario,
+    scenarioResult,
+    scenarioInitialRequest,
+  ]);
 
   const activeSelectedStation =
     activeStations.find((station) => station.station_id === selectedStationId) ??
@@ -911,6 +960,7 @@ export default function DashboardPage() {
       <AssessmentDialog
         communeCode={selectedCommuneCode}
         onClose={() => setSelectedCommuneCode(null)}
+        modeContext={dialogModeContext}
       />
     </div>
   );

@@ -8,6 +8,7 @@ import type { CommuneRiskRow, StationTelemetry } from "../api";
 import {
   applyScenarioStationDeltas,
   buildReplayCommuneRows,
+  buildSyntheticCommuneDialog,
   buildReplayHarvestTriage,
   buildReplayHydrograph,
   buildReplayStations,
@@ -375,5 +376,197 @@ describe("full-page replay helpers", () => {
       expect(out[0]).not.toBe(base[0]);
       for (let i = 1; i < base.length; i += 1) expect(out[i]).toBe(base[i]);
     });
+  });
+});
+
+describe("buildSyntheticCommuneDialog", () => {
+  const baseRow: CommuneRiskRow = {
+    commune_code: "080101",
+    commune_name_kh: "ព្រែកតាកូវ",
+    commune_name_en: "Prek Takov",
+    province: "Kandal",
+    lat: 11.5,
+    lng: 104.9,
+    tier: "NORMAL",
+    score: 0,
+    reason: "",
+    lead_time_hours: null,
+    drivers: [],
+    station_id: "019806",
+    station_level_m: null,
+    estimated: false,
+    updated_at: "2026-08-20T00:00:00Z",
+  };
+  const baseStation: StationTelemetry = {
+    station_id: "019806",
+    name: "Phnom Penh Port",
+    river: "Mekong",
+    lat: 11.57,
+    lng: 104.93,
+    level_m: 8.25,
+    alarm_stage_m: 7.5,
+    flood_stage_m: 8.0,
+    rate_of_rise_m_per_hr: 0.005,
+    recorded_at: "2026-08-20T07:00:00+07:00",
+    is_stale_fallback: false,
+    source: "replay",
+    staleness_minutes: null,
+  };
+  const liveRow: CommuneRiskRow = {
+    ...baseRow,
+    tier: "NORMAL",
+    score: 5,
+    updated_at: "2026-12-02T14:51:00Z",
+  };
+
+  test("replay DANGER commune on 2026-08-20 grounds bulletin in replayed numbers", () => {
+    const d = buildSyntheticCommuneDialog({
+      mode: "replay",
+      dateIso: "2026-08-20",
+      dateLabel: "Aug 20, 2026",
+      row: { ...baseRow, tier: "DANGER", score: 95, drivers: ["river_above_flood_stage"] },
+      station: baseStation,
+      liveRow,
+    });
+    expect(d.mode).toBe("replay");
+    expect(d.tier).toBe("DANGER");
+    expect(d.liveTier).toBe("NORMAL");
+    expect(d.score).toBe(95);
+    expect(d.station).toEqual({
+      stationId: "019806",
+      name: "Phnom Penh Port",
+      levelM: 8.25,
+      alarmM: 7.5,
+      floodM: 8.0,
+      marginToAlarmM: -0.75,
+      marginToFloodM: -0.25,
+      delta24hM: 0.12,
+      appliedDeltaM: null,
+      appliedRainDeltaMm: null,
+    });
+    for (const text of [d.bulletinKh, d.bulletinEn]) {
+      expect(text).toContain("Aug 20, 2026");
+      expect(text).toContain("8.25");
+      expect(text).toContain("Phnom Penh Port");
+      expect(text).toContain("+0.12");
+      expect(text).not.toContain("2026-12-02");
+      expect(text).not.toContain("Dec");
+      expect(text).not.toMatch(/\bmm\b|មីលីម៉ែត្រ/);
+    }
+    expect(d.bulletinEn).toContain("DANGER");
+    expect(d.bulletinKh).toContain("គ្រោះថ្នាក់");
+    expect(d.bulletinEn).toContain("above the flood stage");
+    expect(d.bulletinEn).toContain("historical replay");
+    expect(d.bulletinEn).toContain("river_above_flood_stage");
+    expect(d.directives.map((x) => x.action_code)).toContain("EMERGENCY_HARVEST");
+    for (const dir of d.directives) {
+      expect(dir.title_kh.length).toBeGreaterThan(0);
+      expect(dir.instruction_en.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("replay WARNING commune maps to WARNING directives", () => {
+    const d = buildSyntheticCommuneDialog({
+      mode: "replay",
+      dateIso: "2026-08-20",
+      dateLabel: "Aug 20, 2026",
+      row: { ...baseRow, tier: "WARNING", score: 70 },
+      station: baseStation,
+    });
+    expect(d.liveTier).toBeUndefined();
+    expect(d.directives.map((x) => x.action_code)).toEqual([
+      "PREPARE_HARVEST_DRAIN",
+      "PROTECT_INPUTS",
+    ]);
+  });
+
+  test("replay NORMAL commune on 2026-06-01 stays calm and below alarm", () => {
+    const d = buildSyntheticCommuneDialog({
+      mode: "replay",
+      dateIso: "2026-06-01",
+      dateLabel: "Jun 1, 2026",
+      row: baseRow,
+      station: { ...baseStation, level_m: 3.1, rate_of_rise_m_per_hr: -0.002 },
+      liveRow,
+    });
+    expect(d.tier).toBe("NORMAL");
+    expect(d.station?.marginToAlarmM).toBe(4.4);
+    expect(d.station?.delta24hM).toBe(-0.05);
+    for (const text of [d.bulletinKh, d.bulletinEn]) {
+      expect(text).toContain("Jun 1, 2026");
+      expect(text).toContain("3.10");
+      expect(text).toContain("-0.05");
+      expect(text).not.toContain("Dec");
+    }
+    expect(d.bulletinEn).toContain("NORMAL");
+    expect(d.bulletinEn).toContain("below the alarm stage");
+    expect(d.directives.map((x) => x.action_code)).toEqual(["ROUTINE_FARMING"]);
+  });
+
+  test("replay without a linked gauge returns null station and still builds a bulletin", () => {
+    const d = buildSyntheticCommuneDialog({
+      mode: "replay",
+      dateIso: "2026-09-13",
+      dateLabel: "Sep 13, 2026",
+      row: { ...baseRow, station_id: null, tier: "ADVISORY", score: 35 },
+    });
+    expect(d.station).toBeNull();
+    expect(d.bulletinEn).toContain("Sep 13, 2026");
+    expect(d.directives.map((x) => x.action_code)).toEqual(["HOLD_FERTILIZER_MONITOR"]);
+  });
+
+  test("scenario shows live→simulated shift, applied deltas, and crop-stage directive", () => {
+    const d = buildSyntheticCommuneDialog({
+      mode: "scenario",
+      row: { ...baseRow, tier: "WARNING", score: 72, lead_time_hours: 36 },
+      liveRow,
+      station: { ...baseStation, level_m: 7.2, source: "mrc" },
+      stationDeltaM: 1.2,
+      rainDeltaMm: 90,
+      cropStage: "RIPENING",
+    });
+    expect(d.mode).toBe("scenario");
+    expect(d.liveTier).toBe("NORMAL");
+    expect(d.tier).toBe("WARNING");
+    expect(d.leadTimeHours).toBe(36);
+    expect(d.station?.appliedDeltaM).toBe(1.2);
+    expect(d.station?.appliedRainDeltaMm).toBe(90);
+    expect(d.station?.levelM).toBe(7.2);
+    for (const text of [d.bulletinKh, d.bulletinEn]) {
+      expect(text).toContain("+1.20");
+      expect(text).toContain("+90");
+      expect(text).toContain("7.20");
+    }
+    expect(d.bulletinEn).toContain("NORMAL → simulated WARNING");
+    expect(d.bulletinKh).toContain("សុវត្ថិភាព → ក្លែងធ្វើ ព្រមាន");
+    expect(d.bulletinEn).not.toContain("historical replay");
+    const codes = d.directives.map((x) => x.action_code);
+    expect(codes).toContain("PREPARE_HARVEST_DRAIN");
+    expect(codes).toContain("CROP_RIPENING_HARVEST_FIRST");
+
+    const tillering = buildSyntheticCommuneDialog({
+      mode: "scenario",
+      row: { ...baseRow, tier: "WARNING", score: 72 },
+      station: baseStation,
+      stationDeltaM: 1.2,
+      cropStage: "TILLERING",
+    });
+    expect(tillering.directives.map((x) => x.action_code)).toContain("CROP_TILLERING_DELAY");
+    expect(tillering.directives.map((x) => x.action_code)).not.toContain(
+      "CROP_RIPENING_HARVEST_FIRST",
+    );
+  });
+
+  test("scenario NORMAL commune skips crop directive and omits shift when tier unchanged", () => {
+    const d = buildSyntheticCommuneDialog({
+      mode: "scenario",
+      row: baseRow,
+      liveRow,
+      station: baseStation,
+      cropStage: "RIPENING",
+    });
+    expect(d.directives.map((x) => x.action_code)).toEqual(["ROUTINE_FARMING"]);
+    expect(d.bulletinEn).not.toContain("→");
+    expect(d.station?.appliedDeltaM).toBeNull();
   });
 });
