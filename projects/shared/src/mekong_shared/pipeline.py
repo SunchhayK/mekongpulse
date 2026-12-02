@@ -70,7 +70,7 @@ from .weather import (
 log = logging.getLogger("mekongpulse.pipeline")
 
 # Bump when the TTS voice/model or signature semantics change.
-AUDIO_CACHE_VERSION = "v5"
+AUDIO_CACHE_VERSION = "v6"
 _FUSED_FORECAST_TTL_SECONDS = 3600
 FAILOVER_OFFSET_MAX_AGE_DAYS = 7
 CACHE_FALLBACK_MAX_AGE_HOURS = 72

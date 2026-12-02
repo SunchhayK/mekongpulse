@@ -65,15 +65,13 @@ def wav_to_mp3(wav_bytes: bytes, bit_rate: int = 64) -> tuple[bytes, float]:
 
 
 def synth_tts_prompt(bulletin_text: str) -> str:
-    """Spoken payload for the TTS model: one short English style line + pure Khmer script.
+    """Spoken payload for the TTS model: verbatim pure-Khmer script only.
 
-    Keep the directorial instruction in English so Gemini TTS treats it as style
-    guidance instead of speaking it aloud alongside the Khmer transcript.
+    Vertex AI `gemini-3.8-flash-lite-tts` rejects `system_instruction` (400) and
+    speaks English directorial prefixes aloud if prepended to `contents`. Send
+    only the sanitized Khmer script so no prompt text can ever leak into audio.
     """
-    return (
-        "Read this aloud in Khmer with a calm, reassuring tone, slowly and clearly:"
-        f"\n\n{bulletin_text}"
-    )
+    return bulletin_text.strip()
 
 
 def _extract_audio_bytes(response) -> bytes:

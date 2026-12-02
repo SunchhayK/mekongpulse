@@ -57,19 +57,14 @@ def test_wav_to_mp3_rejects_non_pcm16():
         wav_to_mp3(sine_wav(0.2, width=1))
 
 
-def test_synth_prompt_is_one_style_line_plus_the_bulletin():
+def test_synth_prompt_is_verbatim_khmer_without_spoken_instruction():
     import re
 
     bulletin = "សារព្រមានទឹកជំនន់"
-    prompt = synth_tts_prompt(bulletin)
-    directive, separator, spoken = prompt.partition("\n\n")
-    assert separator == "\n\n"
-    assert spoken == bulletin  # the spoken payload is the bulletin, verbatim
-    assert "\n" not in directive
-    assert directive.endswith(":")
-    # Keep the style directive in English so Gemini TTS never speaks it aloud in Khmer.
-    assert not re.search(r"[\u1780-\u17FF]", directive)
-    assert len(directive.split()) <= 16  # short style line, not a role-play preamble
+    prompt = synth_tts_prompt(f"  {bulletin}\n")
+    assert prompt == bulletin
+    # Zero English/Latin instruction prefix that Vertex TTS could read aloud.
+    assert not re.search(r"[A-Za-z]", prompt)
 
 
 class _CaptureModels:
@@ -85,9 +80,10 @@ class _CaptureModels:
         )
 
 
-async def test_tts_sends_style_line_and_bulletin(tmp_path):
-    """Regression: one short style line + the bulletin; no role-play preamble,
-    and no system_instruction (the TTS model rejects it with 400)."""
+async def test_tts_sends_verbatim_khmer_without_instruction_prefix(tmp_path):
+    """Regression: send pure sanitized Khmer only — no spoken English prefix
+    and no system_instruction (Vertex TTS rejects system_instruction with 400
+    and speaks prepended instructions aloud)."""
     settings = Settings(
         environment="development",
         data_dir=tmp_path,
@@ -104,8 +100,8 @@ async def test_tts_sends_style_line_and_bulletin(tmp_path):
 
     call = models.calls[0]
     spoken = call["contents"][0]["parts"][0]["text"]
-    assert spoken == synth_tts_prompt(bulletin)
-    assert spoken.endswith(bulletin) and "announcer" not in spoken.lower()
+    assert spoken == bulletin
+    assert "read this aloud" not in spoken.lower()
     assert "system_instruction" not in call["config"]
     assert artifact.mime_type == "audio/mpeg"
     assert artifact.duration_seconds == pytest.approx(0.4, abs=0.05)
