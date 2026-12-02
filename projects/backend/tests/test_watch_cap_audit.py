@@ -206,3 +206,283 @@ async def test_channel_info_handle_and_invite(repo, settings, make_pipeline, mak
         body = (await client.get("/api/v1/watch/channel-info")).json()
     assert body["join_url"] == "https://t.me/+AbCdEf"
     assert "token" not in str(body).lower()
+
+
+# --- F5: fork-proof chain + frozen CAP tier ----------------------------------------
+
+
+async def test_concurrent_approvals_keep_audit_chain_unbroken(cap_client):
+    import asyncio
+
+    client, _, _ = cap_client
+    run_ids = []
+    for _ in range(5):
+        created = await client.post(
+            "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+        )
+        run_ids.append(created.json()["run"]["id"])
+
+    responses = await asyncio.gather(
+        *(
+            client.post(f"/api/v1/watch/runs/{rid}/approve", json={}, headers=AUTH)
+            for rid in run_ids
+        )
+    )
+    assert [r.status_code for r in responses] == [200] * 5
+
+    chain = (await client.get("/api/v1/watch/audit-chain", headers=AUTH)).json()
+    assert chain["valid"] is True, chain["errors"]
+    assert chain["errors"] == []
+    assert chain["count"] == 5
+    prev_hashes = [r["prev_hash"] for r in chain["records"]]
+    assert prev_hashes[0] == GENESIS_HASH
+    assert len(set(prev_hashes)) == 5  # no fork: every link has a distinct parent
+
+
+async def test_cap_tier_frozen_to_approved_tier_on_drift(cap_client, repo):
+    from mekong_shared.cap import cap_parameters_for
+    from mekong_shared.models import RiskTier
+
+    client, _, _ = cap_client
+    created = await client.post(
+        "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+    )
+    run = created.json()["run"]
+    approved_tier = RiskTier(run["current_tier"])
+    drifted_tier = RiskTier.NORMAL if approved_tier is RiskTier.DANGER else RiskTier.DANGER
+    stored = await repo.get_commune_risk("030502")
+    await repo.save_commune_risks([stored.model_copy(update={"tier": drifted_tier})])
+
+    resp = await client.post(f"/api/v1/watch/runs/{run['id']}/approve", json={}, headers=AUTH)
+    assert resp.status_code == 200
+    published = resp.json()["run"]
+    assert published["cap_valid"] is True
+
+    expected = cap_parameters_for(stored.model_copy(update={"tier": approved_tier}))
+    drifted = cap_parameters_for(stored.model_copy(update={"tier": drifted_tier}))
+    assert expected != drifted
+    ns = {"cap": CAP_NAMESPACE}
+    info = ET.fromstring(published["cap_xml"]).find("cap:info", ns)
+    got = tuple(info.findtext(f"cap:{tag}", namespaces=ns) for tag in ("urgency", "severity", "certainty"))
+    assert got == expected
+
+
+async def test_cap_still_emitted_when_risk_row_missing(cap_client, repo):
+    client, _, _ = cap_client
+    created = await client.post(
+        "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+    )
+    run_id = created.json()["run"]["id"]
+    repo.risks.pop("030502")
+    resp = await client.post(f"/api/v1/watch/runs/{run_id}/approve", json={}, headers=AUTH)
+    assert resp.status_code == 200
+    published = resp.json()["run"]
+    assert published["cap_xml"]
+    assert validate_cap_xml(published["cap_xml"]).valid
+
+
+# --- F1: zero-LLM background voice follow-up ---------------------------------------
+
+
+async def test_audio_followup_uses_stored_audio_uri_and_stamps_sent_at(
+    cap_client, repo, monkeypatch, tmp_path
+):
+    from mekong_shared.audio_store import LocalAudioStore
+
+    import mekong_backend.routers.watch as watch_router
+
+    client, telegram, pipeline = cap_client
+    pipeline.audio_store = LocalAudioStore(tmp_path / "voice", "http://testserver")
+    await pipeline.audio_store.put("030502/stored.mp3", b"ID3stored", "audio/mpeg")
+
+    async def no_llm(*args, **kwargs):
+        raise AssertionError("assess_commune must not run during the audio follow-up")
+
+    async def no_probe(*args, **kwargs):
+        raise AssertionError("cache probe must not run when audio_uri is stored")
+
+    created = await client.post(
+        "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+    )
+    run_id = created.json()["run"]["id"]
+    stored = await repo.get_agent_run(run_id)
+    await repo.update_agent_run(
+        stored.model_copy(update={"audio_uri": "local:030502/stored.mp3"})
+    )
+    monkeypatch.setattr(pipeline, "assess_commune", no_llm)
+    monkeypatch.setattr(watch_router, "cached_voice_note", no_probe)
+
+    resp = await client.post(f"/api/v1/watch/runs/{run_id}/approve", json={}, headers=AUTH)
+    assert resp.status_code == 200
+    assert resp.json()["run"]["audio_sent_at"] is None  # follow-up is a background task
+
+    assert len(telegram.bot.audio) == 1
+    assert telegram.bot.audio[0]["audio"] == b"ID3stored"
+    persisted = await repo.get_agent_run(run_id)
+    assert persisted.audio_sent_at is not None
+    assert persisted.status.value == "published"
+    assert persisted.audit_hash  # stamping audio_sent_at keeps the audit fields
+
+
+async def test_audio_followup_direct_https_url_without_store(cap_client, repo):
+    from mekong_shared.models import AgentRun
+
+    import mekong_backend.routers.watch as watch_router
+
+    client, telegram, _ = cap_client
+    app = client._transport.app
+    run = await _create_and_approve(client)
+    telegram.bot.audio.clear()
+    model = AgentRun.model_validate(run).model_copy(
+        update={"audio_uri": None, "audio_url": "https://cdn.test/a.mp3", "audio_sent_at": None}
+    )
+    await watch_router._send_audio_followup(app, model)
+    assert telegram.bot.audio[0]["audio"] == "https://cdn.test/a.mp3"
+    assert (await repo.get_agent_run(model.id)).audio_sent_at is not None
+
+
+async def test_audio_followup_skips_stamp_when_nothing_sent(cap_client, repo, monkeypatch):
+    import mekong_backend.routers.watch as watch_router
+
+    client, telegram, _ = cap_client
+
+    async def miss(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(watch_router, "cached_voice_note", miss)
+    run = await _create_and_approve(client)
+    assert telegram.bot.audio == []
+    assert (await repo.get_agent_run(run["id"])).audio_sent_at is None
+
+
+# --- F6: channel join-link discovery -------------------------------------------------
+
+
+class ChatBot(FakeBot):
+    def __init__(self, chats: dict) -> None:
+        super().__init__()
+        self.chats = chats
+        self.lookups: list[str] = []
+
+    async def get_chat(self, chat_id):
+        self.lookups.append(chat_id)
+        chat = self.chats.get(chat_id)
+        if chat is None:
+            raise RuntimeError("Chat not found")
+        return chat
+
+
+async def _channel_client(repo, settings, make_pipeline, make_app, channel: str, chats: dict):
+    app, telegram, _ = await _client(
+        repo, settings, make_pipeline, make_app, telegram_broadcast_channel_id=channel
+    )
+    telegram.bot = ChatBot(chats)
+    return app, telegram.bot
+
+
+async def test_channel_info_discovers_invite_link_for_bare_numeric_id(
+    repo, settings, make_pipeline, make_app
+):
+    chat = SimpleNamespace(username=None, invite_link="https://t.me/+Secret123", title="Mekong Alerts")
+    app, bot = await _channel_client(
+        repo, settings, make_pipeline, make_app, "4378634393", {"-1004378634393": chat}
+    )
+    async with running_client(app) as client:
+        first = (await client.get("/api/v1/watch/channel-info")).json()
+        second = (await client.get("/api/v1/watch/channel-info")).json()
+    assert first == {
+        "configured": True,
+        "channel_label": "Mekong Alerts",
+        "join_url": "https://t.me/+Secret123",
+    }
+    assert second == first
+    assert bot.lookups == ["4378634393", "-1004378634393"]  # cached after first hit
+
+
+async def test_channel_info_discovers_public_username(repo, settings, make_pipeline, make_app):
+    chat = SimpleNamespace(username="mekong_pulse", invite_link=None, title="Mekong")
+    app, bot = await _channel_client(
+        repo, settings, make_pipeline, make_app, "-1001234567890", {"-1001234567890": chat}
+    )
+    async with running_client(app) as client:
+        body = (await client.get("/api/v1/watch/channel-info")).json()
+    assert body == {
+        "configured": True,
+        "channel_label": "@mekong_pulse",
+        "join_url": "https://t.me/mekong_pulse",
+    }
+    assert bot.lookups == ["-1001234567890"]  # negative id: no -100 retry
+
+
+async def test_channel_info_lookup_failure_is_non_fatal_and_cached(
+    repo, settings, make_pipeline, make_app
+):
+    app, bot = await _channel_client(repo, settings, make_pipeline, make_app, "4378634393", {})
+    async with running_client(app) as client:
+        body = (await client.get("/api/v1/watch/channel-info")).json()
+        await client.get("/api/v1/watch/channel-info")
+    assert body == {"configured": True, "channel_label": None, "join_url": None}
+    assert bot.lookups == ["4378634393", "-1004378634393"]
+
+
+async def test_channel_info_skips_lookup_when_handle_configured(
+    repo, settings, make_pipeline, make_app
+):
+    app, bot = await _channel_client(
+        repo, settings, make_pipeline, make_app, "@mekongpulse_alerts", {}
+    )
+    async with running_client(app) as client:
+        body = (await client.get("/api/v1/watch/channel-info")).json()
+    assert body["join_url"] == "https://t.me/mekongpulse_alerts"
+    assert bot.lookups == []
+
+
+# --- public CAP distribution ----------------------------------------------------------
+
+
+async def test_public_cap_feed_lists_published_alerts_without_auth(cap_client):
+    client, _, _ = cap_client
+    run = await _create_and_approve(client)
+    await client.post("/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH)
+
+    resp = await client.get("/api/v1/cap/feed.xml")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/atom+xml")
+    atom = "{http://www.w3.org/2005/Atom}"
+    root = ET.fromstring(resp.text)
+    assert root.tag == f"{atom}feed"
+    entries = root.findall(f"{atom}entry")
+    assert len(entries) == 1  # pending draft is not listed
+    hrefs = [link.get("href") for link in entries[0].findall(f"{atom}link")]
+    assert f"http://testserver/api/v1/cap/{run['cap_identifier']}.xml" in hrefs
+    self_link = [l.get("href") for l in root.findall(f"{atom}link") if l.get("rel") == "self"]
+    assert self_link == ["http://testserver/api/v1/cap/feed.xml"]
+
+
+async def test_public_cap_feed_empty_is_valid(cap_client):
+    client, _, _ = cap_client
+    resp = await client.get("/api/v1/cap/feed.xml")
+    assert resp.status_code == 200
+    root = ET.fromstring(resp.text)
+    assert root.findall("{http://www.w3.org/2005/Atom}entry") == []
+
+
+async def test_public_cap_alert_xml_by_identifier_and_run_id(cap_client):
+    client, _, _ = cap_client
+    run = await _create_and_approve(client)
+    for key in (run["cap_identifier"], run["id"]):
+        resp = await client.get(f"/api/v1/cap/{key}.xml")
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("application/cap+xml")
+        assert resp.headers["x-cap-valid"] == "true"
+        assert resp.text == run["cap_xml"]
+
+
+async def test_public_cap_alert_404_for_pending_draft_and_unknown(cap_client):
+    client, _, _ = cap_client
+    created = await client.post(
+        "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+    )
+    run_id = created.json()["run"]["id"]
+    assert (await client.get(f"/api/v1/cap/{run_id}.xml")).status_code == 404
+    assert (await client.get("/api/v1/cap/nope.xml")).status_code == 404

@@ -5,16 +5,20 @@ A run is a pending approval task. Approval atomically claims the run in storage
 approvals cannot double-post. Officer authorization is required for every
 endpoint, including listing, except the read-only public `channel-info`.
 Approval also stores an OASIS CAP 1.2 export and a SHA-256 hash-chained audit
-record (`/audit-chain` re-verifies the whole chain).
+record (`/audit-chain` re-verifies the whole chain). The chain head is read and
+the new link persisted atomically (`repo.publish_agent_run_audited`) so
+concurrent approvals cannot fork it. Published CAP alerts are also served
+publicly (read-only) under `/api/v1/cap/` as an Atom index plus per-alert XML.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request, Response
 from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT
 from mekong_shared.agronomy import AgriDecisionEngine
 from mekong_shared.audit import (
@@ -25,9 +29,9 @@ from mekong_shared.audit import (
     verify_audit_chain,
 )
 from mekong_shared.bulletin import format_bilingual_broadcast
-from mekong_shared.cap import build_cap_alert_xml, validate_cap_xml
+from mekong_shared.cap import build_cap_alert_xml, build_cap_atom_feed, validate_cap_xml
 from mekong_shared.logging_utils import log_event
-from mekong_shared.models import AgentRun, AgentRunStatus
+from mekong_shared.models import AgentRun, AgentRunStatus, CommuneRisk
 from mekong_shared.telemetry import emit_watch_publish_failed
 from mekong_shared.watch import cached_voice_note, pick_watch_commune, run_watch
 from pydantic import BaseModel, Field
@@ -39,11 +43,18 @@ from .officer import _channel_publisher
 log = logging.getLogger("mekongpulse.backend")
 
 router = APIRouter(prefix="/api/v1/watch", tags=["watch"])
+# Public, read-only CAP 1.2 distribution (no officer auth): published runs only.
+cap_router = APIRouter(prefix="/api/v1/cap", tags=["cap"])
 
 MAX_EDIT_CHARS = 3500
 AUDIO_FOLLOWUP_TIMEOUT_S = 4.0
 # Upper bound on published runs scanned for the audit chain head / verification.
 AUDIT_SCAN_LIMIT = 1000
+CAP_FEED_LIMIT = 25
+CAP_LOOKUP_LIMIT = 100
+CHANNEL_INFO_TTL_S = 300.0
+CHANNEL_INFO_FAILURE_TTL_S = 30.0
+CHANNEL_LOOKUP_TIMEOUT_S = 3.0
 
 
 class WatchRequest(BaseModel):
@@ -76,7 +87,8 @@ async def _audited_runs(repo) -> list[AgentRun]:
     runs = await repo.list_agent_runs(
         status=AgentRunStatus.PUBLISHED.value, limit=AUDIT_SCAN_LIMIT
     )
-    return sorted((r for r in runs if r.audit_hash), key=_chain_time)
+    # Same (time, id) tie-break as `publish_agent_run_audited` picks the head with.
+    return sorted((r for r in runs if r.audit_hash), key=lambda r: (_chain_time(r), r.id))
 
 
 def _audit_record(run: AgentRun) -> ApprovalAuditRecord:
@@ -96,6 +108,39 @@ def _audit_record(run: AgentRun) -> ApprovalAuditRecord:
     return rebuilt.model_copy(update={"record_hash": run.audit_hash})
 
 
+async def _frozen_risk(repo, run: AgentRun, commune, now: datetime) -> CommuneRisk | None:
+    """Stored risk pinned to the tier the officer approved (`run.current_tier`).
+
+    The risk table can move between draft and approval; the CAP severity must
+    match the approved Khmer text, so drift is logged and overridden. A missing
+    row (e.g. table cleared) yields a minimal record so CAP still emits.
+    """
+    risk = await repo.get_commune_risk(run.commune_code)
+    if risk is None:
+        if commune is None:
+            return None
+        return CommuneRisk(
+            commune_code=commune.code,
+            commune_name_kh=commune.name_kh,
+            commune_name_en=commune.name_en,
+            province=commune.province_en,
+            tier=run.current_tier,
+            score=0,
+            updated_at=now,
+        )
+    if risk.tier != run.current_tier:
+        log_event(
+            log,
+            "WATCH_CAP_TIER_DRIFT",
+            run_id=run.id,
+            commune=run.commune_code,
+            approved_tier=run.current_tier.value,
+            stored_tier=risk.tier.value,
+        )
+        risk = risk.model_copy(update={"tier": run.current_tier})
+    return risk
+
+
 async def _build_cap(
     request: Request, run: AgentRun, khmer: str, english: str, approved_by: str, now: datetime
 ) -> tuple[str | None, bool | None, str | None]:
@@ -106,7 +151,7 @@ async def _build_cap(
         commune = pipeline.gazetteer.get(run.commune_code) or await repo.get_commune(
             run.commune_code
         )
-        risk = await repo.get_commune_risk(run.commune_code)
+        risk = await _frozen_risk(repo, run, commune, now)
         if commune is None or risk is None:
             return None, None, None
         directives = AgriDecisionEngine().evaluate(
@@ -133,22 +178,36 @@ async def _build_cap(
     return xml, result.valid, result.identifier
 
 
-async def _send_audio_followup(request: Request, run: AgentRun) -> None:
-    """Best-effort Khmer voice note after the text post; bounded and non-fatal."""
-    settings = request.app.state.settings
+async def _resolve_followup_audio(pipeline, run: AgentRun):
+    """Voice-note payload with zero LLM calls: stored URI, public URL, then cache probe."""
+    store = pipeline.audio_store
+    if run.audio_uri and store is not None:
+        return await store.get(run.audio_uri)
+    if run.audio_url and run.audio_url.startswith("https://"):
+        return run.audio_url
+    ref = await cached_voice_note(pipeline, run.commune_code, timeout=2.0)
+    if ref is not None and store is not None:
+        return await store.get(ref.uri)
+    return None
+
+
+async def _send_audio_followup(app: FastAPI, run: AgentRun) -> None:
+    """Best-effort Khmer voice note after the text post; bounded and non-fatal.
+
+    Runs as a background task (takes the app, not the request) so approval
+    returns as soon as the text post is stored. On success the run is stamped
+    with `audio_sent_at`.
+    """
+    settings = app.state.settings
     channel = settings.telegram_broadcast_channel_id
-    telegram_app = getattr(request.app.state, "telegram_app", None)
-    pipeline = request.app.state.pipeline
+    telegram_app = getattr(app.state, "telegram_app", None)
+    pipeline = app.state.pipeline
     if telegram_app is None or not channel:
         return
+    started = time.monotonic()
 
     async def send() -> bool:
-        audio = None
-        ref = await cached_voice_note(pipeline, run.commune_code, timeout=2.0)
-        if ref is not None and pipeline.audio_store is not None:
-            audio = await pipeline.audio_store.get(ref.uri)
-        elif run.audio_url and run.audio_url.startswith("https://"):
-            audio = run.audio_url
+        audio = await _resolve_followup_audio(pipeline, run)
         if audio is None:
             return False
         name = run.commune_name_en or run.commune_code
@@ -165,8 +224,21 @@ async def _send_audio_followup(request: Request, run: AgentRun) -> None:
     except Exception as exc:  # noqa: BLE001 - the text post already succeeded
         log_event(log, "WATCH_AUDIO_FOLLOWUP_FAILED", run_id=run.id, error=type(exc).__name__)
         return
-    if sent:
-        log_event(log, "WATCH_AUDIO_FOLLOWUP_SENT", run_id=run.id, commune=run.commune_code)
+    if not sent:
+        log_event(log, "WATCH_AUDIO_FOLLOWUP_SKIPPED", run_id=run.id, commune=run.commune_code)
+        return
+    sent_at = datetime.now(timezone.utc)
+    try:
+        await app.state.repo.update_agent_run(run.model_copy(update={"audio_sent_at": sent_at}))
+    except Exception as exc:  # noqa: BLE001 - the voice note itself was delivered
+        log_event(log, "WATCH_AUDIO_STAMP_FAILED", run_id=run.id, error=type(exc).__name__)
+    log_event(
+        log,
+        "WATCH_AUDIO_FOLLOWUP_SENT",
+        run_id=run.id,
+        commune=run.commune_code,
+        elapsed_ms=int((time.monotonic() - started) * 1000),
+    )
 
 
 @router.get("/runs")
@@ -197,7 +269,9 @@ async def create_run(request: Request, body: WatchRequest) -> dict:
 
 
 @router.post("/runs/{run_id}/approve")
-async def approve_run(request: Request, run_id: str, body: ApproveRequest) -> dict:
+async def approve_run(
+    request: Request, run_id: str, body: ApproveRequest, background_tasks: BackgroundTasks
+) -> dict:
     identity = await _require_officer(request)
     repo = request.app.state.repo
     existing: AgentRun | None = await repo.get_agent_run(run_id)
@@ -261,45 +335,52 @@ async def approve_run(request: Request, run_id: str, body: ApproveRequest) -> di
     cap_xml, cap_valid, cap_identifier = await _build_cap(
         request, claimed, khmer, english, identity.label, now
     )
-    chain = await _audited_runs(repo)
-    prev_hash = chain[-1].audit_hash if chain else GENESIS_HASH
-    evidence_hash = claimed.evidence_hash or compute_evidence_hash(
-        claimed.commune_code,
-        await repo.get_commune_risk(claimed.commune_code),
-        tool_calls=claimed.tool_calls,
-    )
-    audit = build_approval_audit(
-        run_id=claimed.id,
-        commune_code=claimed.commune_code,
-        tier=claimed.current_tier.value,
-        approved_by=identity.label,
-        approved_at=now,
-        draft_khmer=khmer,
-        evidence_hash=evidence_hash,
-        prev_hash=prev_hash,
-        cap_xml=cap_xml,
-    )
-    published = claimed.model_copy(
-        update={
-            "status": AgentRunStatus.PUBLISHED,
-            "draft_khmer": khmer,
-            "draft_english": english or None,
-            "approved_at": now,
-            "approved_by": identity.label,
-            "published_at": now,
-            "published_message_id": result.get("message_id"),
-            "published_text": text,
-            "error": None,
-            "cap_xml": cap_xml,
-            "cap_valid": cap_valid,
-            "cap_identifier": cap_identifier,
-            "evidence_hash": evidence_hash,
-            "prev_audit_hash": prev_hash,
-            "audit_hash": audit.record_hash,
-        }
-    )
-    await repo.update_agent_run(published)
-    await _send_audio_followup(request, published)
+    evidence_hash = claimed.evidence_hash
+    if not evidence_hash:
+        commune = request.app.state.pipeline.gazetteer.get(claimed.commune_code)
+        evidence_hash = compute_evidence_hash(
+            claimed.commune_code,
+            await _frozen_risk(repo, claimed, commune, now),
+            tool_calls=claimed.tool_calls,
+        )
+
+    def finalize(prev_hash: str) -> AgentRun:
+        # Stamped under the audit lock so chain order (approved_at, id) == link order.
+        approved_at = max(now, datetime.now(timezone.utc))
+        audit = build_approval_audit(
+            run_id=claimed.id,
+            commune_code=claimed.commune_code,
+            tier=claimed.current_tier.value,
+            approved_by=identity.label,
+            approved_at=approved_at,
+            draft_khmer=khmer,
+            evidence_hash=evidence_hash,
+            prev_hash=prev_hash,
+            cap_xml=cap_xml,
+        )
+        return claimed.model_copy(
+            update={
+                "status": AgentRunStatus.PUBLISHED,
+                "draft_khmer": khmer,
+                "draft_english": english or None,
+                "approved_at": approved_at,
+                "approved_by": identity.label,
+                "published_at": approved_at,
+                "published_message_id": result.get("message_id"),
+                "published_text": text,
+                "error": None,
+                "cap_xml": cap_xml,
+                "cap_valid": cap_valid,
+                "cap_identifier": cap_identifier,
+                "evidence_hash": evidence_hash,
+                "prev_audit_hash": prev_hash,
+                "audit_hash": audit.record_hash,
+            }
+        )
+
+    # Head read + persist under one lock/transaction: concurrent approvals cannot fork.
+    published = await repo.publish_agent_run_audited(claimed, finalize)
+    background_tasks.add_task(_send_audio_followup, request.app, published)
     log_event(
         log,
         "WATCH_RUN_PUBLISHED",
@@ -308,7 +389,7 @@ async def approve_run(request: Request, run_id: str, body: ApproveRequest) -> di
         approved_by=identity.label,
         message_id=published.published_message_id,
         cap_valid=cap_valid,
-        audit_hash=audit.record_hash[:12],
+        audit_hash=(published.audit_hash or "")[:12],
     )
     return {"run": published.model_dump(mode="json")}
 
@@ -369,16 +450,116 @@ async def get_audit_chain(request: Request) -> dict:
     }
 
 
+async def _discover_channel(telegram_app, channel: str) -> dict | None:
+    """Public username / invite link / title for a channel via Bot API getChat."""
+
+    async def get_chat(chat_id: str):
+        return await asyncio.wait_for(
+            telegram_app.bot.get_chat(chat_id=chat_id), timeout=CHANNEL_LOOKUP_TIMEOUT_S
+        )
+
+    try:
+        chat = await get_chat(channel)
+    except Exception as exc:  # noqa: BLE001 - join metadata is optional
+        # Telegram UIs show channel ids without the Bot API "-100" prefix.
+        if not channel.isdigit():
+            log_event(log, "WATCH_CHANNEL_LOOKUP_FAILED", error=type(exc).__name__)
+            return None
+        try:
+            chat = await get_chat(f"-100{channel}")
+        except Exception as exc2:  # noqa: BLE001
+            log_event(log, "WATCH_CHANNEL_LOOKUP_FAILED", error=type(exc2).__name__)
+            return None
+    return {
+        "username": getattr(chat, "username", None),
+        "invite_link": getattr(chat, "invite_link", None),
+        "title": getattr(chat, "title", None),
+    }
+
+
 @router.get("/channel-info")
 async def channel_info(request: Request) -> dict:
-    """Public join metadata only (no tokens): powers the judge-phone QR."""
+    """Public join metadata only (no tokens): powers the judge-phone QR.
+
+    Numeric channel ids have no public handle, so the join link / label are
+    discovered once via getChat and cached (5 min, 30 s after a failure).
+    """
     settings = request.app.state.settings
     channel = (settings.telegram_broadcast_channel_id or "").strip()
-    join_url = settings.telegram_channel_invite_url or (
-        f"https://t.me/{channel.lstrip('@')}" if channel.startswith("@") else None
-    )
+    join_url = settings.telegram_channel_invite_url
+    channel_label = channel if channel.startswith("@") else None
+    if not join_url and channel.startswith("@"):
+        join_url = f"https://t.me/{channel.lstrip('@')}"
+
+    if channel and (not join_url or not channel_label):
+        state = request.app.state
+        cache: dict[str, tuple[float, dict]] = getattr(state, "_channel_info_cache", None) or {}
+        state._channel_info_cache = cache
+        cached = cache.get(channel)
+        now = time.monotonic()
+        if cached is not None and cached[0] > now:
+            discovered = cached[1]
+        else:
+            discovered = {}
+            telegram_app = getattr(state, "telegram_app", None)
+            info = await _discover_channel(telegram_app, channel) if telegram_app else None
+            if info:
+                if info["username"]:
+                    discovered = {
+                        "join_url": f"https://t.me/{info['username']}",
+                        "channel_label": f"@{info['username']}",
+                    }
+                elif info["invite_link"]:
+                    discovered = {"join_url": info["invite_link"], "channel_label": info["title"]}
+                elif info["title"]:
+                    discovered = {"channel_label": info["title"]}
+            ttl = CHANNEL_INFO_TTL_S if info else CHANNEL_INFO_FAILURE_TTL_S
+            cache[channel] = (now + ttl, discovered)
+        join_url = join_url or discovered.get("join_url")
+        channel_label = channel_label or discovered.get("channel_label")
+
     return {
         "configured": bool(channel),
-        "channel_label": channel if channel.startswith("@") else None,
+        "channel_label": channel_label,
         "join_url": join_url,
     }
+
+
+def _public_base_url(request: Request) -> str:
+    settings = request.app.state.settings
+    return (getattr(settings, "public_base_url", None) or str(request.base_url)).rstrip("/")
+
+
+@cap_router.get("/feed.xml")
+async def cap_feed(request: Request) -> Response:
+    """Public Atom 1.0 index of officer-approved CAP 1.2 alerts."""
+    runs = await request.app.state.repo.list_agent_runs(
+        status=AgentRunStatus.PUBLISHED.value, limit=CAP_FEED_LIMIT
+    )
+    base_url = _public_base_url(request)
+    xml = build_cap_atom_feed(runs, base_url=base_url, feed_url=f"{base_url}/api/v1/cap/feed.xml")
+    return Response(content=xml, media_type="application/atom+xml; charset=utf-8")
+
+
+@cap_router.get("/{identifier}.xml")
+async def cap_alert(request: Request, identifier: str) -> Response:
+    """Public CAP 1.2 XML of one published alert (never pending drafts)."""
+    runs = await request.app.state.repo.list_agent_runs(
+        status=AgentRunStatus.PUBLISHED.value, limit=CAP_LOOKUP_LIMIT
+    )
+    run = next(
+        (
+            r for r in runs
+            if r.status is AgentRunStatus.PUBLISHED
+            and r.cap_xml
+            and identifier in (r.cap_identifier, r.id)
+        ),
+        None,
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail="CAP alert not found")
+    return Response(
+        content=run.cap_xml,
+        media_type="application/cap+xml; charset=utf-8",
+        headers={"X-CAP-Valid": "true" if run.cap_valid else "false"},
+    )

@@ -210,6 +210,7 @@ def create_app(
     app.include_router(telegram.router)
     app.include_router(officer.router)
     app.include_router(watch.router)
+    app.include_router(watch.cap_router)
     app.include_router(scenarios.router)
 
     if not app_settings.is_production:
