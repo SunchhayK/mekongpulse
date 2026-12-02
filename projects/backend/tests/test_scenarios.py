@@ -95,3 +95,58 @@ async def test_harvest_triage_csv(scenario_client):
     rows = list(csv.reader(io.StringIO(resp.text)))
     assert rows[0][:2] == ["rank", "commune_code"]
     assert 1 < len(rows) <= 4
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"station_deltas_m": {"Kratie": 10.5}},
+        {"station_deltas_m": {"Kratie": -5.5}},
+        {"province_rain_deltas_mm": {"Kandal": 500.1}},
+        {"province_rain_deltas_mm": {"Kandal": -1}},
+        {"station_deltas_m": {f"s{i}": 0.1 for i in range(16)}},
+        {"province_rain_deltas_mm": {f"p{i}": 1 for i in range(26)}},
+    ],
+)
+async def test_out_of_bounds_overrides_are_422(scenario_client, payload):
+    resp = await scenario_client.post("/api/v1/scenarios/simulate", json=payload)
+    assert resp.status_code == 422
+
+
+async def test_bound_edges_are_accepted(scenario_client):
+    resp = await scenario_client.post(
+        "/api/v1/scenarios/simulate",
+        json={"station_deltas_m": {"Kratie": 10.0}, "province_rain_deltas_mm": {"Kandal": 500}},
+    )
+    assert resp.status_code == 200
+
+
+async def test_zero_delta_matches_calibrated_sync(repo, make_pipeline, make_app):
+    from collections import Counter
+    from datetime import datetime, timezone
+
+    from mekong_shared.models import CommuneCalibration
+
+    pipeline = make_pipeline(repo, healthy_handlers(), weather_payload(0.0))
+    await pipeline.sync()
+    uncalibrated = Counter(r.tier.value for r in await repo.risk_map())
+    now = datetime.now(timezone.utc)
+    for commune in pipeline.gazetteer.all_communes():
+        await repo.save_commune_calibration(
+            CommuneCalibration(
+                commune_code=commune.code,
+                levee_margin_m=50.0,
+                lead_time_multiplier=2.0,
+                updated_at=now,
+            )
+        )
+    await pipeline.sync()
+    calibrated = Counter(r.tier.value for r in await repo.risk_map())
+    assert calibrated != uncalibrated  # calibrations actually change tiers
+
+    app = make_app(repository=repo, pipeline=pipeline)
+    async with running_client(app) as client:
+        body = (await client.post("/api/v1/scenarios/simulate", json={})).json()
+    counts = {tier: n for tier, n in body["baseline_counts"].items() if n}
+    assert counts == dict(calibrated)
+    assert body["scenario_counts"] == body["baseline_counts"]

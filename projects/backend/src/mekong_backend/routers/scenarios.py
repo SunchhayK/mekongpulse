@@ -6,6 +6,8 @@ Both re-use the production rule engine (`SpatialRiskClassifier` +
 
 from __future__ import annotations
 
+import math
+
 from fastapi import APIRouter, HTTPException, Request, Response
 from mekong_shared.models import CropStage, CropType, RiskTier
 from mekong_shared.scenario import (
@@ -13,12 +15,29 @@ from mekong_shared.scenario import (
     harvest_triage_to_csv,
     simulate_basin_scenario,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..deps import client_ip_for, get_endpoint_limiter
 from ..problems import problem
 
 router = APIRouter(prefix="/api/v1", tags=["scenarios"])
+
+MAX_STATION_DELTAS = 15
+STATION_DELTA_BOUNDS_M = (-5.0, 10.0)
+MAX_RAIN_DELTAS = 25
+RAIN_DELTA_BOUNDS_MM = (0.0, 500.0)
+
+
+def _check_deltas(
+    values: dict[str, float], *, max_entries: int, bounds: tuple[float, float], unit: str
+) -> dict[str, float]:
+    if len(values) > max_entries:
+        raise ValueError(f"at most {max_entries} overrides allowed")
+    low, high = bounds
+    for key, value in values.items():
+        if not math.isfinite(value) or not low <= value <= high:
+            raise ValueError(f"{key}: delta must be between {low} and {high} {unit}")
+    return values
 
 
 class ScenarioRequest(BaseModel):
@@ -26,12 +45,27 @@ class ScenarioRequest(BaseModel):
     province_rain_deltas_mm: dict[str, float] = Field(default_factory=dict)
     crop_stage: CropStage = CropStage.RIPENING
 
+    @field_validator("station_deltas_m")
+    @classmethod
+    def _station_bounds(cls, value: dict[str, float]) -> dict[str, float]:
+        return _check_deltas(
+            value, max_entries=MAX_STATION_DELTAS, bounds=STATION_DELTA_BOUNDS_M, unit="m"
+        )
+
+    @field_validator("province_rain_deltas_mm")
+    @classmethod
+    def _rain_bounds(cls, value: dict[str, float]) -> dict[str, float]:
+        return _check_deltas(
+            value, max_entries=MAX_RAIN_DELTAS, bounds=RAIN_DELTA_BOUNDS_MM, unit="mm"
+        )
+
 
 @router.post("/scenarios/simulate", response_model=None)
 async def simulate(request: Request, body: ScenarioRequest):
     settings = request.app.state.settings
     limiter = get_endpoint_limiter(request)
-    limit = getattr(settings, "assess_rate_limit_per_min", 30)
+    # Cheap deterministic compute; generous so a shared venue Wi-Fi IP is not throttled.
+    limit = max(getattr(settings, "assess_rate_limit_per_min", 30) * 4, 120)
     if not await limiter.allow(
         "scenario_simulate", client_ip_for(request), limit=limit, window_seconds=60
     ):
@@ -43,7 +77,10 @@ async def simulate(request: Request, body: ScenarioRequest):
             trace_id=getattr(request.state, "trace_id", None),
             headers={"Retry-After": "60"},
         )
-    communes, stations, weather, forecasts = await request.app.state.pipeline.basin_inputs()
+    pipeline = request.app.state.pipeline
+    communes, stations, weather, forecasts, calibrations = (
+        await pipeline.basin_inputs_with_calibrations()
+    )
     try:
         result = simulate_basin_scenario(
             communes,
@@ -53,6 +90,7 @@ async def simulate(request: Request, body: ScenarioRequest):
             station_deltas_m=body.station_deltas_m,
             province_rain_deltas_mm=body.province_rain_deltas_mm,
             crop_stage=body.crop_stage,
+            calibrations_by_commune=calibrations,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

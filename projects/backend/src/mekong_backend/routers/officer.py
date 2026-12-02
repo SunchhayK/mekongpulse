@@ -322,6 +322,8 @@ async def advisor(request: Request, body: AdvisorRequest) -> dict:
         "actions": _actions(outcome.calls),
         # Deterministic post-check: true when an unverified risk claim was replaced.
         "grounding_guard": {"fired": outcome.guard_fired, "reason": outcome.guard_reason},
+        # {"request": {...}, "result": {...}} when simulate_basin_scenario ran, else null.
+        "scenario": outcome.scenario,
     }
 
 

@@ -199,3 +199,32 @@ async def test_session_bearer_authorizes_advisor(
     assert response.status_code == 200
     assert captured["authorized"] is True
 
+
+
+async def test_advisor_surfaces_scenario_payload(client, monkeypatch):
+    scenario = {
+        "request": {"station_deltas_m": {"014901": 2.0}},
+        "result": {"escalated_count": 12, "scenario_counts": {"DANGER": 3}},
+    }
+
+    async def fake_answer_detailed(tools, history, user_text, settings, **kwargs):
+        return AdvisorOutcome(
+            text="What-if summary",
+            calls=[AdvisorCall("simulate_basin_scenario", {}, "ok", "escalated=12")],
+            scenario=scenario,
+        )
+
+    monkeypatch.setattr(officer, "answer_detailed", fake_answer_detailed)
+    resp = await client.post("/api/v1/advisor", json={"message": "what if Kratie +2m?"})
+    assert resp.status_code == 200
+    assert resp.json()["scenario"] == scenario
+
+
+async def test_advisor_scenario_is_null_without_simulation(client, monkeypatch):
+    async def fake_answer_detailed(tools, history, user_text, settings, **kwargs):
+        return AdvisorOutcome(text="ok", calls=[])
+
+    monkeypatch.setattr(officer, "answer_detailed", fake_answer_detailed)
+    resp = await client.post("/api/v1/advisor", json={"message": "hi"})
+    assert resp.status_code == 200
+    assert resp.json()["scenario"] is None
