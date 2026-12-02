@@ -1,0 +1,214 @@
+{
+  "window": [
+    "2026-06-01",
+    "2026-10-31"
+  ],
+  "mode": "river_plus_rain_decoupled_flash",
+  "decouple_pluvial": "flash",
+  "note": "Replayed with Open-Meteo Historical Archive daily precipitation (precipitation_sum) and hourly soil moisture (0-7cm, 7-28cm) for the 20 provinces covering the FFW-mapped communes. Forward 48h ([day, day+1]) and 7d ([day, day+6]) precipitation sums and daily peaks are computed from realized archive rainfall, mimicking a perfect-foresight 48h/7d forecast as production WeatherSnapshot expects (an upper bound on forecast-driven rain skill relative to operational NWP forecasts). EXPERIMENT: production rules wrapped by PluvialDecoupledClassifier (mode=flash); risk.py itself is unchanged.",
+  "levels_file": "/tmp/ffw_levels.csv",
+  "weather_source": {
+    "api": "https://archive-api.open-meteo.com/v1/archive",
+    "archive_range": [
+      "2026-05-24",
+      "2026-11-08"
+    ],
+    "timezone": "Asia/Phnom_Penh",
+    "provinces_fetched": 20,
+    "province_codes": [
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "16",
+      "18",
+      "19",
+      "20",
+      "21",
+      "22",
+      "23",
+      "25"
+    ]
+  },
+  "stations_with_data": [
+    "014501",
+    "014901",
+    "019802",
+    "019806",
+    "020102",
+    "033401",
+    "033402"
+  ],
+  "communes_in_gazetteer": 1661,
+  "communes_replayed": 1157,
+  "commune_days": 173550,
+  "commune_days_by_tier": {
+    "NORMAL": 132252,
+    "ADVISORY": 36701,
+    "WARNING": 962,
+    "DANGER": 3635
+  },
+  "station_peak": {
+    "014501": {
+      "name": "Stung Treng",
+      "days": 150,
+      "peak_m": 10.86,
+      "peak_day": "2026-08-22",
+      "alarm_m": 10.7,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 3
+    },
+    "014901": {
+      "name": "Kratie",
+      "days": 150,
+      "peak_m": 21.88,
+      "peak_day": "2026-08-23",
+      "alarm_m": 22.0,
+      "flood_m": 23.0,
+      "days_at_or_above_alarm": 0
+    },
+    "019802": {
+      "name": "Kompong Cham",
+      "days": 150,
+      "peak_m": 14.89,
+      "peak_day": "2026-09-13",
+      "alarm_m": 15.2,
+      "flood_m": 16.2,
+      "days_at_or_above_alarm": 0
+    },
+    "019806": {
+      "name": "Neak Luong",
+      "days": 150,
+      "peak_m": 6.26,
+      "peak_day": "2026-09-14",
+      "alarm_m": 7.5,
+      "flood_m": 8.0,
+      "days_at_or_above_alarm": 0
+    },
+    "020102": {
+      "name": "Prek Kdam",
+      "days": 150,
+      "peak_m": 7.63,
+      "peak_day": "2026-09-24",
+      "alarm_m": 9.5,
+      "flood_m": 10.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033401": {
+      "name": "Chaktomuk",
+      "days": 150,
+      "peak_m": 8.85,
+      "peak_day": "2026-09-13",
+      "alarm_m": 10.5,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033402": {
+      "name": "Koh Khel",
+      "days": 150,
+      "peak_m": 7.55,
+      "peak_day": "2026-08-25",
+      "alarm_m": 7.9,
+      "flood_m": 8.4,
+      "days_at_or_above_alarm": 0
+    }
+  },
+  "communes_ever_at_or_above": {
+    "WARNING": 283,
+    "DANGER": 100
+  },
+  "truth_file": "../../docs/evidence/backtest-runs/truth-sentinel1-fao-exceptional-2026.csv",
+  "truth_communes_in_window": 328,
+  "scores": {
+    "ADVISORY": {
+      "min_tier": "ADVISORY",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 249,
+      "misses": 79,
+      "warned_communes": 1157,
+      "false_alarms": 829,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.7591,
+      "false_alarm_ratio": 0.7165,
+      "false_alarm_rate": 1.0,
+      "median_lead_days": 12.0,
+      "truth_not_replayed": 0,
+      "precision": 0.2152,
+      "spatial_precision": 0.2792,
+      "csi": 0.2152,
+      "f1": 0.3354,
+      "confirmation_split": {
+        "early_warning_pre_flood": 249,
+        "post_onset_confirmed_observed": 74,
+        "early_outside_window": 5
+      }
+    },
+    "WARNING": {
+      "min_tier": "WARNING",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 32,
+      "misses": 296,
+      "warned_communes": 283,
+      "false_alarms": 170,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.0976,
+      "false_alarm_ratio": 0.6007,
+      "false_alarm_rate": 0.2051,
+      "median_lead_days": 8.0,
+      "truth_not_replayed": 0,
+      "precision": 0.1131,
+      "spatial_precision": 0.3781,
+      "csi": 0.0643,
+      "f1": 0.1047,
+      "confirmation_split": {
+        "early_warning_pre_flood": 32,
+        "post_onset_confirmed_observed": 75,
+        "early_outside_window": 6
+      }
+    },
+    "DANGER": {
+      "min_tier": "DANGER",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 28,
+      "misses": 300,
+      "warned_communes": 100,
+      "false_alarms": 25,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.0854,
+      "false_alarm_ratio": 0.25,
+      "false_alarm_rate": 0.0302,
+      "median_lead_days": 10.0,
+      "truth_not_replayed": 0,
+      "precision": 0.28,
+      "spatial_precision": 0.75,
+      "csi": 0.0793,
+      "f1": 0.1308,
+      "confirmation_split": {
+        "early_warning_pre_flood": 28,
+        "post_onset_confirmed_observed": 47,
+        "early_outside_window": 0
+      }
+    }
+  },
+  "verification_py": {
+    "precision": 1.0,
+    "recall": 0.0762,
+    "true_positives": 25,
+    "false_positives_from_no_water_reports": 0,
+    "false_negatives": 303
+  }
+}

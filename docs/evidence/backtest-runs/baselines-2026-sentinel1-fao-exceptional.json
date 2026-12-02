@@ -1,0 +1,167 @@
+{
+  "window": [
+    "2026-06-01",
+    "2026-10-31"
+  ],
+  "levels_file": "/tmp/ffw_levels.csv",
+  "truth_file": "../../docs/evidence/backtest-runs/truth-sentinel1-fao-exceptional-2026.csv",
+  "truth_communes_in_window": 328,
+  "max_lead_days": 14,
+  "baseline_definitions": {
+    "raw_mrc_alarm": "WARNING on days the nearest gauge daily level >= alarm_stage_m; no elevation, rise-rate, rain or watershed rules",
+    "seasonal_calendar": "WARNING for every river-watershed commune (non-coastal, <= 80 km from gauge) on every day 08-01..09-30",
+    "persistence": "WARNING on day d if any commune in the same province had a SAR onset f with f < d <= f + 12; truth strictly before d only"
+  },
+  "scores": {
+    "mekongpulse_advisory": {
+      "min_tier": "ADVISORY",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 238,
+      "misses": 90,
+      "warned_communes": 928,
+      "false_alarms": 618,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.7256,
+      "false_alarm_ratio": 0.6659,
+      "false_alarm_rate": 0.7455,
+      "median_lead_days": 12.0,
+      "truth_not_replayed": 0,
+      "precision": 0.2565,
+      "spatial_precision": 0.3297,
+      "csi": 0.2516,
+      "f1": 0.379,
+      "confirmation_split": {
+        "early_warning_pre_flood": 238,
+        "post_onset_confirmed_observed": 68,
+        "early_outside_window": 4
+      }
+    },
+    "mekongpulse_warning": {
+      "min_tier": "WARNING",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 28,
+      "misses": 300,
+      "warned_communes": 159,
+      "false_alarms": 77,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.0854,
+      "false_alarm_ratio": 0.4843,
+      "false_alarm_rate": 0.0929,
+      "median_lead_days": 10.0,
+      "truth_not_replayed": 0,
+      "precision": 0.1761,
+      "spatial_precision": 0.5031,
+      "csi": 0.0691,
+      "f1": 0.115,
+      "confirmation_split": {
+        "early_warning_pre_flood": 28,
+        "post_onset_confirmed_observed": 52,
+        "early_outside_window": 2
+      }
+    },
+    "mekongpulse_danger": {
+      "min_tier": "DANGER",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 28,
+      "misses": 300,
+      "warned_communes": 100,
+      "false_alarms": 25,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.0854,
+      "false_alarm_ratio": 0.25,
+      "false_alarm_rate": 0.0302,
+      "median_lead_days": 10.0,
+      "truth_not_replayed": 0,
+      "precision": 0.28,
+      "spatial_precision": 0.75,
+      "csi": 0.0793,
+      "f1": 0.1308,
+      "confirmation_split": {
+        "early_warning_pre_flood": 28,
+        "post_onset_confirmed_observed": 47,
+        "early_outside_window": 0
+      }
+    },
+    "raw_mrc_alarm": {
+      "min_tier": "WARNING",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 0,
+      "misses": 328,
+      "warned_communes": 82,
+      "false_alarms": 82,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.0,
+      "false_alarm_ratio": 1.0,
+      "false_alarm_rate": 0.0989,
+      "median_lead_days": null,
+      "truth_not_replayed": 0,
+      "precision": 0.0,
+      "spatial_precision": 0.0,
+      "csi": 0.0,
+      "f1": 0.0,
+      "confirmation_split": {
+        "early_warning_pre_flood": 0,
+        "post_onset_confirmed_observed": 0,
+        "early_outside_window": 0
+      }
+    },
+    "seasonal_calendar": {
+      "min_tier": "WARNING",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 255,
+      "misses": 73,
+      "warned_communes": 928,
+      "false_alarms": 618,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.7774,
+      "false_alarm_ratio": 0.6659,
+      "false_alarm_rate": 0.7455,
+      "median_lead_days": 14.0,
+      "truth_not_replayed": 0,
+      "precision": 0.2748,
+      "spatial_precision": 0.3297,
+      "csi": 0.2696,
+      "f1": 0.4061,
+      "confirmation_split": {
+        "early_warning_pre_flood": 255,
+        "post_onset_confirmed_observed": 51,
+        "early_outside_window": 4
+      }
+    },
+    "persistence": {
+      "min_tier": "WARNING",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 328,
+      "hits": 265,
+      "misses": 63,
+      "warned_communes": 936,
+      "false_alarms": 608,
+      "non_flooded_replayed": 829,
+      "hit_rate": 0.8079,
+      "false_alarm_ratio": 0.6496,
+      "false_alarm_rate": 0.7334,
+      "median_lead_days": 14.0,
+      "truth_not_replayed": 0,
+      "precision": 0.2831,
+      "spatial_precision": 0.3504,
+      "csi": 0.2831,
+      "f1": 0.4193,
+      "confirmation_split": {
+        "early_warning_pre_flood": 265,
+        "post_onset_confirmed_observed": 63,
+        "early_outside_window": 0
+      }
+    }
+  }
+}

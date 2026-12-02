@@ -19,6 +19,14 @@ Example (run from `projects/shared` so `mekong_shared` is importable):
       --cache /tmp/openmeteo_archive_2026.json \
       --truth ../../docs/evidence/backtest-runs/truth-sentinel1-2026.csv \
       --json ../../docs/evidence/backtest-runs/scored-2026-sentinel1-river-rain.json
+
+Controlled experiment (`--decouple-pluvial`, script-only, risk.py untouched):
+wraps the production classifier and lifts a commune to at least WARNING when
+the pluvial rule that risk.py gates on `river_near_1_5m` would fire anyway:
+  flash     forward-7d max 24h rain >= RAIN_FLASH_24H_MM (80 mm)
+  flash_7d  flash, or 7d rain >= RAIN_HEAVY_7D_MM (x0.85 when saturated)
+This measures what removing the river-proximity gate would do before anyone
+changes risk.py.
 """
 
 from __future__ import annotations
@@ -44,7 +52,19 @@ from mekong_shared.backtest import (
     to_verification_inputs,
 )
 from mekong_shared.config import PROJECTS_ROOT
-from mekong_shared.models import DailyWeatherPoint, RiskTier, WeatherSnapshot
+from mekong_shared.models import (
+    CommuneRisk,
+    DailyWeatherPoint,
+    RiskTier,
+    WeatherSnapshot,
+)
+from mekong_shared.risk import (
+    RAIN_FLASH_24H_MM,
+    RAIN_HEAVY_7D_MM,
+    SATURATED_RAIN_MULTIPLIER,
+    SpatialRiskClassifier,
+    _is_saturated_catchment,
+)
 from mekong_shared.spatial import Gazetteer
 from mekong_shared.stations import load_stations
 from mekong_shared.verification import compute_verification_summary
@@ -59,6 +79,35 @@ DEFAULT_CACHE_PATH = Path(
     "/Users/ruined/.gemini/antigravity-cli/brain/"
     "057e6ece-4030-48d8-8001-32c815c5b7af/scratch/openmeteo_archive_2026.json"
 )
+
+
+DECOUPLE_MODES = ("flash", "flash_7d")
+
+
+class PluvialDecoupledClassifier(SpatialRiskClassifier):
+    """Experimental: escalate pluvial triggers to WARNING without `river_near_1_5m`."""
+
+    def __init__(self, mode: str) -> None:
+        if mode not in DECOUPLE_MODES:
+            raise ValueError(f"unknown decouple mode {mode!r}")
+        self.mode = mode
+
+    def classify(self, commune, station, weather, **kwargs) -> CommuneRisk:  # type: ignore[override]
+        risk = super().classify(commune, station, weather, **kwargs)
+        if weather is None or risk.tier.at_least(RiskTier.WARNING):
+            return risk
+        max24_7d = (
+            weather.max_rain_24h_7d_mm
+            if weather.max_rain_24h_7d_mm is not None
+            else weather.max_rain_24h_mm
+        )
+        fire = max24_7d is not None and max24_7d >= RAIN_FLASH_24H_MM
+        if not fire and self.mode == "flash_7d" and weather.precipitation_7d_mm is not None:
+            mult = SATURATED_RAIN_MULTIPLIER if _is_saturated_catchment(weather) else 1.0
+            fire = weather.precipitation_7d_mm >= RAIN_HEAVY_7D_MM * mult
+        if not fire:
+            return risk
+        return risk.model_copy(update={"tier": RiskTier.WARNING})
 
 
 def _read_levels(path: Path) -> dict[str, dict[date, float]]:
@@ -268,10 +317,14 @@ def build_report(
     province_codes: list[str],
     truth_path: str | None,
     max_lead_days: int,
+    decouple_pluvial: str | None = None,
 ) -> dict[str, Any]:
     report: dict[str, Any] = {
         "window": [start.isoformat(), end.isoformat()],
-        "mode": "river_plus_rain",
+        "mode": (
+            f"river_plus_rain_decoupled_{decouple_pluvial}" if decouple_pluvial else "river_plus_rain"
+        ),
+        "decouple_pluvial": decouple_pluvial,
         "note": (
             "Replayed with Open-Meteo Historical Archive daily precipitation "
             "(precipitation_sum) and hourly soil moisture (0-7cm, 7-28cm) for the "
@@ -280,8 +333,13 @@ def build_report(
             "and daily peaks are computed from realized archive rainfall, mimicking "
             "a perfect-foresight 48h/7d forecast as production WeatherSnapshot "
             "expects (an upper bound on forecast-driven rain skill relative to "
-            "operational NWP forecasts). Production SpatialRiskClassifier rules "
-            "were scored unmodified."
+            "operational NWP forecasts). "
+            + (
+                "EXPERIMENT: production rules wrapped by PluvialDecoupledClassifier "
+                f"(mode={decouple_pluvial}); risk.py itself is unchanged."
+                if decouple_pluvial
+                else "Production SpatialRiskClassifier rules were scored unmodified."
+            )
         ),
         "levels_file": levels_path,
         "weather_source": {
@@ -364,6 +422,12 @@ def main(argv: list[str] | None = None) -> None:
         default=[],
         help="Output JSON path (may be repeated; pair 1:1 with --truth)",
     )
+    parser.add_argument(
+        "--decouple-pluvial",
+        choices=DECOUPLE_MODES,
+        default=None,
+        help="Experimental: escalate pluvial rules to WARNING without river_near_1_5m",
+    )
     args = parser.parse_args(argv)
 
     start = date.fromisoformat(args.start)
@@ -402,6 +466,7 @@ def main(argv: list[str] | None = None) -> None:
         levels,
         start=start,
         end=end,
+        classifier=PluvialDecoupledClassifier(args.decouple_pluvial) if args.decouple_pluvial else None,
         weather_by_province_day=weather_by_province_day,
     )
 
@@ -422,6 +487,7 @@ def main(argv: list[str] | None = None) -> None:
             province_codes=sorted(province_coords),
             truth_path=truth_path,
             max_lead_days=args.max_lead_days,
+            decouple_pluvial=args.decouple_pluvial,
         )
         text = json.dumps(report, indent=2, ensure_ascii=False)
         if outputs:

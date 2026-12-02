@@ -11,12 +11,20 @@ Subcommands (run from projects/shared so `mekong_shared` is importable):
   run           Replay a levels CSV day by day through SpatialRiskClassifier
                 and, when a ground-truth CSV is given, score hit rate,
                 false-alarm ratio/rate and median lead time per tier.
+  compare-baselines
+                Score MekongPulse against three pre-registered baselines
+                (raw MRC alarm stage, Aug-Sep seasonal calendar, province
+                SAR persistence) over the same communes and truth.
 
 Examples:
   cd projects/shared
   uv run python ../scripts/backtest.py fetch-ffw --years 2022 2026 --out /tmp/ffw_levels.csv
   uv run python ../scripts/backtest.py run --levels /tmp/ffw_levels.csv \
       --start 2026-09-01 --end 2026-10-31 --truth ../data/backtest/truth.csv --json /tmp/bt.json
+  uv run python ../scripts/backtest.py compare-baselines --levels /tmp/ffw_levels.csv \
+      --start 2026-06-01 --end 2026-10-31 \
+      --truth ../../docs/evidence/backtest-runs/truth-sentinel1-2026.csv \
+      --json ../../docs/evidence/backtest-runs/baselines-2026-sentinel1.json
 
 CSV formats:
   levels: station_id,date,level_m,source         (date = local ICT day)
@@ -39,6 +47,7 @@ from pathlib import Path
 from mekong_shared.backtest import (
     ICT,
     GroundTruthFlood,
+    compare_baselines,
     parse_ffw_wet_series,
     replay_daily_levels,
     score_all_tiers,
@@ -46,7 +55,11 @@ from mekong_shared.backtest import (
 )
 from mekong_shared.config import PROJECTS_ROOT
 from mekong_shared.models import RiskTier
-from mekong_shared.risk import ELEVATION_ESCALATION_ALARM_MARGIN_M, SpatialRiskClassifier
+from mekong_shared.risk import (
+    ELEVATION_ESCALATION_ALARM_MARGIN_M,
+    SpatialRiskClassifier,
+    _in_river_watershed,
+)
 from mekong_shared.spatial import Gazetteer
 from mekong_shared.stations import load_stations
 from mekong_shared.verification import compute_verification_summary
@@ -201,6 +214,50 @@ def cmd_run(args: argparse.Namespace) -> None:
         Path(args.json).write_text(text + "\n", encoding="utf-8")
 
 
+def cmd_compare_baselines(args: argparse.Namespace) -> None:
+    start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
+    levels = _read_levels(Path(args.levels))
+    stations = load_stations(str(DATA_DIR))
+    communes = Gazetteer(DATA_DIR).all_communes()
+    daily = replay_daily_levels(communes, stations, levels, start=start, end=end)
+    truth = [t for t in _read_truth(Path(args.truth)) if start <= t.flood_date <= end]
+    # Seasonal calendar fires on the river-stage domain risk.py uses
+    # (non-coastal, within 80 km of the gauge).
+    active_codes = {c.code for c in communes if _in_river_watershed(c)}
+    scores = compare_baselines(
+        daily,
+        communes,
+        truth,
+        levels,
+        stations,
+        start_date=start,
+        end_date=end,
+        max_lead_days=args.max_lead_days,
+        active_codes=active_codes,
+        persistence_window_days=args.persistence_window_days,
+    )
+    report = {
+        "window": [start.isoformat(), end.isoformat()],
+        "levels_file": str(args.levels),
+        "truth_file": str(args.truth),
+        "truth_communes_in_window": len({t.commune_code for t in truth}),
+        "max_lead_days": args.max_lead_days,
+        "baseline_definitions": {
+            "raw_mrc_alarm": "WARNING on days the nearest gauge daily level >= alarm_stage_m; "
+            "no elevation, rise-rate, rain or watershed rules",
+            "seasonal_calendar": "WARNING for every river-watershed commune (non-coastal, "
+            "<= 80 km from gauge) on every day 08-01..09-30",
+            "persistence": f"WARNING on day d if any commune in the same province had a SAR "
+            f"onset f with f < d <= f + {args.persistence_window_days}; truth strictly before d only",
+        },
+        "scores": {name: s.as_dict() for name, s in scores.items()},
+    }
+    text = json.dumps(report, indent=2, ensure_ascii=False)
+    print(text)
+    if args.json:
+        Path(args.json).write_text(text + "\n", encoding="utf-8")
+
+
 _TIER_TO_INT: dict[RiskTier, int] = {
     RiskTier.NORMAL: 0,
     RiskTier.ADVISORY: 1,
@@ -349,6 +406,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--max-lead-days", type=int, default=14)
     p.add_argument("--json")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("compare-baselines", help="score MekongPulse vs pre-registered baselines")
+    p.add_argument("--levels", required=True)
+    p.add_argument("--start", required=True)
+    p.add_argument("--end", required=True)
+    p.add_argument("--truth", required=True)
+    p.add_argument("--max-lead-days", type=int, default=14)
+    p.add_argument("--persistence-window-days", type=int, default=12)
+    p.add_argument("--json")
+    p.set_defaults(func=cmd_compare_baselines)
 
     p = sub.add_parser("export-replay", help="export compact static replay JSON for the web dashboard")
     p.add_argument("--levels", default="/tmp/ffw_levels.csv")

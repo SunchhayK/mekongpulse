@@ -4,6 +4,7 @@
     "2026-10-31"
   ],
   "mode": "river_plus_rain",
+  "decouple_pluvial": null,
   "note": "Replayed with Open-Meteo Historical Archive daily precipitation (precipitation_sum) and hourly soil moisture (0-7cm, 7-28cm) for the 20 provinces covering the FFW-mapped communes. Forward 48h ([day, day+1]) and 7d ([day, day+6]) precipitation sums and daily peaks are computed from realized archive rainfall, mimicking a perfect-foresight 48h/7d forecast as production WeatherSnapshot expects (an upper bound on forecast-driven rain skill relative to operational NWP forecasts). Production SpatialRiskClassifier rules were scored unmodified.",
   "levels_file": "/tmp/ffw_levels.csv",
   "weather_source": {
@@ -141,7 +142,16 @@
       "false_alarm_ratio": 0.6811,
       "false_alarm_rate": 1.0,
       "median_lead_days": 12.0,
-      "truth_not_replayed": 0
+      "truth_not_replayed": 0,
+      "precision": 0.2463,
+      "spatial_precision": 0.3137,
+      "csi": 0.2463,
+      "f1": 0.3735,
+      "confirmation_split": {
+        "early_warning_pre_flood": 285,
+        "post_onset_confirmed_observed": 78,
+        "early_outside_window": 6
+      }
     },
     "WARNING": {
       "min_tier": "WARNING",
@@ -157,7 +167,16 @@
       "false_alarm_ratio": 0.53,
       "false_alarm_rate": 0.1904,
       "median_lead_days": 10.0,
-      "truth_not_replayed": 0
+      "truth_not_replayed": 0,
+      "precision": 0.1731,
+      "spatial_precision": 0.4488,
+      "csi": 0.0944,
+      "f1": 0.1503,
+      "confirmation_split": {
+        "early_warning_pre_flood": 49,
+        "post_onset_confirmed_observed": 78,
+        "early_outside_window": 6
+      }
     },
     "DANGER": {
       "min_tier": "DANGER",
@@ -173,7 +192,16 @@
       "false_alarm_ratio": 0.06,
       "false_alarm_rate": 0.0076,
       "median_lead_days": 10.0,
-      "truth_not_replayed": 0
+      "truth_not_replayed": 0,
+      "precision": 0.45,
+      "spatial_precision": 0.94,
+      "csi": 0.12,
+      "f1": 0.1919,
+      "confirmation_split": {
+        "early_warning_pre_flood": 45,
+        "post_onset_confirmed_observed": 49,
+        "early_outside_window": 0
+      }
     }
   },
   "verification_py": {
