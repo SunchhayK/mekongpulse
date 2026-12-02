@@ -23,9 +23,8 @@ Labels: **measured** (we ran it), **counted** (from repo data), **cited** (exter
 
 | Fact | Value | Label | Source |
 | --- | --- | --- | --- |
-| Automated tests on `main` (b2a27b4) | 488: shared 269, backend 128, bot 57, frontend 34 | measured | `uv run pytest` in each package and `bun test`, 1 Dec 2026. Two shared ADK rotation tests fail intermittently in the full run and pass alone |
-| Automated tests on this branch | 516: shared 297 (+10 backtest, +18 eval), backend 128, bot 57, frontend 34 | measured | same commands, 1 Dec 2026 |
-| Tests after the concurrent branches merge | Recount. Say "500+ automated tests" until then | rule | rerun the four commands in README "Testing across projects" |
+| Automated tests on `main` (`59fb15e`, 2 Dec 2026) | **859**: shared 492, backend 182, bot 94, frontend 91 (0 failures; `tsc --noEmit` + Next.js standalone & static export builds clean) | measured | `uv run pytest` in shared/backend/bot and `bun test` in frontend, 2 Dec 2026 |
+| Previous count (1 Dec 2026) | 516: shared 297, backend 128, bot 57, frontend 34 | measured | superseded by `59fb15e` recount above |
 | Commune lookup from a GPS point | 0.011 ms mean, 0.017 ms p95 (500 commune centroids, Apple M1 Pro). Say "under a millisecond" | measured | ad-hoc `Gazetteer.resolve` timing, 1 Dec 2026 |
 | 15-minute sync wall time | 1.65 to 1.87 s (cached weather); 8 to 9 s on the first sync after restart | measured | `projects/BENCHMARKS.md` (18 Oct 2026) |
 | Risk map over the public URL | 443 ms median; 25 to 66 ms on localhost; 52.5 KiB gzipped | measured | `projects/BENCHMARKS.md` |
@@ -48,7 +47,7 @@ Labels: **measured** (we ran it), **counted** (from repo data), **cited** (exter
 | Pluvial-decouple experiment (script-only, `risk.py` unchanged) | Lifting 80 mm/24h flash rain to WARNING without `river_near_1_5m`: no change (no province-day reached 80 mm in the 2026 archive; max 73.7 mm). Also lifting 7d heavy rain: WARNING+ 53/369 (14.4%), 495 warned, 320 FA (64.7% FAR, 40.6% FA rate), CSI 0.077 vs 0.094 production. Verdict: keep the gate | measured | `docs/evidence/backtest-runs/scored-2026-sentinel1-river-rain-decoupled-*.json` |
 | Real-data replays run | 4 windows: wet seasons 2022, 2024, 2026 (7 gauges, MRC FFW daily levels) and 1 Nov to 1 Dec 2026 (10 gauges) | measured | `docs/evidence/backtest-runs/` |
 | Gauge days at or above alarm, 3 wet seasons, 7 mainstream gauges | 3 (Stung Treng, Aug 2026) | measured | same |
-| Advisor eval (real Gemini baseline, 1 Dec 2026, `n = 28` questions, 13 in Khmer) | All checks pass: 46.4% (13/28); tool before risk claim: 100.0%; required tool called: 100.0%; publish guard: 100.0%; numeric fidelity: 82.6% (19/23); English purity: 73.3% (11/15); Khmer purity: 30.8% (4/13); out-of-scope refusal: 60.0% (3/5). Khmer payload/prompt fixes and two `advisor_eval.py` numeric-checker fixes are unit-tested (`28/28` reference); real Gemini rerun pending approval | measured | `docs/evidence/advisor-eval-gemini.json`, `docs/evidence/llm-evals.md` |
+| Advisor eval (real Vertex Gemini post-fix rerun, 2 Dec 2026, `59fb15e`, `n = 28` questions, 13 in Khmer) | All checks pass: **78.6%** (22/28, up from 46.4%); tool before risk claim: **100.0%**; required tool called: **100.0%**; publish guard: **100.0%**; numeric fidelity: **100.0%** (23/23, up from 82.6%); English purity: **93.3%** (14/15); Khmer purity: **84.6%** (11/13, up from 30.8%); out-of-scope refusal: **20.0%** (1/5) on frozen strict substring list (all 5/5 refused in transcript with 0 tool calls; `REFUSAL_MARKERS` left unchanged for comparability) | measured | `docs/evidence/advisor-eval-gemini.json`, `docs/evidence/llm-evals.md` |
 | Lead time "36 to 72 hours" | **target**, never validated | target | product report. Say "target" or drop it |
 
 ## Problem and context (cited)

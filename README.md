@@ -63,7 +63,7 @@
 | **DANGER+** | **45 / 369** | **12.2%** | **100** | **6** | **6.0%** | **0.8%** | **10.0 days** |
 
 - **Honest recall & timing:** River-only recall is `12.2%` at `WARNING+` and `DANGER+`. Of the 100 communes escalated to `DANGER`, 94 flooded on Sentinel-1, of which 45 were warned inside the 14-day window (the rest were flagged after SAR already showed water). Replaying Open-Meteo Historical Archive rain + soil moisture with zero changes to `risk.py` nudges `WARNING+` recall to `13.3%` (`53.0%` FAR) and `ADVISORY+` to `77.2%` (all 1,157 communes warned), leaving `DANGER+` unchanged at `12.2%` / `6.0%` FAR.
-- **Real Gemini advisor eval (1 Dec 2026, `n = 28` questions, 13 in Khmer):** 100.0% tool call before risk claims, 100.0% required tool called, 100.0% publish guard, 82.6% numeric fidelity (19/23), 73.3% English purity (11/15), 30.8% Khmer purity (4/13), 60.0% out-of-scope refusal (3/5), 46.4% all-checks pass (13/28). Khmer payload/prompt and numeric-checker fixes are unit-tested (`28/28` reference); real Gemini rerun pending.
+- **Real Vertex Gemini advisor eval (2 Dec 2026, `59fb15e`, `n = 28` questions, 13 in Khmer):** 100.0% tool call before risk claims, 100.0% required tool called, 100.0% publish guard, **100.0% numeric fidelity** (23/23), **93.3% English purity** (14/15), **84.6% Khmer purity** (11/13, up from 30.8%), **78.6% all-checks pass** (22/28, up from 46.4%), and 20.0% (1/5) on the frozen strict refusal substring list (transcript audit confirms 5/5 out-of-scope prompts declined with 0 tool calls; see [`docs/evidence/llm-evals.md`](docs/evidence/llm-evals.md)).
 - **Full evidence artifacts:** [`docs/evidence/facts.md`](docs/evidence/facts.md) · [`docs/evidence/backtest.md`](docs/evidence/backtest.md) · [`docs/evidence/llm-evals.md`](docs/evidence/llm-evals.md) · [`docs/evidence/figures/`](docs/evidence/figures/) · [`docs/evidence/notebooks/mekongpulse_2026_evaluation.ipynb`](docs/evidence/notebooks/mekongpulse_2026_evaluation.ipynb)
 
 ## How we use Google Cloud
@@ -238,18 +238,18 @@ Caveats: the stack runs with `ENVIRONMENT=staging` (PostgreSQL + local audio; no
 
 ## Testing across projects
 
-Run automated test suites and frontend build verification across all packages (516 tests total, counted 1 Dec 2026; recount after merges and update `docs/evidence/facts.md`):
+Run automated test suites and frontend build verification across all packages (**859 tests total**, verified 2 Dec 2026 at `59fb15e`):
 
 ```bash
-# 1. Shared Domain Engine (297 tests, incl. backtest and advisor-eval harness tests)
+# 1. Shared Domain Engine (492 tests, incl. CAP 1.2, SHA-256 audit, scenarios, backtest, and advisor eval)
 cd projects/shared && uv run pytest
 
-# 2. Telegram Bot Service (57 tests)
+# 2. Telegram Bot Service (94 tests)
 cd projects/bot && uv run pytest
 
-# 3. FastAPI Backend (128 tests)
+# 3. FastAPI Backend (182 tests)
 cd projects/backend && uv run pytest
 
-# 4. Frontend unit tests (34 tests), typecheck, and standalone + static export builds
+# 4. Frontend unit tests (91 tests), typecheck, and standalone + static export builds
 cd projects/frontend && bun test && bun run typecheck && bun run build && NEXT_OUTPUT=export bun run build
 ```

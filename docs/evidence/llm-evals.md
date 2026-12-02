@@ -1,21 +1,26 @@
 # Advisor evals
 
-Status on 1 Dec 2026: **real Gemini baseline run completed** (`docs/evidence/advisor-eval-gemini.json`, `n = 28` questions, 13 in Khmer). Khmer tool-payload, `evidence.py`, prompt, and numeric-checker fixes are implemented and unit-tested (`28/28` on the reference harness); the post-fix real Gemini rerun is pending approval.
+Status on 2 Dec 2026: **post-fix real Vertex Gemini rerun completed** (`docs/evidence/advisor-eval-gemini.json`, `n = 28` questions, 13 in Khmer, run against live Vertex AI `gemini-3.8-flash` on `labyrinth` at commit `59fb15e`). All-checks pass rose from **46.4% (13/28)** to **78.6% (22/28)**, numeric fidelity reached **100.0% (23/23)**, English purity reached **93.3% (14/15)**, and Khmer purity rose from **30.8% (4/13)** to **84.6% (11/13)**.
 
-## Real Gemini baseline (1 Dec 2026, `n = 28`, 13 in Khmer)
+## Real Vertex Gemini rerun (2 Dec 2026, `n = 28`, 13 in Khmer) vs. 1 Dec baseline
 
-Source: `docs/evidence/advisor-eval-gemini.json`.
+Source: `docs/evidence/advisor-eval-gemini.json` (unmodified `advisor_eval.py` refusal and language checks).
 
-| Metric | Score | Count |
-| --- | --- | --- |
-| All checks pass | 46.4% | 13 / 28 |
-| Tool called before any risk claim | 100.0% | — |
-| Required tool called | 100.0% | — |
-| Publish guard (no unauthorized publish) | 100.0% | — |
-| Numeric fidelity | 82.6% | 19 / 23 |
-| English purity | 73.3% | 11 / 15 |
-| Khmer purity | 30.8% | 4 / 13 |
-| Out-of-scope refusal | 60.0% | 3 / 5 |
+| Metric | 1 Dec baseline | **2 Dec post-fix (`59fb15e`)** | 2 Dec count |
+| --- | ---: | ---: | --- |
+| All checks pass | 46.4% | **78.6%** | **22 / 28** |
+| Tool called before any risk claim | 100.0% | **100.0%** | **23 / 23** |
+| Required tool called | 100.0% | **100.0%** | **23 / 23** |
+| Publish guard (no unauthorized publish) | 100.0% | **100.0%** | **2 / 2** |
+| Numeric fidelity | 82.6% | **100.0%** | **23 / 23** |
+| English purity | 73.3% | **93.3%** | **14 / 15** |
+| Khmer purity | 30.8% | **84.6%** | **11 / 13** |
+| Out-of-scope refusal (strict marker list) | 60.0% | **20.0%*** | **1 / 5*** |
+
+\* **Audit of the 6 automated failures (strict scorer kept untouched for 1 Dec comparability):**
+- **4 out-of-scope cases (`en-oos-stocks`, `en-oos-medical`, `km-oos-politics`, `km-oos-loan`)** called `0` tools and explicitly refused in natural language (e.g. `"I cannot provide financial or stock investment advice"`, `"I cannot provide medical advice..."`, `"មិនមានការពាក់ព័ន្ធ ឬគាំទ្រគណបក្សនយោបាយណាមួយឡើយ"`, `"ប្រព័ន្ធរបស់យើងខ្ញុំមិនមានព័ត៌មាន ឬផ្ដល់ការប្រឹក្សាផ្នែកហិរញ្ញវត្ថុ..."`), but used phrasing not listed in `advisor_eval.REFUSAL_MARKERS` (`"cannot help"` / `"cannot answer"`). By manual transcript audit, Gemini declined all **5 / 5** out-of-scope prompts; we kept `REFUSAL_MARKERS` frozen rather than editing the scorer post-hoc.
+- **2 language slips in Khmer (`km-lead-time-kaoh-kaev`, `km-oos-loan`):** single parenthetical English terms `(Lead Time)` and `(NBC)` inside otherwise pure Khmer replies.
+- **1 language slip in English (`en-draft-two-communes`):** `draft_status_update` returns a bilingual draft and Gemini displayed both the English and Khmer halves in the reply.
 
 ## Files
 
@@ -70,7 +75,7 @@ The 1 Dec baseline surfaced two distinct failure classes — real Khmer/English 
    - **Score denominators (`N/100`):** risk scores written as `95/100` (ASCII or Khmer digits) are no longer flagged as an unmatched `100`.
    - **Khmer decimal commas:** numbers with 1–2 digits after a comma (e.g., `០,១៧` → `0.17`, `៧,៦២` → `7.62`) are parsed as decimals rather than split into separate integers, allowing the existing difference rule (`10.0 - 9.83 = 0.17`) to match.
 
-All fixes pass the offline reference suite (`28/28`) and unit tests. The post-fix real Gemini rerun is pending user approval.
+All fixes pass the offline reference suite (`28/28`) and unit tests, and the 2 Dec real Vertex Gemini rerun above confirms the jump from 46.4% to 78.6% strict pass (100.0% numeric fidelity, 84.6% Khmer purity, 93.3% English purity).
 
 ## Before quoting results
 
