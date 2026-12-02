@@ -171,3 +171,32 @@ by default (opt-in via `?include_outlook=true`; `get_commune_risk()`,
 - **Voice assessment (`POST /communes/030101/assess`, `with_audio=true`):** first synthesis `6,423 ms` → cached repeat `669 ms` (**9.6×** speedup on the pre-restart run; post-restart already-cached MP3 served in `1,499–1,729 ms` over Cloudflare tunnel).
 - **Network floor note:** Cloudflare tunnel RTT from macOS to the self-hosted `labyrinth` origin adds ~520–700 ms per request (see `/health` at `7 ms` localhost vs `523–721 ms` public).
 - **Firebase Hosting (`https://ai-builder-cup-9f8cd.web.app`, 3 runs):** `/en/` HTTP `200` (`14.1 KiB` gzip / `48.9 KiB` raw, min `597 ms`), `/km/` HTTP `200` (`16.7 KiB` gzip / `80.8 KiB` raw, min `237 ms`), `/en/assistant/` HTTP `200` (`11.6 KiB` gzip, min `265 ms`), `/km/assistant/` HTTP `200` (`14.1 KiB` gzip).
+
+---
+
+## 3 Dec 2026 Cloud Run (`asia-southeast1`) + Firestore cutover (commit `10b6105`)
+
+Migrated production backend and Telegram webhook onto **Google Cloud Run (`asia-southeast1`, Singapore)**
+in project `ai-builder-cup-mekong-pulse` (`1 GiB` RAM, `2 vCPU`, `min-instances=1`, native Workload Identity —
+zero SA JSON keys) backed by **Cloud Firestore Native** (with 4 composite indexes and a 30-second
+write-invalidated `risk_map` cache), **Cloud Storage** (`gs://mekongpulse-audio-385039572446`),
+**Secret Manager**, **Cloud Tasks**, and **Cloud Scheduler (OIDC)**.
+
+| endpoint | old `labyrinth` tunnel (median) | **Cloud Run `asia-southeast1` median (min)** | speedup | transferred (gzip) |
+|---|---:|---:|---:|---:|
+| `GET /health` | 721 ms | **330 ms** (322 ms) | 2.2× | 0.2 KiB |
+| `GET /telemetry/latest` | 657 ms | **412 ms** (408 ms) | 1.6× | 0.5 KiB |
+| `GET /communes/risk-map` | 1,582 ms | **343 ms** (336 ms) | **4.6×** | 52.6 KiB |
+| `GET /communes/030101` | 714 ms | **225 ms** (221 ms) | 3.2× | 0.2 KiB |
+| `GET /communes/030101/evidence` (14-day outlook) | 1,099 ms | **293 ms** (283 ms) | **3.8×** | 3.7 KiB |
+| `GET /communes/030101/reports` | 718 ms | **221 ms** (218 ms) | 3.2× | 0.0 KiB |
+| `GET /triage/harvest` | 677 ms | **219 ms** (214 ms) | **3.1×** | 1.6 KiB |
+| `GET /cap/feed.xml` | 526 ms | **230 ms** (217 ms) | 2.3× | 0.6 KiB |
+| `GET /watch/channel-info` | 617 ms | **219 ms** (207 ms) | 2.8× | 0.1 KiB |
+| `POST /scenarios/simulate` (baseline `{}`) | 2,198 ms | **1,480 ms** (1,422 ms) | 1.5× | 41.1 KiB |
+| `POST /scenarios/simulate` (`+1.0m` `019802`) | 2,619 ms | **1,537 ms** (1,428 ms) | 1.7× | 41.1 KiB |
+
+- **Cold Khmer TTS → GCS (`POST /communes/080604/assess`, `with_audio=true`):** `10.90 s` end-to-end (synthesized `239,808` bytes `audio/mpeg`, uploaded to GCS with public read + CORS for `ai-builder-cup-9f8cd.web.app`).
+- **OIDC Cloud Scheduler patrol (`mekongpulse-sentinel-patrol`):** verified `200 OK` in `25.46 s` (including live MRC + Open-Meteo sync and Firestore write).
+- **Earth Engine + Gemini Vision (`080604`):** `gee_status="ready"` (`21.2 s` cold) and high-confidence Gemini radar second opinion (`20.4 s` cold) via native Cloud Run Workload Identity.
+- **Vertex AI Advisor (`POST /api/v1/advisor`):** `19.0 s` with 3 live tool calls (`get_commune_risk`, `get_commune_evidence`, `get_station_telemetry`).

@@ -23,21 +23,22 @@ Labels: **measured** (we ran it), **counted** (from repo data), **cited** (exter
 
 | Fact | Value | Label | Source |
 | --- | --- | --- | --- |
-| Automated tests on `main` (2 Dec 2026) | **893**: shared 503, backend 182, bot 95, frontend 113 (0 failures; `tsc --noEmit` + Next.js standalone & static export builds clean) | measured | `uv run pytest` in shared/backend/bot and `bun test` in frontend, 2 Dec 2026 |
+| Automated tests on `main` (3 Dec 2026) | **894**: shared 504, backend 182, bot 95, frontend 113 (0 failures; `tsc --noEmit` + Next.js standalone & static export builds clean) | measured | `uv run pytest` in shared/backend/bot and `bun test` in frontend, 3 Dec 2026 |
 | Live Vertex Gemini bulletin polish (`gemini-3.5-flash-lite`, JSON mode, `thinking_budget=0`) | **3/3 `BULLETIN_POLISH_OK`** on DANGER/WARNING bulletins (`2.06 s`, `3.76 s`, `4.76 s`; 0 timeouts, 0 guard rejections; at `temperature=0.2` with strict grounding rules the lite model returned output matching the deterministic template byte-for-byte in 3/3, proving bounded latency and guard compliance rather than rewriting); interactive advisor/bot `/check` uses `polish_mode="cache_only"` | measured | live `BulletinBuilder.build(force_polish=True)` on `labyrinth` Vertex AI at `d2a3986`, 2 Dec 2026 |
 | Previous count (1 Dec 2026) | 516: shared 297, backend 128, bot 57, frontend 34 | measured | superseded by `59fb15e` recount above |
 | Commune lookup from a GPS point | 0.011 ms mean, 0.017 ms p95 (500 commune centroids, Apple M1 Pro). Say "under a millisecond" | measured | ad-hoc `Gazetteer.resolve` timing, 1 Dec 2026 |
 | 15-minute sync wall time | 1.65 to 1.87 s (cached weather); 8 to 9 s on the first sync after restart | measured | `projects/BENCHMARKS.md` (18 Oct 2026) |
-| Risk map (`GET /api/v1/communes/risk-map`, 1,648 communes) | 128 ms median on localhost (1,582 ms over Cloudflare tunnel, min 1,226 ms); 61.3 KiB gzipped / 952.2 KiB raw (down from 6,057.7 KiB raw / 3,337 ms before omitting `daily_outlook` by default at `ac21caf`) | measured | `projects/BENCHMARKS.md` (2 Dec 2026 rerun) |
-| Whole-basin what-if simulation (`POST /api/v1/scenarios/simulate`, 1,648 communes) | 418–424 ms median on localhost (2,198–2,619 ms over Cloudflare tunnel); 47.4 KiB gzipped / 464.1 KiB raw (down from 7.06 MB before `ScenarioMapRow` + `GZipMiddleware`) | measured | `projects/BENCHMARKS.md` (2 Dec 2026 rerun) |
-| Harvest-window triage (`GET /api/v1/triage/harvest`) | 78 ms median on localhost (677 ms over Cloudflare tunnel); 1.8 KiB gzipped / 27.8 KiB raw | measured | `projects/BENCHMARKS.md` (2 Dec 2026 rerun) |
+| Risk map (`GET /api/v1/communes/risk-map`) | **343 ms** median (min **336 ms**) on Cloud Run `asia-southeast1` + Firestore (`52.6 KiB` gzipped / `849.6 KiB` raw, 30s write-invalidated cache at `10b6105`); previously 1,582 ms over Cloudflare tunnel (3,337 ms / 6,057.7 KiB before omitting `daily_outlook` at `ac21caf`) | measured | `projects/BENCHMARKS.md` (3 Dec 2026 Cloud Run rerun) |
+| Whole-basin what-if simulation (`POST /api/v1/scenarios/simulate`) | **1,480–1,537 ms** median on Cloud Run `asia-southeast1` (`41.1 KiB` gzipped; down from 2,198–2,619 ms over Cloudflare tunnel and 7.06 MB before `ScenarioMapRow` + `GZipMiddleware`) | measured | `projects/BENCHMARKS.md` (3 Dec 2026 Cloud Run rerun) |
+| Harvest-window triage (`GET /api/v1/triage/harvest`) | **219 ms** median (min **214 ms**) on Cloud Run `asia-southeast1` (`1.6 KiB` gzipped; down from 677 ms over Cloudflare tunnel) | measured | `projects/BENCHMARKS.md` (3 Dec 2026 Cloud Run rerun) |
+| Single-commune evidence (`GET /api/v1/communes/030101/evidence`, 14-day `daily_outlook`) | **293 ms** median (min **283 ms**) on Cloud Run `asia-southeast1` (`3.7 KiB` gzipped; down from 1,099 ms over Cloudflare tunnel) | measured | `projects/BENCHMARKS.md` (3 Dec 2026 Cloud Run rerun) |
 | Advisor turn with one tool call (Vertex) | 11.5 s | measured | `projects/BENCHMARKS.md` |
 | Watch run (evidence, draft, 3 tool calls) | 17.8 s | measured | `projects/BENCHMARKS.md` |
 | Khmer speech to text, ~60 s clip | 6.3 s | measured | `projects/BENCHMARKS.md` |
 | New Khmer voice note (TTS) | 35.9 s first time; 25 ms when cached | measured | `projects/BENCHMARKS.md`. The old deck's "1,820 to 2,150 ms" TTS figure has no source; drop it |
 | Dashboard | LCP 491 ms, TTFB 191 ms | measured | `projects/BENCHMARKS.md` |
 | Gemini models | Text `gemini-3.8-flash` with fallbacks 3.7 / 3.6 / 3.5-flash-lite; TTS `gemini-3.8-flash-lite-tts` | counted | `config.py` defaults |
-| Where it runs | Dashboard on Firebase Hosting. API, Postgres and bot on a self-hosted laptop server behind a Cloudflare tunnel. Not on Cloud Run | counted | README "Self-Hosted API" |
+| Where it runs (updated 3 Dec 2026) | **100% Google Cloud (`asia-southeast1` Singapore):** Cloud Run (`mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, 1 GiB / 2 vCPU, `min-instances=1`, Workload Identity — zero SA keys), Cloud Firestore Native (4 composite indexes), Cloud Storage (`gs://mekongpulse-audio-385039572446`), Cloud Scheduler (3 OIDC jobs), Cloud Tasks (2 queues), Secret Manager (6 secrets), Vertex AI (`global`), Google Earth Engine, Telegram Webhook, and Firebase Hosting (`ai-builder-cup-9f8cd.web.app`). Self-hosted `labyrinth` Postgres/backend remains up as warm standby rollback | measured | Live GCP deployment & E2E verification, 3 Dec 2026 |
 
 ## Evidence of accuracy
 

@@ -4,7 +4,7 @@ Rules for answering: lead with the direct answer in one sentence, give one fact,
 
 ### 1. "Your map shows Danger in the dry season. Is it broken?"
 
-Yes, that was a real false alarm, and we found it ourselves. One rule compared the river's water surface with a coarse 90-metre elevation point for each commune, so low-lying communes showed Danger even with every gauge 4 to 11 m below alarm. On 1 December, 8 communes were in Danger for that reason. The fix only lets that rule fire when the river is within 1.5 m of its alarm level. Replaying November's real gauge data, it removes all 25 communes that the rule alone had put at Warning or above. **[confirm the fix is merged and deployed before saying "fixed".]**
+Yes, that was a real false alarm, and we found it ourselves. One rule compared the river's water surface with a coarse 90-metre elevation point for each commune, so low-lying communes showed Danger even with every gauge 4 to 11 m below alarm. On 1 December, 8 communes were in Danger for that reason. We merged and deployed the `1.5 m` elevation gate so that rule only fires when the river is within `1.5 m` of its alarm stage—dropping dry-season Danger to zero (and removing all 25 false escalations in the November replay). If you see Warning communes in the dry season today, check the drivers panel: that is the rapid-rise rate rule firing on a gauge spike (e.g. Neak Luong) while river level remains several metres below alarm.
 
 ### 2. "What is your hit rate? Did you backtest it?"
 
@@ -26,13 +26,13 @@ Nobody outside the team yet, and we say that plainly. The rules are simple and c
 
 **[confirm: which Khmer-speaking team members listened, how many clips, what they changed.]** The voice script is written in pure Khmer with Khmer numerals, and our eval set checks that Khmer answers contain no Latin script. The user calls we are setting up with commune chiefs include a comprehension check: we play a voice note and ask them to repeat the instruction back.
 
-### 7. "Why is it self-hosted and not on Cloud Run?"
+### 7. "Why did your slide say self-hosted / Not Cloud Run? Where does it actually run?"
 
-Honest answer: the API runs on our own server behind a Cloudflare tunnel because that cost us nothing during the build **[confirm: GCP project had no billing account during the build; README section 4]**. The code already supports Firestore and Cloud Storage and the deploy script exists, but we chose not to migrate three days before a live demo. For a pilot with a government partner it should run in a managed cloud with monitoring. The dashboard is on Firebase Hosting and all the AI runs on Gemini through Vertex AI.
+During the build we ran the API on a self-hosted server to keep hosting cost at $0, which is why the submitted architecture slide showed that setup. Before Demo Day we completed the migration onto **Google Cloud Run (`asia-southeast1`, Singapore)** using our pre-built **Cloud Firestore Native**, **Cloud Storage** (Khmer MP3 cache), **Secret Manager**, **Cloud Tasks**, and OIDC-authenticated **Cloud Scheduler**—with **native Workload Identity (zero service-account keys)** calling **Vertex AI** and **Google Earth Engine**, paired with **Firebase Hosting**. The live prototype you are looking at right now (`ai-builder-cup-9f8cd.web.app`) hits Cloud Run in Singapore at ~220–343 ms median latency (`GET /api/v1/health` returns `"environment": "production", "repository": "firestore"`).
 
 ### 8. "An LLM in a life-safety system? What if it hallucinates?"
 
-The model never decides the risk level; fixed rules do, and every warning opens to its evidence. Gemini writes, speaks, listens and drafts. An officer approves anything public. We test the assistant on 28 Khmer and English questions that check it calls a tool before stating any level and that every number it says came from a tool. **[confirm the Gemini eval run is done; quote its numbers with "on 28 questions".]** **[confirm the runtime grounding guard merged before mentioning it.]**
+The model never decides the risk level; fixed rules do, and every warning opens to its evidence. Gemini writes, speaks, listens, checks radar imagery, and drafts—and an officer approves anything public. A deployed runtime grounding guard blocks ungrounded risk tiers or water levels, and on our 28-question bilingual Vertex AI eval (`13` Khmer, `15` English) it achieved **100% tool grounding**, **100% publish-guard compliance**, **23/23 (100%) numeric fidelity**, **84.6% Khmer purity**, and **78.6% (22/28)** strict all-checks pass.
 
 ### 9. "What does it cost?"
 
@@ -60,7 +60,7 @@ Agreed, and that's why we don't ask farmers to. Only 17 of 400 surveyed farmers 
 
 ### 15. "What happens if your server goes down in the middle of a flood?"
 
-Today that is a single point of failure, and the pilot plan fixes it with managed hosting and uptime alerts. Two things soften it: the dashboard caches the last data and voice notes for offline use, and if the bulletin went through EWS1294 it no longer depends on us.
+The live API now runs managed on **Google Cloud Run (`asia-southeast1`, `min-instances=1`, auto-scaling up to 3)** backed by **Cloud Firestore Native**, **Cloud Storage**, and **Cloud Scheduler (OIDC)**—no longer a single laptop point of failure. Two extra layers protect the last mile: the PWA service worker caches the latest risk map and Khmer voice notes for offline rural 3G use, and once an officer exports a CAP 1.2 bulletin to EWS1294, delivery no longer depends on us.
 
 ### 16. "Why should a provincial committee trust a hackathon project?"
 
