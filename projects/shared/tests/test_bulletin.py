@@ -14,6 +14,7 @@ from mekong_shared.bulletin import (
     BRAND_SPOKEN_KH,
     BRAND_WRITTEN,
     POLISH_CACHE_TTL_SECONDS,
+    POLISH_FALLBACK_CACHE_TTL_SECONDS,
     BulletinBuilder,
     GeminiTextClient,
     format_bilingual_broadcast,
@@ -480,7 +481,9 @@ async def test_polish_negative_cache_sentinel_shape_and_default_timeout():
     key, value, ttl = seen[0]
     assert key.startswith("bulletin_polish:")
     assert value == {"use_template": True, "reason": "RuntimeError: boom"}
-    assert ttl == POLISH_CACHE_TTL_SECONDS
+    # Negative entries expire after 15 minutes; successful polishes keep 6h.
+    assert ttl == POLISH_FALLBACK_CACHE_TTL_SECONDS == 15 * 60
+    assert POLISH_CACHE_TTL_SECONDS == 6 * 3600
 
 
 def test_validate_polished_bulletin_rules():
@@ -514,3 +517,22 @@ def test_validate_polished_bulletin_rules():
     assert validate_polished_bulletin(
         pkh, pen.replace("Flood Warning", "Flood Notice"), tkh, ten, tier
     ) == "english_tier_missing"
+
+
+async def test_polish_success_cache_keeps_six_hour_ttl():
+    store = InMemoryStateStore()
+    pkh, pen = _good_polish()
+    builder = BulletinBuilder(_FakeText(_json(pkh, pen)), state_store=store)
+    seen: list[tuple[dict, int | None]] = []
+    original = store.set_json
+
+    async def _spy(key, value, ttl_seconds=None):
+        seen.append((value, ttl_seconds))
+        return await original(key, value, ttl_seconds=ttl_seconds)
+
+    store.set_json = _spy  # type: ignore[method-assign]
+    await builder.build(*_inputs(), generated_at=_FIXED_AT)
+    assert len(seen) == 1
+    value, ttl = seen[0]
+    assert "khmer" in value and "use_template" not in value
+    assert ttl == POLISH_CACHE_TTL_SECONDS

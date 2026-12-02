@@ -478,6 +478,9 @@ class GeminiTextClient:
 # ---- Gemini polish guards (pure, deterministic) ---------------------------
 POLISH_CACHE_VERSION = "v1"
 POLISH_CACHE_TTL_SECONDS = 6 * 3600
+# Negative entries ("use_template") expire sooner so a transient provider
+# failure does not pin the plain template for six hours.
+POLISH_FALLBACK_CACHE_TTL_SECONDS = 15 * 60
 _USE_TEMPLATE = "use_template"  # negative-cache marker returned by _cached_polish
 _POLISH_MIN_CHARS = 30
 _POLISH_MAX_RATIO = 2.5
@@ -918,7 +921,11 @@ class BulletinBuilder:
                 if rejection is not None:
                     reason = f"guard:{rejection}"
             if reason is not None:
-                await self._store_cache(cache_key, {"use_template": True, "reason": reason})
+                await self._store_cache(
+                    cache_key,
+                    {"use_template": True, "reason": reason},
+                    ttl_seconds=POLISH_FALLBACK_CACHE_TTL_SECONDS,
+                )
                 return self._fallback(commune, risk, reason, template_kh, template_en)
             await self._store_cache(
                 cache_key, {"khmer": polished[0], "english": polished[1]}
@@ -944,11 +951,13 @@ class BulletinBuilder:
             return cached["khmer"], cached["english"]
         return None
 
-    async def _store_cache(self, key: str, value: dict) -> None:
+    async def _store_cache(
+        self, key: str, value: dict, *, ttl_seconds: int = POLISH_CACHE_TTL_SECONDS
+    ) -> None:
         if self._state_store is None:
             return
         try:
-            await self._state_store.set_json(key, value, ttl_seconds=POLISH_CACHE_TTL_SECONDS)
+            await self._state_store.set_json(key, value, ttl_seconds=ttl_seconds)
         except Exception:  # noqa: BLE001 - caching is best-effort
             log.warning("Bulletin polish cache write failed for %s", key)
 

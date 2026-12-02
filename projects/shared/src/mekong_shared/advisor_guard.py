@@ -74,8 +74,26 @@ _THRESHOLD_NAME = re.compile(
 )
 
 
+_TIER_WORD = (
+    r"(?:\b(?:normal|advisory|warning|danger)\b|" + "|".join(_KH_TIER_TERMS) + r")"
+)
+_ZERO = r"0+(?![\d.,]\d)(?!\d)"
+# An explicit zero count names a tier only to say no commune is in it
+# ("Warning: 0 → 0", "WARNING remains 0", "0 DANGER", "no DANGER", "ព្រមាន 0",
+# "គ្មាន...គ្រោះថ្នាក់"). It is not a tier claim, so it is stripped first.
+_ZERO_COUNT = re.compile(
+    rf"{_TIER_WORD}\s*[:=]?\s*(?:\b(?:remains?|stays?|is|at)\b\s*){{0,2}}"
+    rf"(?:communes?\s*)?{_ZERO}(?:\s*(?:→|->|\bto\b)\s*{_ZERO}|(?!\s*(?:→|->|\bto\b)\s*\d))"
+    rf"|(?<![\d.,]){_ZERO}\s+{_TIER_WORD}"
+    rf"|\b(?:no|zero)\s+{_TIER_WORD}"
+    rf"|គ្មាន[^\d.,;:!?។\n]{{0,20}}?{_TIER_WORD}",
+    re.IGNORECASE,
+)
+
+
 def tier_claims(text: str) -> set[RiskTier]:
     text = _THRESHOLD_NAME.sub(" ", text.translate(_KH_DIGITS))
+    text = _ZERO_COUNT.sub(" ", text)
     tiers = {RiskTier(match.upper()) for match in _EN_TIER.findall(text)}
     tiers |= {tier for term, tier in _KH_TIER_TERMS.items() if term in text}
     return tiers
@@ -125,8 +143,14 @@ def _grounded_tiers(results: Sequence[Any]) -> set[RiskTier]:
             for counts_key in ("baseline_counts", "scenario_counts"):
                 counts = result.get(counts_key)
                 if isinstance(counts, dict):
+                    # A zero count proves no commune is at that tier: never ground it.
                     fields.extend(
-                        tier_key for tier_key in counts if tier_key in RiskTier.__members__
+                        tier_key
+                        for tier_key, count in counts.items()
+                        if tier_key in RiskTier.__members__
+                        and isinstance(count, int)
+                        and not isinstance(count, bool)
+                        and count > 0
                     )
         if fields:
             tiers.update(RiskTier(value) for value in fields)

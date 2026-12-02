@@ -800,9 +800,10 @@ async def test_guard_accepts_tiers_cited_from_scenario_tool(advisor_tools, setti
 
 async def test_guard_accepts_zero_count_tiers_from_scenario_summary(advisor_tools, settings):
     """Citing WARNING: 0 / DANGER: 0 from scenario_counts must not trigger a false positive."""
+    # The fixture puts every gauge at warning level: only WARNING has a count > 0.
     text = (
-        "Under this scenario, communes shift from NORMAL to ADVISORY, "
-        "while WARNING remains 0 and DANGER remains 0."
+        "Under this scenario, communes stay at WARNING, "
+        "while NORMAL remains 0, ADVISORY: 0 → 0 and DANGER remains 0."
     )
     scripted = ScriptedLLM(
         [
@@ -820,3 +821,81 @@ async def test_guard_accepts_zero_count_tiers_from_scenario_summary(advisor_tool
     outcome = await answer_detailed(advisor_tools, [], "what if?", settings, llm=scripted)
     assert outcome.guard_fired is False, outcome.guard_reason
     assert outcome.text == text
+
+
+# ---- N3: zero-count tiers never ground a tier claim -------------------------
+
+
+def _zero_danger_scenario_call():
+    result = {
+        "description": "Kratie +0.50m",
+        "communes_evaluated": 1423,
+        "baseline_counts": {"NORMAL": 1210, "ADVISORY": 213, "WARNING": 0, "DANGER": 0},
+        "scenario_counts": {"NORMAL": 1137, "ADVISORY": 286, "WARNING": 0, "DANGER": 0},
+        "escalated_count": 73,
+        "top_escalations": [],
+        "harvest_triage": [],
+        "provenance_tags": ["[Rule: SpatialRiskClassifier]"],
+    }
+    return types.SimpleNamespace(
+        name="simulate_basin_scenario", args={}, status="ok", result=result
+    )
+
+
+def test_guard_zero_count_does_not_ground_danger_claim():
+    from mekong_shared.advisor_guard import REASON_TIER_MISMATCH, check_grounding
+
+    reply = "Right now Kandal communes are at DANGER level; evacuate."
+    assert check_grounding(reply, [_zero_danger_scenario_call()]) == REASON_TIER_MISMATCH
+
+
+def test_guard_accepts_english_zero_count_summary():
+    from mekong_shared.advisor_guard import check_grounding
+
+    reply = "Normal: 1210 → 1137, Advisory: 213 → 286, Warning: 0 → 0, Danger: 0 → 0."
+    assert check_grounding(reply, [_zero_danger_scenario_call()]) is None
+
+
+def test_guard_accepts_khmer_zero_count_summary():
+    from mekong_shared.advisor_guard import check_grounding
+
+    reply = "ស្ថានភាព៖ ធម្មតា 1137, ប្រុងប្រយ័ត្ន 286, ព្រមាន 0, គ្រោះថ្នាក់ 0"
+    assert check_grounding(reply, [_zero_danger_scenario_call()]) is None
+    reply_kh_digits = "ស្ថានភាព៖ ប្រុងប្រយ័ត្ន ២៨៦, ព្រមាន ០, គ្រោះថ្នាក់ ០"
+    assert check_grounding(reply_kh_digits, [_zero_danger_scenario_call()]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "WARNING: 0",
+        "WARNING 0",
+        "WARNING remains 0",
+        "warning: 0 → 0",
+        "0 WARNING communes",
+        "no DANGER expected",
+        "zero danger",
+        "ព្រមាន 0",
+        "គ្រោះថ្នាក់ ០",
+        "គ្មានឃុំណាស្ថិតក្នុងគ្រោះថ្នាក់ទេ",
+    ],
+)
+def test_tier_claims_strips_explicit_zero_counts(text):
+    from mekong_shared.advisor_guard import tier_claims
+
+    assert tier_claims(text) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "tier"),
+    [
+        ("Right now Kandal communes are at DANGER level; evacuate.", RiskTier.DANGER),
+        ("Warning: 0 → 3", RiskTier.WARNING),
+        ("Warning: 05 communes", RiskTier.WARNING),
+        ("Danger 10", RiskTier.DANGER),
+    ],
+)
+def test_tier_claims_keeps_non_zero_mentions(text, tier):
+    from mekong_shared.advisor_guard import tier_claims
+
+    assert tier in tier_claims(text)
