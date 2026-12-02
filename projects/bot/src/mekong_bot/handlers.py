@@ -34,7 +34,13 @@ from telegram.ext import (
 
 from mekong_shared.bulletin import markdown_to_telegram_html
 
-from .dispatcher import MESSAGE_LIMIT, _markdown_to_plain_text, _render_safe_telegram_html
+from .dispatcher import (
+    CAPTION_LIMIT,
+    MESSAGE_LIMIT,
+    _markdown_to_plain_text,
+    _render_safe_telegram_html,
+    bilingual_voice_caption,
+)
 from .service import LOCATION_BUTTON, BotReply, BotService
 
 log = logging.getLogger("mekongpulse.bot")
@@ -127,7 +133,9 @@ async def _respond(update: Update, reply: BotReply) -> None:
                     parse_mode="HTML",
                 )
                 return
-            short_caption = markdown_to_telegram_html(text.splitlines()[0])[:1024]
+            # Khmer + English headline so a non-Khmer reader knows what the clip says;
+            # the full card follows as a text message.
+            short_caption = _render_safe_telegram_html(bilingual_voice_caption(text), CAPTION_LIMIT)
             await chat.send_voice(
                 voice=InputFile(BytesIO(reply.audio_bytes), filename="bulletin.mp3"),
                 caption=short_caption,

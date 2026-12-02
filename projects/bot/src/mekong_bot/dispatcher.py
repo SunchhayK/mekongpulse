@@ -11,6 +11,7 @@ from io import BytesIO
 from typing import Awaitable, Callable, Sequence, TypeVar
 
 from mekong_shared.bulletin import (
+    BILINGUAL_SEPARATOR,
     DEFAULT_WEB_BASE_URL,
     commune_deeplink,
     format_bilingual_broadcast,
@@ -20,6 +21,7 @@ from mekong_shared.models import SentinelAlert, Subscription
 from mekong_shared.pipeline import Pipeline
 from mekong_shared.sentinel import DispatchResult
 from mekong_shared.tasks import CloudTasksQueue, TaskQueue
+from telegram import InputFile
 from telegram.error import BadRequest, Forbidden, RetryAfter
 
 log = logging.getLogger("mekongpulse.bot")
@@ -31,6 +33,8 @@ DEFAULT_MAX_PER_SECOND = 25.0  # stay safely under Telegram's 30 msg/sec cap
 DEFAULT_CONCURRENCY = 8
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_MAX_RETRY_DELAY_SECONDS = 30.0
+AUDIO_SEND_TIMEOUT_SECONDS = 20.0  # audio is a bonus; never hold the bulletin hostage
+AUDIO_TITLE = "MekongPulse Khmer Flood Alert"
 
 _T = TypeVar("_T")
 
@@ -170,10 +174,10 @@ async def _send_message_safe(
     *,
     max_retries: int = DEFAULT_MAX_RETRIES,
     max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY_SECONDS,
-) -> None:
+):
     """Send HTML message with bounded RetryAfter retry and plain-text fallback on BadRequest."""
     try:
-        await _call_with_retry(
+        return await _call_with_retry(
             lambda: bot.send_message(
                 chat_id=resolved_chat,
                 text=html_text,
@@ -191,7 +195,7 @@ async def _send_message_safe(
             resolved_chat,
             exc,
         )
-        await _call_with_retry(
+        return await _call_with_retry(
             lambda: bot.send_message(
                 chat_id=resolved_chat,
                 text=plain_text,
@@ -254,6 +258,94 @@ async def _audio_bytes(pipeline: Pipeline, url: str) -> bytes | None:
         return await pipeline.audio_store.get(f"local:{key}")
     except Exception:  # noqa: BLE001 - audio is best-effort, text always goes out
         return None
+
+
+def bilingual_voice_caption(khmer: str, english: str | None = None) -> str:
+    """Concise Markdown caption for a Khmer voice note: Khmer headline + English headline.
+
+    `khmer` may be a full bilingual card (Khmer, separator, English); the English
+    headline is then taken from below the separator.
+    """
+    kh_part, sep, en_part = (khmer or "").partition(BILINGUAL_SEPARATOR)
+    if not sep:
+        en_part = english or ""
+
+    def _headline(text: str) -> str:
+        return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
+    lines = [line for line in (_headline(kh_part), _headline(en_part)) if line]
+    lines.append("🔊 សារសំឡេងជាភាសាខ្មែរ / Khmer voice note")
+    return "\n".join(lines)
+
+
+async def _send_audio_nonfatal(
+    bot,
+    resolved_chat,
+    audio: bytes | str,
+    *,
+    filename: str,
+    caption_markdown: str | None,
+):
+    """Send a Khmer audio clip (bytes or https URL); return the message or None on any failure."""
+    caption = _render_safe_telegram_html(caption_markdown, CAPTION_LIMIT) if caption_markdown else None
+
+    def _payload():  # fresh stream per attempt so a retry never sends an empty file
+        return InputFile(BytesIO(audio), filename=filename) if isinstance(audio, bytes) else audio
+
+    try:
+        return await asyncio.wait_for(
+            _call_with_retry(
+                lambda: bot.send_audio(
+                    chat_id=resolved_chat,
+                    audio=_payload(),
+                    title=AUDIO_TITLE,
+                    caption=caption,
+                    parse_mode="HTML" if caption else None,
+                ),
+                max_retries=1,
+            ),
+            timeout=AUDIO_SEND_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001 - the text bulletin already went out
+        log.warning("Khmer audio send to %s failed (%s); text-only delivery", resolved_chat, exc)
+        return None
+
+
+async def send_channel_bulletin_with_voice(
+    bot,
+    channel_id: str | int,
+    text_markdown: str,
+    *,
+    audio_bytes: bytes | None = None,
+    audio_filename: str = "mekongpulse-khmer.mp3",
+    voice_caption_markdown: str | None = None,
+) -> dict:
+    """Post an HTML bulletin (plain-text fallback), then the pre-warmed Khmer audio.
+
+    The text always goes first and its failure propagates; the audio is best-effort
+    and bounded by a timeout, so a slow or rejected upload never blocks the bulletin.
+    """
+    resolved_chat = _chat_id(channel_id)
+    message = await _send_message_safe(
+        bot,
+        resolved_chat,
+        _render_safe_telegram_html(text_markdown, MESSAGE_LIMIT),
+        _markdown_to_plain_text(text_markdown, MESSAGE_LIMIT),
+    )
+    audio_message = None
+    if audio_bytes:
+        audio_message = await _send_audio_nonfatal(
+            bot,
+            resolved_chat,
+            audio_bytes,
+            filename=audio_filename,
+            caption_markdown=voice_caption_markdown,
+        )
+    return {
+        "message_id": getattr(message, "message_id", None),
+        "audio_message_id": getattr(audio_message, "message_id", None),
+        "audio_sent": audio_message is not None,
+    }
 
 
 class _TokenBucket:
@@ -540,6 +632,23 @@ def make_telegram_dispatcher(
                 )
             except Exception as exc:  # noqa: BLE001 - channel post is best-effort
                 log.warning("broadcast channel post failed: %s", exc)
+            else:
+                # Pre-warmed clip only (store read or public URL): never cold TTS here.
+                channel_audio: bytes | str | None = None
+                if alert.audio_url and alert.audio_url.startswith("https://"):
+                    channel_audio = alert.audio_url
+                elif alert.audio_url:
+                    channel_audio = await _audio_bytes(pipeline, alert.audio_url)
+                if channel_audio:
+                    await _send_audio_nonfatal(
+                        bot,
+                        _chat_id(channel),
+                        channel_audio,
+                        filename="mekongpulse-khmer.mp3",
+                        caption_markdown=bilingual_voice_caption(
+                            alert.bulletin_text, alert.english_bulletin
+                        ),
+                    )
         return DispatchResult(
             delivered_ids,
             failed_chat_ids=failed_ids,
