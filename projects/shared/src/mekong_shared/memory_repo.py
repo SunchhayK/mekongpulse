@@ -7,8 +7,11 @@ Used by the test-suite and by `REPOSITORY_BACKEND=memory` offline demos
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 
+from .audit import GENESIS_HASH
 from .models import (
     AgentRun,
     AgentRunStatus,
@@ -48,6 +51,7 @@ class MemoryRepository:
         self.agent_runs: dict[str, AgentRun] = {}
         self.calibrations: dict[str, CommuneCalibration] = {}
         self._sub_seq = 0
+        self._audit_lock = asyncio.Lock()
 
     async def init(self) -> None:  # pragma: no cover - trivially in-memory
         pass
@@ -284,6 +288,23 @@ class MemoryRepository:
 
     async def update_agent_run(self, run: AgentRun) -> None:
         self.agent_runs[run.id] = run
+
+    async def publish_agent_run_audited(
+        self, run: AgentRun, finalize: Callable[[str], AgentRun]
+    ) -> AgentRun:
+        async with self._audit_lock:
+            chained = [
+                r for r in self.agent_runs.values()
+                if r.status == AgentRunStatus.PUBLISHED and r.audit_hash
+            ]
+            head = max(
+                chained,
+                key=lambda r: (r.approved_at or r.published_at or r.created_at, r.id),
+                default=None,
+            )
+            updated = finalize(head.audit_hash if head else GENESIS_HASH)
+            self.agent_runs[updated.id] = updated
+            return updated
 
     async def claim_agent_run_for_publish(self, run_id: str) -> AgentRun | None:
         run = self.agent_runs.get(run_id)

@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .audit import GENESIS_HASH
 from .config import DATA_DIR_DEFAULT
 from .models import (
     AgentRun,
@@ -580,6 +581,54 @@ class FirestoreRepository:
             return _claim(transaction)
 
         return await _run(_tx)
+
+    async def publish_agent_run_audited(
+        self, run: AgentRun, finalize: Callable[[str], AgentRun]
+    ) -> AgentRun:
+        """Chain `run` onto `_meta/audit_head` inside one Firestore transaction.
+
+        Concurrent approvals contend on the head document, so Firestore retries
+        the loser against the new head instead of letting the chain fork.
+        """
+        head_ref = self._col("_meta").document("audit_head")
+
+        def _tx() -> AgentRun:
+            transaction = self._client.transaction()
+
+            @self._fs.transactional
+            def _publish(tx) -> AgentRun:
+                head = head_ref.get(transaction=tx)
+                head_data = head.to_dict() if getattr(head, "exists", False) else {}
+                prev_hash = head_data.get("last_hash") or self._latest_audit_hash(tx)
+                updated = finalize(prev_hash)
+                tx.set(self._col("agent_runs").document(updated.id), updated.model_dump(mode="json"))
+                tx.set(
+                    head_ref,
+                    {
+                        "last_hash": updated.audit_hash,
+                        "last_run_id": updated.id,
+                        "updated_at": (
+                            updated.approved_at.isoformat() if updated.approved_at else None
+                        ),
+                    },
+                )
+                return updated
+
+            return _publish(transaction)
+
+        return await _run(_tx)
+
+    def _latest_audit_hash(self, tx) -> str:
+        """Bootstrap the head from the newest published run (no composite index needed)."""
+        query = self._col("agent_runs").where(
+            filter=self._fs.FieldFilter("status", "==", AgentRunStatus.PUBLISHED.value)
+        )
+        runs = [AgentRun.model_validate(d.to_dict()) for d in query.stream(transaction=tx)]
+        chained = [r for r in runs if r.audit_hash]
+        if not chained:
+            return GENESIS_HASH
+        head = max(chained, key=lambda r: (r.approved_at or r.published_at or r.created_at, r.id))
+        return head.audit_hash
 
     async def get_agent_run(self, run_id: str) -> AgentRun | None:
         doc = await _run(self._col("agent_runs").document(run_id).get)

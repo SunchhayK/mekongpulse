@@ -7,6 +7,7 @@ ENVIRONMENT in the factory below, so no application code branches on it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Protocol
 
@@ -109,6 +110,14 @@ class Repository(Protocol):
     # --- watch runs ------------------------------------------------------------
     async def add_agent_run(self, run: AgentRun) -> AgentRun: ...
     async def update_agent_run(self, run: AgentRun) -> None: ...
+    async def publish_agent_run_audited(
+        self, run: AgentRun, finalize: Callable[[str], AgentRun]
+    ) -> AgentRun:
+        """Atomically read the audit-chain head, persist `finalize(prev_hash)`.
+
+        Serialized per backend so concurrent approvals can never fork the chain.
+        """
+        ...
     async def claim_agent_run_for_publish(self, run_id: str) -> AgentRun | None: ...
     async def get_agent_run(self, run_id: str) -> AgentRun | None: ...
     async def list_agent_runs(

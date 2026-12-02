@@ -8,10 +8,12 @@ init(); the local container is `pg_db` per the repo operating rules.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 
 import asyncpg
 
+from .audit import GENESIS_HASH
 from .models import (
     AgentRun,
     AgentRunStatus,
@@ -220,6 +222,8 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS evidence_hash text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS prev_audit_hash text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audit_hash text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_url text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_uri TEXT;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_sent_at TIMESTAMPTZ;
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS planting_date date;
 ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_type text;
 ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_stage text;
@@ -797,9 +801,9 @@ class PostgresRepository:
                   draft_english, tool_calls, created_at, approved_at, approved_by,
                   rejected_at, published_at, published_message_id, published_text, error,
                   cap_xml, cap_valid, cap_identifier, evidence_hash, prev_audit_hash,
-                  audit_hash, audio_url)
+                  audit_hash, audio_url, audio_uri, audio_sent_at)
                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,$20,
-                  $21,$22,$23,$24,$25,$26,$27)
+                  $21,$22,$23,$24,$25,$26,$27,$28,$29)
                 """,
                 run.id, run.commune_code, run.commune_name_kh, run.commune_name_en,
                 run.trigger,
@@ -809,29 +813,33 @@ class PostgresRepository:
                 run.approved_at, run.approved_by, run.rejected_at, run.published_at,
                 run.published_message_id, run.published_text, run.error,
                 run.cap_xml, run.cap_valid, run.cap_identifier, run.evidence_hash,
-                run.prev_audit_hash, run.audit_hash, run.audio_url,
+                run.prev_audit_hash, run.audit_hash, run.audio_url, run.audio_uri,
+                run.audio_sent_at,
             )
         return run
 
     async def update_agent_run(self, run: AgentRun) -> None:
         async with self.pool.acquire() as conn:
-            await conn.execute(
+            await _update_agent_run(conn, run)
+
+    async def publish_agent_run_audited(
+        self, run: AgentRun, finalize: Callable[[str], AgentRun]
+    ) -> AgentRun:
+        """Chain `run` onto the audit head atomically (no forks across workers)."""
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", _AUDIT_LOCK_KEY)
+            row = await conn.fetchrow(
                 """
-                UPDATE agent_runs SET status=$2, rationale=$3, draft_khmer=$4,
-                  draft_english=$5, tool_calls=$6::jsonb, approved_at=$7, approved_by=$8,
-                  rejected_at=$9, published_at=$10, published_message_id=$11,
-                  published_text=$12, error=$13, cap_xml=$14, cap_valid=$15,
-                  cap_identifier=$16, evidence_hash=$17, prev_audit_hash=$18,
-                  audit_hash=$19, audio_url=$20
-                WHERE id=$1
-                """,
-                run.id, run.status.value, run.rationale, run.draft_khmer,
-                run.draft_english, json.dumps(run.tool_calls), run.approved_at,
-                run.approved_by, run.rejected_at, run.published_at,
-                run.published_message_id, run.published_text, run.error,
-                run.cap_xml, run.cap_valid, run.cap_identifier, run.evidence_hash,
-                run.prev_audit_hash, run.audit_hash, run.audio_url,
+                SELECT audit_hash FROM agent_runs
+                WHERE status = 'published' AND audit_hash IS NOT NULL
+                ORDER BY COALESCE(approved_at, published_at, created_at) DESC, id DESC
+                LIMIT 1
+                """
             )
+            prev_hash = row["audit_hash"] if row else GENESIS_HASH
+            updated = finalize(prev_hash)
+            await _update_agent_run(conn, updated)
+        return updated
 
     async def claim_agent_run_for_publish(self, run_id: str) -> AgentRun | None:
         async with self.pool.acquire() as conn:
@@ -990,6 +998,30 @@ def _field_report_from_row(row: asyncpg.Record) -> FieldReport:
     )
 
 
+_AUDIT_LOCK_KEY = 782910341  # pg_advisory_xact_lock key serializing audit-chain appends
+
+
+async def _update_agent_run(conn, run: AgentRun) -> None:
+    await conn.execute(
+        """
+        UPDATE agent_runs SET status=$2, rationale=$3, draft_khmer=$4,
+          draft_english=$5, tool_calls=$6::jsonb, approved_at=$7, approved_by=$8,
+          rejected_at=$9, published_at=$10, published_message_id=$11,
+          published_text=$12, error=$13, cap_xml=$14, cap_valid=$15,
+          cap_identifier=$16, evidence_hash=$17, prev_audit_hash=$18,
+          audit_hash=$19, audio_url=$20, audio_uri=$21, audio_sent_at=$22
+        WHERE id=$1
+        """,
+        run.id, run.status.value, run.rationale, run.draft_khmer,
+        run.draft_english, json.dumps(run.tool_calls), run.approved_at,
+        run.approved_by, run.rejected_at, run.published_at,
+        run.published_message_id, run.published_text, run.error,
+        run.cap_xml, run.cap_valid, run.cap_identifier, run.evidence_hash,
+        run.prev_audit_hash, run.audit_hash, run.audio_url, run.audio_uri,
+        run.audio_sent_at,
+    )
+
+
 def _agent_run_from_row(row: asyncpg.Record) -> AgentRun:
     tool_calls = row["tool_calls"]
     if isinstance(tool_calls, str):
@@ -1027,6 +1059,8 @@ _AGENT_RUN_AUDIT_COLUMNS = (
     "prev_audit_hash",
     "audit_hash",
     "audio_url",
+    "audio_uri",
+    "audio_sent_at",
 )
 
 

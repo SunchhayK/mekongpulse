@@ -417,6 +417,8 @@ class AgentRun(BaseModel):
     prev_audit_hash: str | None = None
     audit_hash: str | None = None
     audio_url: str | None = None
+    audio_uri: str | None = None
+    audio_sent_at: datetime | None = None
 
 
 class ConversationTurn(BaseModel):

@@ -142,7 +142,7 @@ class _FakeQuery:
             recorder=self._recorder,
         )
 
-    def stream(self):
+    def stream(self, transaction: Any = None):
         if self._recorder is not None:
             self._recorder.append(
                 {
@@ -785,6 +785,8 @@ async def test_agent_run_cap_audit_fields_roundtrip_and_legacy_docs():
         prev_audit_hash="0" * 64,
         audit_hash="b" * 64,
         audio_url="https://example.test/a.mp3",
+        audio_uri="gs://bucket/a.mp3",
+        audio_sent_at=now,
     )
     await repo.add_agent_run(run)
     loaded = await repo.get_agent_run("run-cap")
@@ -804,6 +806,8 @@ async def test_agent_run_cap_audit_fields_roundtrip_and_legacy_docs():
         "prev_audit_hash",
         "audit_hash",
         "audio_url",
+        "audio_uri",
+        "audio_sent_at",
     ):
         legacy.pop(key)
     legacy["id"] = "run-legacy"
@@ -812,6 +816,7 @@ async def test_agent_run_cap_audit_fields_roundtrip_and_legacy_docs():
     assert old is not None
     assert old.cap_xml is None and old.cap_valid is None and old.audit_hash is None
     assert old.evidence_hash is None and old.audio_url is None
+    assert old.audio_uri is None and old.audio_sent_at is None
 
 
 def test_postgres_agent_run_row_hydrates_new_and_legacy_columns():
@@ -825,6 +830,8 @@ def test_postgres_agent_run_row_hydrates_new_and_legacy_columns():
         "prev_audit_hash",
         "audit_hash",
         "audio_url",
+        "audio_uri",
+        "audio_sent_at",
     ):
         assert f"ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS {column} " in SCHEMA_SQL
 
@@ -853,6 +860,11 @@ def test_postgres_agent_run_row_hydrates_new_and_legacy_columns():
     }
     legacy = _agent_run_from_row(legacy_row)
     assert legacy.cap_xml is None and legacy.audit_hash is None
+    assert legacy.audio_uri is None and legacy.audio_sent_at is None
+
+    audio_row = {**legacy_row, "audio_uri": "gs://bucket/a.mp3", "audio_sent_at": now}
+    with_audio = _agent_run_from_row(audio_row)
+    assert with_audio.audio_uri == "gs://bucket/a.mp3" and with_audio.audio_sent_at == now
 
     row = {**legacy_row, "cap_valid": True, "audit_hash": "d" * 64, "audio_url": "https://x"}
     run = _agent_run_from_row(row)
