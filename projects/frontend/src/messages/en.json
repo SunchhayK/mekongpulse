@@ -97,7 +97,9 @@
     "stationStatusNear": "Near alarm",
     "stationStatusBelow": "Below alarm",
     "sarFloodedLegend": "Sentinel-1 SAR flooded",
-    "sarTooltipFlag": "SAR flooded"
+    "sarTooltipFlag": "SAR flooded",
+    "modeScenario": "What-if scenario",
+    "scenarioHint": "{count, plural, one {# commune} other {# communes}} under the simulated scenario. Tap any dot for details."
   },
   "Replay": {
     "controlsAria": "2026 flood season replay controls",
@@ -401,7 +403,8 @@
     "errorNotFound": "Commune {code} was not found.",
     "errorNoTelemetry": "No river readings are available for commune {code} yet.",
     "errorUnavailable": "Flood information is temporarily unavailable. Please try again shortly.",
-    "backToDashboard": "Back to flood map"
+    "backToDashboard": "Back to flood map",
+    "listenAria": "Play this commune's flood warning aloud in Khmer"
   },
   "Watch": {
     "title": "Watch inbox",
@@ -445,7 +448,25 @@
     "errorLabel": "Error",
     "created": "Created {time}",
     "loadFailed": "Could not load watch checks.",
-    "actionFailed": "Action failed."
+    "actionFailed": "Action failed.",
+    "qrButton": "Judge phone QR",
+    "qrAlt": "QR code to join {channel}",
+    "qrInstruction": "Scan to join the Telegram channel; click Approve to feel the live Khmer voice alert on your phone.",
+    "qrUnconfigured": "The public Telegram channel is not configured on this deployment.",
+    "qrLoading": "Loading channel details…",
+    "auditValid": "Audit chain verified ({count})",
+    "auditValidTitle": "Every approval record links to the previous one by SHA-256 hash.",
+    "auditInvalid": "Audit chain broken ({count} errors)",
+    "capValid": "CAP 1.2 valid",
+    "capFailed": "CAP check failed",
+    "capShow": "CAP 1.2 XML",
+    "capDownload": "Download CAP 1.2 XML",
+    "auditLabel": "SHA-256 audit",
+    "auditHash": "record",
+    "evidenceHash": "evidence",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyHashAria": "Copy full audit hash"
   },
   "Officer": {
     "tabs": {
@@ -643,6 +664,52 @@
       "caveatsTitle": "Caveats",
       "flaggedForReview": "Flagged to the officer watch inbox for review.",
       "notOfficial": "Advisory only. This second opinion does not change the official risk level."
+    }
+  },
+  "Scenario": {
+    "controlsAria": "What-if scenario controls",
+    "presetsAria": "Demo scenario presets",
+    "presets": "Presets",
+    "preset": {
+      "stungTrengKandal": "Stung Treng +1.2 m & Kandal +90 mm",
+      "kratiePreyVeng": "Kratie +2.5 m & Prey Veng +80 mm"
+    },
+    "station": "River station",
+    "stationDelta": "Water level +m",
+    "province": "Province",
+    "rainDelta": "Extra rain +mm",
+    "run": "Run scenario",
+    "running": "Running…",
+    "reset": "Reset",
+    "runFailed": "Could not run the scenario. Please try again.",
+    "rateLimited": "Too many scenario runs. Please wait a minute and try again.",
+    "stats": "{communes} communes re-evaluated in {ms} ms",
+    "escalated": "{count, plural, =0 {No communes escalated} one {# commune escalated} other {# communes escalated}}",
+    "deltasAria": "Commune counts per risk level: current to scenario",
+    "provenanceAria": "Data sources used — tap to see affected communes",
+    "tagNone": "No escalated commune uses {tag}.",
+    "caption": "Re-runs the live deterministic warning rules on today's readings plus your changes. This is not a hydrodynamic model."
+  },
+  "Harvest": {
+    "title": "Harvest-window triage",
+    "subLive": "Ripening rice communes ranked by risk and time until water arrives.",
+    "subScenario": "Ranking under the simulated scenario.",
+    "csv": "Download CSV",
+    "csvLive": "Download live CSV",
+    "loadFailed": "Could not load the harvest triage list.",
+    "empty": "No communes need early harvest right now.",
+    "rankAria": "Rank {rank}",
+    "lead": "~{hours} h lead"
+  },
+  "Pictogram": {
+    "aria": "What to do now, in pictures",
+    "title": "What to do now",
+    "kind": {
+      "harvest": "Harvest the rice early",
+      "hold": "Do not apply fertilizer",
+      "drain": "Open the drainage channel",
+      "elevate": "Move seed and livestock to high ground",
+      "watch": "Watch the river level"
     }
   }
 }

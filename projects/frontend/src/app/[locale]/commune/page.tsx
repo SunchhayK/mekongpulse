@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ActionPictogramGrid } from "@/components/ActionPictogramGrid";
 import { BottomNav } from "@/components/BottomNav";
 import { CommuneSatelliteMap } from "@/components/CommuneSatelliteMap";
 import { EvidencePanel } from "@/components/EvidencePanel";
@@ -370,11 +371,15 @@ function CommuneView() {
               <div className="commune-actions">
                 <button
                   type="button"
-                  className="btn btn--filled label-large commune-listen"
+                  className="btn btn--filled label-large commune-listen commune-listen--hero"
                   onClick={() => void requestAssessment(stage)}
                   disabled={assessing}
+                  aria-busy={assessing}
+                  aria-label={t("listenAria")}
                 >
-                  <VolumeIcon />
+                  <span className="commune-listen-icon" aria-hidden="true">
+                    <VolumeIcon />
+                  </span>
                   <span>{assessing ? t("listenLoading") : t("listen")}</span>
                 </button>
                 <button type="button" className="btn btn--outline label-medium" onClick={() => void share()}>
@@ -394,6 +399,10 @@ function CommuneView() {
                   {assessError}
                 </p>
               )}
+
+              {assessment?.directives?.length ? (
+                <ActionPictogramGrid directives={assessment.directives} locale={locale} />
+              ) : null}
 
               {assessment &&
                 (assessment.audio ? (

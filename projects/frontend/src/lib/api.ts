@@ -440,6 +440,126 @@ export interface AgentRun {
   published_message_id: number | null;
   published_text: string | null;
   error: string | null;
+  cap_xml?: string | null;
+  cap_valid?: boolean | null;
+  cap_identifier?: string | null;
+  evidence_hash?: string | null;
+  prev_audit_hash?: string | null;
+  audit_hash?: string | null;
+  audio_url?: string | null;
+}
+
+/* --- What-if scenarios + harvest triage (POST /api/v1/scenarios/simulate) --- */
+
+export interface ScenarioRequest {
+  station_deltas_m: Record<string, number>;
+  province_rain_deltas_mm: Record<string, number>;
+  crop_stage?: CropStage;
+}
+
+export interface CommuneScenarioDelta {
+  commune_code: string;
+  commune_name_en: string;
+  commune_name_kh: string;
+  province: string | null;
+  baseline_tier: FloodRiskTier;
+  scenario_tier: FloodRiskTier;
+  baseline_score: number;
+  scenario_score: number;
+  lead_time_hours: number | null;
+  drivers: string[];
+  provenance: string[];
+}
+
+export interface HarvestTriageItem {
+  rank: number;
+  commune_code: string;
+  commune_name_en: string;
+  commune_name_kh: string;
+  province: string | null;
+  tier: FloodRiskTier;
+  score: number;
+  lead_time_hours: number | null;
+  crop_stage: CropStage;
+  action_code: string;
+  action_title_en: string;
+  action_title_kh: string;
+  urgency: string;
+  provenance: string[];
+}
+
+export interface ScenarioResult {
+  description: string;
+  applied_station_deltas_m: Record<string, number>;
+  applied_province_rain_deltas_mm: Record<string, number>;
+  communes_evaluated: number;
+  execution_ms: number;
+  baseline_counts: Record<string, number>;
+  scenario_counts: Record<string, number>;
+  escalated_count: number;
+  top_escalations: CommuneScenarioDelta[];
+  harvest_triage: HarvestTriageItem[];
+  provenance_tags: string[];
+  scenario_risks: CommuneRiskRow[];
+}
+
+export interface HarvestTriageResponse {
+  items: HarvestTriageItem[];
+  count: number;
+  crop_stage: CropStage;
+  min_tier: FloodRiskTier;
+}
+
+export interface HarvestTriageQuery {
+  cropStage?: CropStage;
+  minTier?: FloodRiskTier;
+  limit?: number;
+}
+
+/* --- Tamper-evident approval audit chain (GET /api/v1/watch/audit-chain) --- */
+
+export interface ApprovalAuditRecord {
+  run_id: string;
+  commune_code: string;
+  tier: string;
+  approved_by: string;
+  approved_at: string;
+  prev_hash: string;
+  evidence_hash: string;
+  cap_hash: string | null;
+  draft_khmer_hash: string;
+  record_hash: string;
+}
+
+export interface AuditChainResponse {
+  valid: boolean;
+  errors: string[];
+  count: number;
+  records: ApprovalAuditRecord[];
+}
+
+export interface ChannelInfo {
+  configured: boolean;
+  channel_label: string | null;
+  join_url: string | null;
+}
+
+export interface CapXmlResponse {
+  xml: string;
+  valid: boolean | null;
+}
+
+export function harvestTriageQuery({
+  cropStage = "RIPENING",
+  minTier = "ADVISORY",
+  limit = 50,
+}: HarvestTriageQuery = {}): string {
+  const params = new URLSearchParams({
+    crop_stage: cropStage,
+    min_tier: minTier,
+    limit: String(limit),
+  });
+  return params.toString();
 }
 
 export class ApiError extends Error {
@@ -703,4 +823,34 @@ export const api = {
       body: JSON.stringify({}),
       headers: { authorization: `Bearer ${session}` },
     }),
+  simulateScenario: (body: ScenarioRequest) =>
+    request<ScenarioResult>("/api/v1/scenarios/simulate", {
+      method: "POST",
+      timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
+      body: JSON.stringify(body),
+    }),
+  harvestTriage: (query?: HarvestTriageQuery) =>
+    request<HarvestTriageResponse>(`/api/v1/triage/harvest?${harvestTriageQuery(query)}`),
+  harvestTriageCsvUrl: (query?: HarvestTriageQuery) =>
+    `${API_BASE}/api/v1/triage/harvest.csv?${harvestTriageQuery(query)}`,
+  watchAuditChain: (session: string) =>
+    request<AuditChainResponse>("/api/v1/watch/audit-chain", {
+      headers: { authorization: `Bearer ${session}` },
+    }),
+  /** CAP 1.2 XML for a published run; not JSON, so it bypasses `request`. */
+  watchCapXml: async (session: string, runId: string): Promise<CapXmlResponse> => {
+    const response = await fetch(
+      `${API_BASE}/api/v1/watch/runs/${encodeURIComponent(runId)}/cap.xml`,
+      { headers: { authorization: `Bearer ${session}` }, cache: "no-store" },
+    );
+    if (!response.ok) {
+      throw new ApiError(response.status, `CAP XML unavailable (${response.status})`);
+    }
+    const header = response.headers.get("X-CAP-Valid");
+    return {
+      xml: await response.text(),
+      valid: header === null ? null : header.toLowerCase() === "true",
+    };
+  },
+  watchChannelInfo: () => request<ChannelInfo>("/api/v1/watch/channel-info"),
 };

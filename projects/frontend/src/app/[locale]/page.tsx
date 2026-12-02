@@ -7,10 +7,12 @@ import { AssessmentDialog } from "@/components/AssessmentDialog";
 import { BasinMap, type ReplayOverlayMeta } from "@/components/BasinMap";
 import { BottomNav } from "@/components/BottomNav";
 import { CommuneSearch } from "@/components/CommuneSearch";
+import { HarvestTriageCard } from "@/components/HarvestTriageCard";
 import { HydrographChart, type HydroObservation } from "@/components/HydrographChart";
 import { BrandMark, RefreshIcon } from "@/components/icons";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { RiskList } from "@/components/RiskList";
+import { ScenarioToolbar } from "@/components/ScenarioToolbar";
 import { stationTier } from "@/components/StationMetricCard";
 import { StatusSummary } from "@/components/StatusSummary";
 import { Link } from "@/i18n/navigation";
@@ -20,6 +22,7 @@ import {
   type FloodRiskTier,
   type HydroForecastPoint,
   type HydroPoint,
+  type ScenarioResult,
   type StationTelemetry,
 } from "@/lib/api";
 import {
@@ -44,7 +47,7 @@ const REPLAY_STEP_MS = 220;
 const HERO_TIER_ORDER: FloodRiskTier[] = ["DANGER", "WARNING", "ADVISORY", "NORMAL"];
 
 type RefreshStatus = "idle" | "refreshing" | "done" | "error";
-type MapMode = "live" | "replay";
+type MapMode = "live" | "replay" | "scenario";
 
 export default function DashboardPage() {
   const t = useTranslations();
@@ -67,6 +70,7 @@ export default function DashboardPage() {
   const [replayError, setReplayError] = useState<string | null>(null);
   const [replayDayIdx, setReplayDayIdx] = useState(0);
   const [replayPlaying, setReplayPlaying] = useState(false);
+  const [scenarioResult, setScenarioResult] = useState<ScenarioResult | null>(null);
   const replaySliderId = useId();
   const refreshingRef = useRef(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -233,6 +237,11 @@ export default function DashboardPage() {
       return true;
     });
   }, [replayData]);
+
+  const scenarioRows =
+    mapMode === "scenario" && scenarioResult ? scenarioResult.scenario_risks : null;
+  const mapRows =
+    mapMode === "replay" && replayFrame ? replayFrame.rows : (scenarioRows ?? riskRows);
 
   const selectedStation =
     stations.find((station) => station.station_id === selectedStationId) ?? null;
@@ -436,7 +445,9 @@ export default function DashboardPage() {
                         count: replayFrame.rows.length,
                         date: replayFrame.dateLabel,
                       })
-                    : t("Map.hint", { count: riskRows.length })}
+                    : scenarioRows
+                      ? t("Map.scenarioHint", { count: scenarioRows.length })
+                      : t("Map.hint", { count: riskRows.length })}
                 </span>
               </div>
               <div className="map-mode-switch" role="group" aria-label={t("Map.modeAria")}>
@@ -458,6 +469,17 @@ export default function DashboardPage() {
                   onClick={() => setMapMode("replay")}
                 >
                   {t("Map.modeReplay")}
+                </button>
+                <button
+                  type="button"
+                  className="map-mode-btn label-small"
+                  aria-pressed={mapMode === "scenario"}
+                  onClick={() => {
+                    setReplayPlaying(false);
+                    setMapMode("scenario");
+                  }}
+                >
+                  {t("Map.modeScenario")}
                 </button>
               </div>
             </div>
@@ -581,8 +603,17 @@ export default function DashboardPage() {
               </div>
             )}
 
+            {mapMode === "scenario" && (
+              <ScenarioToolbar
+                stations={stations}
+                result={scenarioResult}
+                onResult={setScenarioResult}
+                onSelectCommune={setSelectedCommuneCode}
+              />
+            )}
+
             <BasinMap
-              communes={mapMode === "replay" && replayFrame ? replayFrame.rows : riskRows}
+              communes={mapRows}
               stations={stations}
               tierFilter={tierFilter}
               selectedStationId={mapMode === "live" ? (selectedStationId ?? undefined) : undefined}
@@ -593,12 +624,19 @@ export default function DashboardPage() {
           </div>
 
           <RiskList
-            rows={riskRows}
+            rows={scenarioRows ?? riskRows}
             tierFilter={tierFilter}
             onClearTierFilter={() => setTierFilter(null)}
             onSelect={setSelectedCommuneCode}
           />
         </section>
+
+        {scenarioRows && scenarioResult && (
+          <HarvestTriageCard
+            items={scenarioResult.harvest_triage}
+            onSelectCommune={setSelectedCommuneCode}
+          />
+        )}
 
         <hr className="section-divider" />
 
@@ -715,6 +753,7 @@ export default function DashboardPage() {
             <h2 className="headline-medium section-title">{t("Officials.title")}</h2>
           </div>
           <div className="disclosures-stack">
+            <HarvestTriageCard onSelectCommune={setSelectedCommuneCode} />
             <AlertLog refreshTick={refreshTick} />
             <StatusSummary riskRows={riskRows} stations={stations} lastSync={lastSync} />
           </div>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import QRCode from "qrcode";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -9,11 +10,32 @@ import {
   ApiError,
   type AgentRun,
   type AgentRunStatus,
+  type AuditChainResponse,
+  type ChannelInfo,
   type OfficerSession,
 } from "@/lib/api";
 import { intlLocale } from "@/lib/design";
 
-const POLL_MS = 30_000;
+// Fast poll so escalations land on stage near-instantly; paused while hidden.
+const POLL_MS = 5_000;
+const HASH_PREVIEW = 12;
+
+function shortHash(hash: string): string {
+  return hash.length > HASH_PREVIEW ? `${hash.slice(0, HASH_PREVIEW)}…` : hash;
+}
+
+function downloadCapXml(run: AgentRun) {
+  if (!run.cap_xml) return;
+  const blob = new Blob([run.cap_xml], { type: "application/xml" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${run.cap_identifier || run.id}.xml`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 interface WatchRunsProps {
   session: OfficerSession | null;
@@ -46,6 +68,64 @@ export function WatchRuns({
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [audit, setAudit] = useState<AuditChainResponse | null>(null);
+  const [channel, setChannel] = useState<ChannelInfo | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [copiedHash, setCopiedHash] = useState<string | null>(null);
+
+  const joinUrl = channel?.join_url ?? null;
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .watchChannelInfo()
+      .then((info) => {
+        if (!cancelled) setChannel(info);
+      })
+      .catch(() => {
+        if (!cancelled) setChannel({ configured: false, channel_label: null, join_url: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!qrOpen || !joinUrl) {
+      setQrDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(joinUrl, { margin: 2, width: 180 })
+      .then((dataUrl) => {
+        if (!cancelled) setQrDataUrl(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [qrOpen, joinUrl]);
+
+  const refreshAudit = useCallback(async (token: string) => {
+    try {
+      setAudit(await api.watchAuditChain(token));
+    } catch {
+      // The badge is informational; a failed fetch keeps the last known state.
+    }
+  }, []);
+
+  async function copyHash(hash: string) {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopiedHash(hash);
+      window.setTimeout(() => setCopiedHash((current) => (current === hash ? null : current)), 2000);
+    } catch {
+      setCopiedHash(null);
+    }
+  }
 
   const pendingCount = runs.filter((run) => run.status === "pending_approval").length;
   const orderedRuns = [...runs].sort(
@@ -86,14 +166,20 @@ export function WatchRuns({
   useEffect(() => {
     if (!session) {
       setRuns([]);
+      setAudit(null);
       return;
     }
     let cancelled = false;
     const load = async () => {
       setLoading(true);
       try {
-        const payload = await api.watchRuns(session.session);
-        if (!cancelled) setRuns(payload.runs);
+        const [payload, chain] = await Promise.all([
+          api.watchRuns(session.session),
+          api.watchAuditChain(session.session).catch(() => null),
+        ]);
+        if (cancelled) return;
+        setRuns(payload.runs);
+        if (chain) setAudit(chain);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -145,6 +231,7 @@ export function WatchRuns({
       );
       setRuns((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       setEditing(null);
+      void refreshAudit(session.session);
     } catch (err) {
       fail(err);
     } finally {
@@ -179,15 +266,64 @@ export function WatchRuns({
             {t("intro")}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn--filled label-medium watch-run-btn"
-          onClick={() => void runWatch()}
-          disabled={!session || creating}
-        >
-          {creating ? t("running") : t("runWatch")}
-        </button>
+        <div className="watch-action-buttons">
+          <button
+            type="button"
+            className="btn btn--filled label-medium watch-run-btn"
+            onClick={() => void runWatch()}
+            disabled={!session || creating}
+          >
+            {creating ? t("running") : t("runWatch")}
+          </button>
+          <button
+            type="button"
+            className="btn btn--outline label-medium"
+            aria-expanded={qrOpen}
+            aria-controls="watch-qr-card"
+            onClick={() => setQrOpen((open) => !open)}
+          >
+            {t("qrButton")}
+          </button>
+        </div>
       </div>
+
+      {qrOpen && (
+        <div className="watch-qr-card" id="watch-qr-card">
+          {joinUrl ? (
+            <>
+              {qrDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  className="watch-qr-img"
+                  src={qrDataUrl}
+                  width={180}
+                  height={180}
+                  alt={t("qrAlt", { channel: channel?.channel_label || joinUrl })}
+                />
+              ) : (
+                <div className="shimmer watch-qr-img" aria-busy="true" />
+              )}
+              <div className="watch-qr-copy">
+                {channel?.channel_label && (
+                  <p className="title-small" style={{ margin: 0 }}>
+                    {channel.channel_label}
+                  </p>
+                )}
+                <p className="body-small" style={{ margin: 0 }}>
+                  {t("qrInstruction")}
+                </p>
+                <a className="body-small watch-qr-link mono" href={joinUrl} target="_blank" rel="noreferrer">
+                  {joinUrl}
+                </a>
+              </div>
+            </>
+          ) : (
+            <p className="body-small muted" style={{ margin: 0 }}>
+              {channel ? t("qrUnconfigured") : t("qrLoading")}
+            </p>
+          )}
+        </div>
+      )}
 
       {error && (
         <p className="error-banner body-small" role="alert">
@@ -206,6 +342,16 @@ export function WatchRuns({
         {pendingCount > 0 && (
           <span className="watch-count label-small">
             {t("pendingCount", { count: pendingCount })}
+          </span>
+        )}
+        {audit && (
+          <span
+            className={`audit-badge label-small ${audit.valid ? "audit-badge--ok" : "audit-badge--bad"}`}
+            title={audit.valid ? t("auditValidTitle") : audit.errors.join("\n")}
+          >
+            {audit.valid
+              ? t("auditValid", { count: audit.count })
+              : t("auditInvalid", { count: audit.errors.length })}
           </span>
         )}
       </div>
@@ -394,6 +540,56 @@ export function WatchRuns({
                         ? ` · ${t("approvedBy", { officer: run.approved_by })}`
                         : null}
                     </p>
+                  )}
+
+                  {run.status === "published" && (
+                    <div className="watch-proof">
+                      {run.cap_valid != null && (
+                        <span
+                          className={`status-pill label-small ${run.cap_valid ? "watch-status--published" : "watch-status--failed"}`}
+                        >
+                          {run.cap_valid ? t("capValid") : t("capFailed")}
+                        </span>
+                      )}
+                      {run.cap_xml && (
+                        <details className="watch-cap">
+                          <summary className="body-small muted">{t("capShow")}</summary>
+                          <pre className="watch-cap-xml mono">{run.cap_xml}</pre>
+                          <button
+                            type="button"
+                            className="btn btn--outline btn--compact label-small"
+                            onClick={() => downloadCapXml(run)}
+                          >
+                            {t("capDownload")}
+                          </button>
+                        </details>
+                      )}
+                      {(run.audit_hash || run.evidence_hash) && (
+                        <p className="watch-audit-line mono">
+                          <span className="watch-audit-label">{t("auditLabel")}</span>
+                          {run.audit_hash && (
+                            <>
+                              <span title={run.audit_hash}>
+                                {t("auditHash")} {shortHash(run.audit_hash)}
+                              </span>
+                              <button
+                                type="button"
+                                className="watch-copy-btn label-small"
+                                onClick={() => void copyHash(run.audit_hash!)}
+                                aria-label={t("copyHashAria")}
+                              >
+                                {copiedHash === run.audit_hash ? t("copied") : t("copy")}
+                              </button>
+                            </>
+                          )}
+                          {run.evidence_hash && (
+                            <span title={run.evidence_hash}>
+                              {t("evidenceHash")} {shortHash(run.evidence_hash)}
+                            </span>
+                          )}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </>
               )}
