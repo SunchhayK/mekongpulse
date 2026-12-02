@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   api,
@@ -19,6 +19,7 @@ import {
   SCENARIO_PROVINCES,
   STATION_DELTA_MAX_M,
   tierDeltas,
+  URL_STATION_DELTA_MIN_M,
 } from "@/lib/scenario-utils";
 
 export interface ScenarioToolbarProps {
@@ -28,6 +29,8 @@ export interface ScenarioToolbarProps {
   onSelectCommune: (communeCode: string) => void;
   /** Pre-fills the inputs, e.g. from an assistant scenario or a shared map URL. */
   initialRequest?: ScenarioRequest | null;
+  /** Runs `initialRequest` once on arrival (shared-URL fallback), with the toolbar's busy/error UI. */
+  autoRun?: boolean;
 }
 
 export function ScenarioToolbar({
@@ -36,6 +39,7 @@ export function ScenarioToolbar({
   onResult,
   onSelectCommune,
   initialRequest,
+  autoRun = false,
 }: ScenarioToolbarProps) {
   const t = useTranslations("Scenario");
   const tierT = useTranslations("Tier");
@@ -49,15 +53,27 @@ export function ScenarioToolbar({
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const autoRanRef = useRef<ScenarioRequest | null>(null);
 
+  // Inputs show the first station and province override; an auto-run still sends them all.
   useEffect(() => {
     if (!initialRequest) return;
-    const [station] = Object.entries(initialRequest.station_deltas_m);
-    const [rain] = Object.entries(initialRequest.province_rain_deltas_mm);
+    const [station] = Object.entries(initialRequest.station_deltas_m ?? {});
+    const [rain] = Object.entries(initialRequest.province_rain_deltas_mm ?? {});
     if (station) setStationId(station[0]);
-    setStationDelta(station ? String(station[1]) : "0");
-    if (rain) setProvince(rain[0]);
-    setRainDelta(rain ? String(rain[1]) : "0");
+    setStationDelta(
+      station
+        ? String(Math.min(Math.max(station[1], URL_STATION_DELTA_MIN_M), STATION_DELTA_MAX_M))
+        : "0",
+    );
+    if (rain && (SCENARIO_PROVINCES as readonly string[]).includes(rain[0])) setProvince(rain[0]);
+    setRainDelta(rain ? String(Math.min(Math.max(rain[1], 0), RAIN_DELTA_MAX_MM)) : "0");
+    if (autoRun && autoRanRef.current !== initialRequest) {
+      autoRanRef.current = initialRequest;
+      void run("custom", initialRequest);
+    }
+    // Only a new request should hydrate/run; `run` is recreated every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRequest]);
 
   async function run(key: string, body: ScenarioRequest) {
@@ -68,8 +84,9 @@ export function ScenarioToolbar({
     try {
       onResult(await api.simulateScenario(body));
     } catch (err) {
+      const status = err instanceof ApiError ? err.status : null;
       setError(
-        err instanceof ApiError && err.status === 429 ? t("rateLimited") : t("runFailed"),
+        status === 429 ? t("rateLimited") : status === 422 ? t("invalidRequest") : t("runFailed"),
       );
     } finally {
       setRunning(null);
@@ -139,7 +156,7 @@ export function ScenarioToolbar({
           <input
             className="scenario-input mono"
             type="number"
-            min={0}
+            min={URL_STATION_DELTA_MIN_M}
             max={STATION_DELTA_MAX_M}
             step={0.1}
             value={stationDelta}

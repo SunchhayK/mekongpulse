@@ -697,6 +697,7 @@
     "reset": "Reset",
     "runFailed": "Could not run the scenario. Please try again.",
     "rateLimited": "Too many scenario runs. Please wait a minute and try again.",
+    "invalidRequest": "That scenario is outside the allowed range. Check the values and try again.",
     "stats": "{communes} communes re-evaluated in {ms} ms",
     "escalated": "{count, plural, =0 {No communes escalated} one {# commune escalated} other {# communes escalated}}",
     "deltasAria": "Commune counts per risk level: current to scenario",

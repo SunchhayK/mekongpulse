@@ -500,6 +500,22 @@ export interface HarvestTriageItem {
   provenance: string[];
 }
 
+/** Map row returned by the scenario endpoint; older servers may still send full `CommuneRiskRow`s. */
+export interface ScenarioMapRow {
+  commune_code: string;
+  commune_name_kh: string;
+  commune_name_en: string;
+  province: string | null;
+  lat: number | null;
+  lng: number | null;
+  tier: FloodRiskTier;
+  score: number;
+  lead_time_hours: number | null;
+  station_id: string | null;
+  station_level_m: number | null;
+  estimated: boolean;
+}
+
 export interface ScenarioResult {
   description: string;
   applied_station_deltas_m: Record<string, number>;
@@ -512,7 +528,8 @@ export interface ScenarioResult {
   top_escalations: CommuneScenarioDelta[];
   harvest_triage: HarvestTriageItem[];
   provenance_tags: string[];
-  scenario_risks: CommuneRiskRow[];
+  /** Slim per-commune rows (no reason/drivers/outlook) so the payload fits in sessionStorage. */
+  scenario_risks: ScenarioMapRow[];
 }
 
 export interface HarvestTriageResponse {

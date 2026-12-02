@@ -2,7 +2,9 @@
 
 import type {
   AdvisorScenarioPayload,
+  CommuneRiskRow,
   FloodRiskTier,
+  ScenarioMapRow,
   ScenarioRequest,
   ScenarioResult,
 } from "@/lib/api";
@@ -43,9 +45,16 @@ export const FALLBACK_STATIONS: { station_id: string; name: string }[] = [
 export const STATION_DELTA_MAX_M = 6;
 export const RAIN_DELTA_MAX_MM = 250;
 
-function clamp(value: number, max: number): number {
+/** Backend bounds (routers/scenarios.py); shared URLs and chat scenarios may use the full range. */
+export const URL_STATION_DELTA_MIN_M = -5;
+export const URL_STATION_DELTA_MAX_M = 10;
+export const URL_RAIN_DELTA_MAX_MM = 500;
+const URL_MAX_STATIONS = 15;
+const URL_MAX_PROVINCES = 25;
+
+function clamp(value: number, max: number, min = 0): number {
   if (!Number.isFinite(value)) return 0;
-  return Math.min(Math.max(value, 0), max);
+  return Math.min(Math.max(value, min), max);
 }
 
 /** Builds the request body; zero or empty deltas are omitted. */
@@ -55,10 +64,10 @@ export function buildScenarioRequest(input: {
   province: string | null;
   rainDeltaMm: number;
 }): ScenarioRequest {
-  const stationDelta = clamp(input.stationDeltaM, STATION_DELTA_MAX_M);
+  const stationDelta = clamp(input.stationDeltaM, STATION_DELTA_MAX_M, URL_STATION_DELTA_MIN_M);
   const rainDelta = clamp(input.rainDeltaMm, RAIN_DELTA_MAX_MM);
   return {
-    station_deltas_m: input.stationId && stationDelta > 0 ? { [input.stationId]: stationDelta } : {},
+    station_deltas_m: input.stationId && stationDelta !== 0 ? { [input.stationId]: stationDelta } : {},
     province_rain_deltas_mm: input.province && rainDelta > 0 ? { [input.province]: rainDelta } : {},
   };
 }
@@ -129,32 +138,62 @@ export function consumePendingScenario(now = Date.now()): AdvisorScenarioPayload
   }
 }
 
+/**
+ * Adapts slim scenario rows for the map/list, which expect full `CommuneRiskRow`s.
+ * Live rows (same commune) supply reason/drivers/updated_at; otherwise neutral defaults.
+ */
+export function scenarioRowsToRiskRows(
+  rows: ScenarioMapRow[],
+  liveRows: CommuneRiskRow[],
+): CommuneRiskRow[] {
+  const live = new Map(liveRows.map((row) => [row.commune_code, row]));
+  return rows.map((row) => {
+    const base = live.get(row.commune_code);
+    const extra = row as Partial<CommuneRiskRow>;
+    return {
+      ...row,
+      reason: extra.reason ?? base?.reason ?? "NONE",
+      drivers: extra.drivers ?? base?.drivers ?? [],
+      updated_at: extra.updated_at ?? base?.updated_at ?? "",
+    };
+  });
+}
+
 const STATION_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 
-/** Map URL for a scenario; the query is the fallback when sessionStorage is not shared (new tab). */
+/**
+ * Map URL for a scenario; the query is the fallback when sessionStorage is not shared (new tab).
+ * Every override is kept as a repeated `s=<station>:<m>` / `p=<province>:<mm>` param.
+ */
 export function buildScenarioMapHref(req: ScenarioRequest): string {
   const params = new URLSearchParams({ mode: "scenario" });
-  const [station] = Object.entries(req.station_deltas_m ?? {});
-  if (station) {
-    params.set("station", station[0]);
-    params.set("delta", String(station[1]));
+  for (const [id, delta] of Object.entries(req.station_deltas_m ?? {})) {
+    params.append("s", `${id}:${delta}`);
   }
-  const [province] = Object.entries(req.province_rain_deltas_mm ?? {});
-  if (province) {
-    params.set("province", province[0]);
-    params.set("rain", String(province[1]));
+  for (const [name, delta] of Object.entries(req.province_rain_deltas_mm ?? {})) {
+    params.append("p", `${name}:${delta}`);
   }
   return `/?${params.toString()}`;
 }
 
-function isEmptyRequest(req: ScenarioRequest): boolean {
-  return (
-    Object.keys(req.station_deltas_m).length === 0 &&
-    Object.keys(req.province_rain_deltas_mm).length === 0
-  );
+function clampRange(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }
 
-/** Parses `?mode=scenario&station=&delta=&province=&rain=`; unknown or invalid values are dropped. */
+/** Splits `key:value` at the last colon; null when malformed. */
+function splitPair(raw: string): [string, number] | null {
+  const idx = raw.lastIndexOf(":");
+  if (idx <= 0) return null;
+  const value = raw.slice(idx + 1).trim();
+  if (value === "") return null;
+  return [raw.slice(0, idx), Number(value)];
+}
+
+/**
+ * Parses `?mode=scenario&s=<id>:<m>&p=<province>:<mm>` (repeatable) plus the legacy
+ * `station=&delta=&province=&rain=` form. Invalid ids/provinces and non-numeric deltas
+ * are dropped, deltas are clamped to the backend bounds, and zero deltas are omitted.
+ */
 export function parseScenarioQuery(search: string): {
   modeScenario: boolean;
   request: ScenarioRequest | null;
@@ -162,16 +201,37 @@ export function parseScenarioQuery(search: string): {
   const params = new URLSearchParams(search);
   const modeScenario = params.get("mode") === "scenario";
   if (!modeScenario) return { modeScenario, request: null };
-  const station = params.get("station");
-  const province = params.get("province");
-  const request = buildScenarioRequest({
-    stationId: station && STATION_ID_PATTERN.test(station) ? station : null,
-    stationDeltaM: Number(params.get("delta") ?? 0),
-    province:
-      province && (SCENARIO_PROVINCES as readonly string[]).includes(province) ? province : null,
-    rainDeltaMm: Number(params.get("rain") ?? 0),
-  });
-  return { modeScenario, request: isEmptyRequest(request) ? null : request };
+
+  const stationPairs = params.getAll("s").map(splitPair);
+  const legacyStation = params.get("station");
+  if (legacyStation !== null) stationPairs.push([legacyStation, Number(params.get("delta") ?? NaN)]);
+  const provincePairs = params.getAll("p").map(splitPair);
+  const legacyProvince = params.get("province");
+  if (legacyProvince !== null) provincePairs.push([legacyProvince, Number(params.get("rain") ?? NaN)]);
+
+  const stations: Record<string, number> = {};
+  for (const pair of stationPairs) {
+    if (!pair || Object.keys(stations).length >= URL_MAX_STATIONS) continue;
+    const [id, delta] = pair;
+    if (!STATION_ID_PATTERN.test(id) || !Number.isFinite(delta) || id in stations) continue;
+    const value = clampRange(delta, URL_STATION_DELTA_MIN_M, URL_STATION_DELTA_MAX_M);
+    if (value !== 0) stations[id] = value;
+  }
+  const provinces: Record<string, number> = {};
+  for (const pair of provincePairs) {
+    if (!pair || Object.keys(provinces).length >= URL_MAX_PROVINCES) continue;
+    const [name, delta] = pair;
+    if (!(SCENARIO_PROVINCES as readonly string[]).includes(name)) continue;
+    if (!Number.isFinite(delta) || name in provinces) continue;
+    const value = clampRange(delta, 0, URL_RAIN_DELTA_MAX_MM);
+    if (value !== 0) provinces[name] = value;
+  }
+
+  const empty = Object.keys(stations).length === 0 && Object.keys(provinces).length === 0;
+  return {
+    modeScenario,
+    request: empty ? null : { station_deltas_m: stations, province_rain_deltas_mm: provinces },
+  };
 }
 
 const AUDIO_TIMING_MAX_S = 60;

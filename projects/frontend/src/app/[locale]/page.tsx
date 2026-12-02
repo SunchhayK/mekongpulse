@@ -41,7 +41,11 @@ import {
   summarizeReplayDay,
   type ReplayDataset,
 } from "@/lib/replay-utils";
-import { consumePendingScenario, parseScenarioQuery } from "@/lib/scenario-utils";
+import {
+  consumePendingScenario,
+  parseScenarioQuery,
+  scenarioRowsToRiskRows,
+} from "@/lib/scenario-utils";
 
 const REFRESH_MS = 15 * 60 * 1000;
 const MANUAL_REFRESH_MIN_MS = 350;
@@ -76,6 +80,8 @@ export default function DashboardPage() {
   const [scenarioInitialRequest, setScenarioInitialRequest] = useState<ScenarioRequest | null>(
     null,
   );
+  // True when the scenario came only from the URL: the toolbar runs it and owns busy/error UI.
+  const [scenarioAutoRun, setScenarioAutoRun] = useState(false);
   const replaySliderId = useId();
   const refreshingRef = useRef(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -105,13 +111,8 @@ export default function DashboardPage() {
       return;
     }
     if (!request) return;
+    setScenarioAutoRun(true);
     setScenarioInitialRequest(request);
-    api
-      .simulateScenario(request)
-      .then(setScenarioResult)
-      .catch(() => {
-        // The toolbar is pre-filled, so the officer can re-run manually.
-      });
   }, []);
 
   const load = useCallback(
@@ -271,8 +272,13 @@ export default function DashboardPage() {
     });
   }, [replayData]);
 
-  const scenarioRows =
-    mapMode === "scenario" && scenarioResult ? scenarioResult.scenario_risks : null;
+  const scenarioRows = useMemo(
+    () =>
+      mapMode === "scenario" && scenarioResult
+        ? scenarioRowsToRiskRows(scenarioResult.scenario_risks, riskRows)
+        : null,
+    [mapMode, scenarioResult, riskRows],
+  );
   const mapRows =
     mapMode === "replay" && replayFrame ? replayFrame.rows : (scenarioRows ?? riskRows);
 
@@ -640,9 +646,13 @@ export default function DashboardPage() {
               <ScenarioToolbar
                 stations={stations}
                 result={scenarioResult}
-                onResult={setScenarioResult}
+                onResult={(next) => {
+                  setScenarioAutoRun(false);
+                  setScenarioResult(next);
+                }}
                 onSelectCommune={setSelectedCommuneCode}
                 initialRequest={scenarioInitialRequest}
+                autoRun={scenarioAutoRun}
               />
             )}
 

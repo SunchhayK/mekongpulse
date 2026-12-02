@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import QRCode from "qrcode";
 import ReactMarkdown from "react-markdown";
@@ -75,6 +75,9 @@ export function WatchRuns({
   const [qrOpen, setQrOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
+  // Bumped around every local mutation of `runs`; a poll that started under an older
+  // generation is discarded so it cannot overwrite a fresher approve/reject/run result.
+  const mutationGenRef = useRef(0);
 
   const joinUrl = channel?.join_url ?? null;
 
@@ -197,9 +200,14 @@ export function WatchRuns({
       }
     };
     const poll = async () => {
+      const gen = mutationGenRef.current;
       try {
         const payload = await api.watchRuns(session.session);
-        if (!cancelled) setRuns(payload.runs);
+        if (cancelled || mutationGenRef.current !== gen) return;
+        setRuns(payload.runs);
+        // A successful poll clears a stale load error, but keeps action errors visible.
+        const loadFailed = t("loadFailed");
+        setError((current) => (current === loadFailed ? null : current));
       } catch (err) {
         handleError(err);
       }
@@ -220,8 +228,10 @@ export function WatchRuns({
     if (!session || creating) return;
     setCreating(true);
     setError(null);
+    mutationGenRef.current += 1;
     try {
       const { run } = await api.watchRun(session.session, communeCode);
+      mutationGenRef.current += 1;
       setRuns((current) => [run, ...current].slice(0, 10));
     } catch (err) {
       fail(err);
@@ -235,6 +245,7 @@ export function WatchRuns({
     const edits = editing?.id === run.id ? editing : null;
     setBusy(run.id);
     setError(null);
+    mutationGenRef.current += 1;
     try {
       const { run: updated } = await api.approveRun(
         session.session,
@@ -242,6 +253,7 @@ export function WatchRuns({
         edits?.khmer,
         edits?.english,
       );
+      mutationGenRef.current += 1;
       setRuns((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       setEditing(null);
       void refreshAudit(session.session);
@@ -257,7 +269,9 @@ export function WatchRuns({
     setBusy(run.id);
     setError(null);
     try {
+      mutationGenRef.current += 1;
       const { run: updated } = await api.rejectRun(session.session, run.id);
+      mutationGenRef.current += 1;
       setRuns((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       if (editing?.id === run.id) setEditing(null);
     } catch (err) {
