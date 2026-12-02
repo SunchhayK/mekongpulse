@@ -1,0 +1,155 @@
+@startuml MekongPulse_System_Architecture_16x9
+
+' ============================================================================
+' MekongPulse — 16:9 Landscape System Architecture (Pitch Appendix / Slide 07)
+' Balanced 3-column layout:
+'   Col 1: Data Sources (4 cards)
+'   Col 2: Self-Hosted Server (Host Cron -> FastAPI -> PostgreSQL -> Bot Poller)
+'   Col 3: Google Cloud Vertex AI (top) + Clients (Firebase PWA + Telegram)
+' Render: docker run --rm -v "$PWD/docs/diagrams:/work" -w /work \
+'         plantuml/plantuml:latest -tpng architecture-v2.puml
+' ============================================================================
+
+left to right direction
+hide stereotype
+
+title <size:19><color:#17293F><b>MekongPulse — Live Hybrid System Architecture</b></color></size>\n<size:13><color:#526079>Deterministic Flood Risk Engine · Advisory-Only Vertex AI (gemini-3.8-flash) · Self-Hosted Docker (Not Cloud Run) + Firebase Hosting</color></size>
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam dpi 160
+skinparam nodesep 42
+skinparam ranksep 24
+skinparam padding 7
+skinparam defaultFontName "Helvetica Neue"
+skinparam defaultFontSize 13
+skinparam defaultFontColor #0F172A
+skinparam ArrowColor #475569
+skinparam ArrowThickness 1.6
+skinparam ArrowFontName "Helvetica Neue"
+skinparam ArrowFontSize 11
+skinparam ArrowFontColor #334155
+skinparam footerFontName "Helvetica Neue"
+skinparam footerFontSize 12
+skinparam footerFontColor #334155
+
+' Clean rounded section frames
+skinparam rectangle<<group>> {
+  BackgroundColor #F8FAFC
+  BorderColor #CBD5E1
+  BorderThickness 1.4
+  FontStyle bold
+  FontSize 14
+  FontColor #1E293B
+}
+
+skinparam rectangle<<gcp_group>> {
+  BackgroundColor #E8F4FD
+  BorderColor #1A73E8
+  BorderThickness 1.8
+  FontStyle bold
+  FontSize 14
+  FontColor #1557B0
+}
+
+skinparam rectangle<<server_group>> {
+  BackgroundColor #EEF2F7
+  BorderColor #213A63
+  BorderThickness 1.6
+  FontStyle bold
+  FontSize 14
+  FontColor #17293F
+}
+
+' Uniform-width inner product cards
+skinparam card {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+  BorderThickness 1.2
+  RoundCorner 8
+  MinimumWidth 325
+}
+
+skinparam card<<gcp>> {
+  BackgroundColor #F0F7FF
+  BorderColor #1A73E8
+  BorderThickness 1.7
+  MinimumWidth 325
+}
+
+skinparam card<<core>> {
+  BackgroundColor #FFFFFF
+  BorderColor #213A63
+  BorderThickness 1.5
+  MinimumWidth 395
+}
+
+skinparam card<<right>> {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+  BorderThickness 1.2
+  RoundCorner 8
+  MinimumWidth 420
+}
+
+skinparam card<<right_gcp>> {
+  BackgroundColor #F0F7FF
+  BorderColor #1A73E8
+  BorderThickness 1.7
+  MinimumWidth 420
+}
+
+' ----------------------------------------------------------------------------
+' COLUMN 1: DATA SOURCES
+' ----------------------------------------------------------------------------
+rectangle "Data Sources" <<group>> {
+  card "<img:icons/open-meteo.png{scale=0.42}>\n<b>Open-Meteo (Free API)</b>\nRain · Soil · GloFAS v4\n<color:#1A73E8>Google WeatherNext 3</color> (opt.)" as OM
+  card "<img:icons/mrc-river.png{scale=0.42}>\n<b>MRC Telemetry</b>\n11 River Gauges · QC & Failover" as MRC
+  card "<img:icons/googleearthengine.png{scale=0.42}>\n<b>Google Earth Engine & Flood Hub</b>\nSentinel-1/2 · Dynamic World 10m\n<i>+ Google Flood Hub (opt., API key)</i>" as GEE <<gcp>>
+  card "<img:icons/files.png{scale=0.40}>\n<b>MEF & DEM (Bundled GIS)</b>\n1,661 Communes · 90m Copernicus" as MEF
+}
+
+' ----------------------------------------------------------------------------
+' COLUMN 2: SELF-HOSTED SERVER (HOST CRON + DOCKER, NOT CLOUD RUN)
+' ----------------------------------------------------------------------------
+rectangle "Self-Hosted Server (Docker · Not Cloud Run)" <<server_group>> {
+  card "<img:icons/gnubash.png{scale=0.38}>\n<b>Host Cron (Autonomous Loop)</b>\nEvery 15m Patrol · 07:00 ICT Digest\nPatrol → Draft → <b>Officer Approves → Publish</b>" as Cron <<core>>
+  card "<img:icons/fastapi.png{scale=0.42}> <img:icons/docker.png{scale=0.40}>\n<b>FastAPI · Deterministic Risk Engine</b>\nDeterministic Draft + Gemini Rationale\nPublishes to Web & Telegram" as Backend <<core>>
+  card "<img:icons/postgresql-filled.png{scale=0.38}> <img:icons/files.png{scale=0.40}>\n<b>PostgreSQL 16 + Audio Volume</b>\nPostgres: Risks · Watch Runs\nDisk: Khmer MP3 (v5)" as DB <<core>>
+  card "<img:icons/docker.png{scale=0.38}> <img:icons/telegram.png{scale=0.38}>\n<b>Telegram Bot Poller</b> <i>(opt. · --profile bot)</i>\nIf no webhook · Shared Engine (STT/TTS)" as Bot <<core>>
+}
+
+' ----------------------------------------------------------------------------
+' COLUMN 3: GOOGLE CLOUD VERTEX AI (TOP) + CLIENTS (BOTTOM)
+' ----------------------------------------------------------------------------
+together {
+  rectangle "Google Cloud · Vertex AI (SA Key)" <<gcp_group>> {
+    card "<img:icons/googlegemini.png{scale=0.42}>\n<b>Officer Assistant · SAR 2nd Opinion · Khmer Voice</b>\ngemini-3.8-flash · lite-tts (with fallbacks)\n<i>Advisory only — never sets the risk tier</i>" as Gemini <<right_gcp>>
+  }
+
+  rectangle "Clients" <<group>> {
+    card "<img:icons/firebase.png{scale=0.42}> <img:icons/googlemaps.png{scale=0.42}> <img:icons/nextdotjs.png{scale=0.42}>\n<b>Firebase Hosting PWA & Google Maps</b>\nNext.js 14 · Bilingual Map · Offline Cache (SW v3)\nOfficer Console (HMAC / Firebase Auth) · <b>Watch Inbox</b>" as Web <<right_gcp>>
+    card "<img:icons/telegram.png{scale=0.42}>\n<b>Telegram (Farmers & Officers)</b>\nBot · Broadcast Channel · 07:00 Digest\nKhmer Voice Alerts · /report · <b>Approve via /watch</b>" as TG <<right>>
+  }
+}
+
+' ----------------------------------------------------------------------------
+' CONNECTIONS
+' ----------------------------------------------------------------------------
+OM --> Backend : 1h forecast
+MRC --> Backend : 15m poll
+GEE --> Backend : On-demand\nSAR · Optical
+MEF --> Backend : GIS load
+
+Backend <- Cron : "                POST /patrol/run"
+DB <-> Backend : "       SQL"
+Bot <-> DB : "       SQL"
+
+Backend <--> Gemini : Vertex AI SDK\nReAct · Vision · Voice
+Backend <--> Web : <img:icons/cloudflare.png{scale=0.32}> HTTPS · Cloudflare Tunnel\nPWA & Telegram Webhook
+Bot <--> TG : Telegram Bot API\nAlerts · Polling · /watch
+
+footer <color:#1A73E8><b>■ Google</b></color> (Vertex AI · Gemini · Earth Engine · Flood Hub · WeatherNext · Firebase · Maps)   <color:#213A63><b>■ Self-Hosted Server (Docker)</b></color>   <color:#64748B><b>■ Open Data & Telegram</b></color>
+
+@enduml
