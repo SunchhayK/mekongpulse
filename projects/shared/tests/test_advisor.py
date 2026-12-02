@@ -667,3 +667,72 @@ async def test_tools_include_khmer_companion_fields(advisor_tools, repo):
     assert "forecast_tier_kh" in evidence
     assert evidence["station_name_kh"]
     assert check_khmer_purity(evidence["station_name_kh"])[0]
+
+
+# --- what-if scenarios & harvest triage tools ----------------------------------
+
+
+def test_new_tools_are_declared_and_grounding():
+    from mekong_shared.adk_tools import FUNCTION_DECLARATIONS, TOOL_DESCRIPTIONS
+    from mekong_shared.advisor_guard import RISK_TOOLS
+
+    names = {decl["name"] for decl in FUNCTION_DECLARATIONS}
+    for tool in ("simulate_basin_scenario", "get_harvest_triage"):
+        assert tool in names
+        assert tool in TOOL_DESCRIPTIONS
+        assert tool in RISK_TOOLS
+        assert callable(getattr(AdvisorTools, tool))
+
+
+async def test_simulate_basin_scenario_tool_is_compact(advisor_tools):
+    result = await advisor_tools.simulate_basin_scenario(station_deltas_m={"014901": 5.0})
+    assert "error" not in result, result
+    assert "scenario_risks" not in result
+    assert result["communes_evaluated"] > 1000
+    assert result["escalated_count"] > 0
+    assert len(result["top_escalations"]) <= 10
+    assert len(result["harvest_triage"]) <= 10
+    assert any(tag.startswith("[Gauge 014901") for tag in result["provenance_tags"])
+    assert "not a hydrodynamic model" in result["note"]
+
+
+async def test_simulate_basin_scenario_tool_accepts_declaration_list_args(advisor_tools):
+    result = await advisor_tools.simulate_basin_scenario(
+        province_rain_deltas_mm=[{"name": "Prey Veng", "delta": 120}], crop_stage="flowering"
+    )
+    assert "error" not in result, result
+    assert any("Prey Veng" in tag for tag in result["provenance_tags"])
+
+
+async def test_simulate_basin_scenario_tool_reports_unknown_station(advisor_tools):
+    result = await advisor_tools.simulate_basin_scenario(station_deltas_m={"Atlantis": 1})
+    assert "error" in result
+    bad = await advisor_tools.simulate_basin_scenario(crop_stage="SPROUTING")
+    assert "error" in bad
+
+
+async def test_get_harvest_triage_tool(advisor_tools, repo):
+    await _seed_official_row(repo)
+    result = await advisor_tools.get_harvest_triage(min_tier="WARNING", limit=5)
+    assert result["count"] == 1
+    item = result["items"][0]
+    assert item["commune_code"] == COMMUNE
+    assert item["tier"] == "WARNING"
+    assert item["action_title_en"]
+    assert "[Rule: AgriDecisionEngine]" in item["provenance"]
+    assert "error" in await advisor_tools.get_harvest_triage(min_tier="LOUD")
+
+
+async def test_guard_accepts_tiers_cited_from_scenario_tool(advisor_tools, settings):
+    text = "If Kratie rose 5 m, the rule engine would put communes at DANGER."
+    scripted = ScriptedLLM(
+        [
+            StepResult(
+                calls=[("simulate_basin_scenario", {"station_deltas_m": {"014901": 5.0}})]
+            ),
+            StepResult(text=text),
+        ]
+    )
+    outcome = await answer_detailed(advisor_tools, [], "what if?", settings, llm=scripted)
+    assert outcome.guard_fired is False, outcome.guard_reason
+    assert outcome.text == text

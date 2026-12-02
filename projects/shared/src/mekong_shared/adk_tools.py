@@ -25,6 +25,7 @@ from .models import Commune, CommuneRisk, CropStage, CropType, RiskTier
 from .mrc import MRCTelemetryError
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 from .satellite_inspector import SatelliteInspector
+from .scenario import build_harvest_triage, simulate_basin_scenario
 from .spatial import OutsideBasinError
 from .stations import load_stations
 
@@ -129,6 +130,31 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "observed change, confidence, and caveats. Use it when asked whether the "
         "satellite or radar agrees with the forecast. It never changes the official tier."
     ),
+    "simulate_basin_scenario": (
+        "What-if simulation: re-run the live rule engine (SpatialRiskClassifier) over every "
+        "commune with overridden gauge water levels (metres, keyed by station id or name) "
+        "and/or extra province rainfall (mm, keyed by province name). Returns baseline vs "
+        "scenario tier counts, the top escalated communes with drivers and provenance tags, "
+        "and the scenario harvest triage. It is a rule-engine re-run, not a hydrodynamic "
+        "model; cite its provenance tags."
+    ),
+    "get_harvest_triage": (
+        "Rank communes at or above a risk tier by severity, then lead time, then score, with "
+        "the primary harvest/field action for the given crop stage and provenance tags. "
+        "Use it for 'which communes should harvest first' questions."
+    ),
+}
+
+_DELTA_ITEMS = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string"},
+            "delta": {"type": "number"},
+        },
+        "required": ["name", "delta"],
+    },
 }
 
 FUNCTION_DECLARATIONS: list[dict] = [
@@ -267,7 +293,66 @@ FUNCTION_DECLARATIONS: list[dict] = [
             "required": ["commune_code"],
         },
     },
+    {
+        "name": "simulate_basin_scenario",
+        "description": TOOL_DESCRIPTIONS["simulate_basin_scenario"],
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "station_deltas_m": {
+                    **_DELTA_ITEMS,
+                    "description": (
+                        "Gauge overrides: name = station id or name (e.g. Kratie), "
+                        "delta = metres added to the current level"
+                    ),
+                },
+                "province_rain_deltas_mm": {
+                    **_DELTA_ITEMS,
+                    "description": (
+                        "Rain overrides: name = province (e.g. Kandal), "
+                        "delta = extra rainfall in mm"
+                    ),
+                },
+                "crop_stage": {
+                    "type": "string",
+                    "enum": [s.value for s in CropStage],
+                    "description": "Crop stage for the triage actions (default RIPENING)",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_harvest_triage",
+        "description": TOOL_DESCRIPTIONS["get_harvest_triage"],
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "crop_stage": {
+                    "type": "string",
+                    "enum": [s.value for s in CropStage],
+                    "description": "Crop stage (default RIPENING)",
+                },
+                "min_tier": {
+                    "type": "string",
+                    "enum": [t.value for t in RiskTier],
+                    "description": "Lowest tier to include (default ADVISORY)",
+                },
+                "limit": {"type": "integer", "description": "Max rows (1-50, default 10)"},
+            },
+        },
+    },
 ]
+
+_TOOL_TOP_N = 10
+
+
+def _as_delta_map(value) -> dict[str, float]:
+    """Accept {name: delta} (ADK) or [{name, delta}] (function declarations)."""
+    if not value:
+        return {}
+    if isinstance(value, dict):
+        return {str(k): float(v) for k, v in value.items()}
+    return {str(item["name"]): float(item["delta"]) for item in value}
 
 
 _TIER_EN_TITLE = {
@@ -720,3 +805,72 @@ class AdvisorTools:
         if isinstance(result, dict) and (result.get("status") == "error" or "error" in result):
             return {"status": "error", "detail": str(result.get("detail") or result.get("error"))}
         return {"status": "posted", "commune_ids": requested}
+
+    async def simulate_basin_scenario(
+        self,
+        station_deltas_m: dict[str, float] | None = None,
+        province_rain_deltas_mm: dict[str, float] | None = None,
+        crop_stage: str = "RIPENING",
+    ) -> dict:
+        """What-if re-run of the live rule engine; compact summary for the LLM."""
+        try:
+            stage = CropStage(str(crop_stage or "RIPENING").strip().upper())
+            stations_delta = _as_delta_map(station_deltas_m)
+            rain_delta = _as_delta_map(province_rain_deltas_mm)
+        except (ValueError, KeyError, TypeError) as exc:
+            return {"error": f"invalid arguments: {exc}"}
+        communes, snapshots, weather, forecasts = await self._ctx.pipeline.basin_inputs()
+        try:
+            result = simulate_basin_scenario(
+                communes,
+                snapshots,
+                weather,
+                flood_forecasts_by_station=forecasts,
+                station_deltas_m=stations_delta,
+                province_rain_deltas_mm=rain_delta,
+                crop_stage=stage,
+            )
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return {
+            "description": result.description,
+            "execution_ms": result.execution_ms,
+            "communes_evaluated": result.communes_evaluated,
+            "baseline_counts": result.baseline_counts,
+            "scenario_counts": result.scenario_counts,
+            "escalated_count": result.escalated_count,
+            "top_escalations": [
+                d.model_dump(mode="json") for d in result.top_escalations[:_TOOL_TOP_N]
+            ],
+            "harvest_triage": [
+                i.model_dump(mode="json") for i in result.harvest_triage[:_TOOL_TOP_N]
+            ],
+            "provenance_tags": result.provenance_tags,
+            "note": (
+                "Rule-engine re-run with overridden inputs, not a hydrodynamic model. "
+                "Cite the provenance tags."
+            ),
+        }
+
+    async def get_harvest_triage(
+        self, crop_stage: str = "RIPENING", min_tier: str = "ADVISORY", limit: int = 10
+    ) -> dict:
+        """Ranked urgent communes from stored risk rows with primary actions."""
+        try:
+            stage = CropStage(str(crop_stage or "RIPENING").strip().upper())
+            tier = RiskTier(str(min_tier or "ADVISORY").strip().upper())
+        except ValueError as exc:
+            return {"error": str(exc)}
+        items = build_harvest_triage(
+            self._ctx.gazetteer.all_communes(),
+            await self._ctx.repo.risk_map(),
+            crop_stage=stage,
+            min_tier=tier,
+            limit=max(1, min(int(limit or 10), 50)),
+        )
+        return {
+            "items": [item.model_dump(mode="json") for item in items],
+            "count": len(items),
+            "crop_stage": stage.value,
+            "min_tier": tier.value,
+        }

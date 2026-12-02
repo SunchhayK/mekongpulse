@@ -284,6 +284,39 @@ class Pipeline:
             )
         return fused
 
+    async def basin_inputs(
+        self,
+    ) -> tuple[
+        list[Commune],
+        dict[str, StationSnapshot],
+        dict[str, WeatherSnapshot],
+        dict[str, FloodForecast],
+    ]:
+        """Current stored inputs for a whole-basin re-classification (what-if runs).
+
+        Reads only stored observations, weather, and cached fused forecasts:
+        never calls MRC, GloFAS, or Flood Hub, so it stays fast and free.
+        """
+        stations = load_stations(str(self.settings.data_dir))
+        snapshots: dict[str, StationSnapshot] = {}
+        for station_id in stations:
+            snap = await self.repo.latest_observation(station_id)
+            if snap is not None:
+                snapshots[station_id] = snap
+        weather = await self.repo.latest_weather_by_province()
+        forecasts: dict[str, FloodForecast] = {}
+        if self.state_store is not None:
+            for station_id in snapshots:
+                try:
+                    cached = await self.state_store.get_json(
+                        f"flood_forecast:station:{station_id}"
+                    )
+                    if isinstance(cached, dict):
+                        forecasts[station_id] = FloodForecast.model_validate(cached)
+                except Exception as exc:  # noqa: BLE001 - forecasts are optional context
+                    log_event(log, "BASIN_FORECAST_CACHE_SKIPPED", station_id=station_id, error=str(exc))
+        return self.gazetteer.all_communes(), snapshots, weather, forecasts
+
     async def _refresh_flood_forecasts(
         self,
         stations: dict[str, StationConfig],

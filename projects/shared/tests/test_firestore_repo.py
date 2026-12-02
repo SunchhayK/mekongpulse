@@ -765,3 +765,95 @@ async def test_weather_and_commune_risk_forecast_confidence_roundtrip_and_legacy
     assert legacy_r.forecast_horizon_days == 7
     assert legacy_r.forecast_sources == []
     assert legacy_r.daily_outlook == []
+
+
+async def test_agent_run_cap_audit_fields_roundtrip_and_legacy_docs():
+    repo, client = _make_repo()
+    now = datetime.now(timezone.utc)
+    run = AgentRun(
+        id="run-cap",
+        commune_code="080404",
+        current_tier=RiskTier.WARNING,
+        status=AgentRunStatus.PUBLISHED,
+        draft_khmer="សេចក្តីប្រកាស",
+        created_at=now,
+        approved_at=now,
+        cap_xml="<alert/>",
+        cap_valid=True,
+        cap_identifier="mekongpulse-080404-WARNING-20261202T150000",
+        evidence_hash="a" * 64,
+        prev_audit_hash="0" * 64,
+        audit_hash="b" * 64,
+        audio_url="https://example.test/a.mp3",
+    )
+    await repo.add_agent_run(run)
+    loaded = await repo.get_agent_run("run-cap")
+    assert loaded == run
+
+    updated = run.model_copy(update={"cap_valid": False, "audit_hash": "c" * 64})
+    await repo.update_agent_run(updated)
+    assert (await repo.get_agent_run("run-cap")).audit_hash == "c" * 64
+
+    # A document written before these fields existed hydrates them as None.
+    legacy = run.model_dump(mode="json")
+    for key in (
+        "cap_xml",
+        "cap_valid",
+        "cap_identifier",
+        "evidence_hash",
+        "prev_audit_hash",
+        "audit_hash",
+        "audio_url",
+    ):
+        legacy.pop(key)
+    legacy["id"] = "run-legacy"
+    client.store["agent_runs/run-legacy"] = legacy
+    old = await repo.get_agent_run("run-legacy")
+    assert old is not None
+    assert old.cap_xml is None and old.cap_valid is None and old.audit_hash is None
+    assert old.evidence_hash is None and old.audio_url is None
+
+
+def test_postgres_agent_run_row_hydrates_new_and_legacy_columns():
+    from mekong_shared.postgres_repo import SCHEMA_SQL, _agent_run_from_row
+
+    for column in (
+        "cap_xml",
+        "cap_valid",
+        "cap_identifier",
+        "evidence_hash",
+        "prev_audit_hash",
+        "audit_hash",
+        "audio_url",
+    ):
+        assert f"ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS {column} " in SCHEMA_SQL
+
+    now = datetime.now(timezone.utc)
+    legacy_row = {
+        "id": "r1",
+        "commune_code": "080404",
+        "commune_name_kh": None,
+        "commune_name_en": None,
+        "trigger": "manual",
+        "previous_tier": None,
+        "current_tier": "WARNING",
+        "status": "published",
+        "rationale": "",
+        "draft_khmer": "draft",
+        "draft_english": None,
+        "tool_calls": "[]",
+        "created_at": now,
+        "approved_at": now,
+        "approved_by": "officer",
+        "rejected_at": None,
+        "published_at": now,
+        "published_message_id": 1,
+        "published_text": "draft",
+        "error": None,
+    }
+    legacy = _agent_run_from_row(legacy_row)
+    assert legacy.cap_xml is None and legacy.audit_hash is None
+
+    row = {**legacy_row, "cap_valid": True, "audit_hash": "d" * 64, "audio_url": "https://x"}
+    run = _agent_run_from_row(row)
+    assert run.cap_valid is True and run.audit_hash == "d" * 64 and run.audio_url == "https://x"

@@ -409,6 +409,14 @@ class AgentRun(BaseModel):
     published_message_id: int | None = None
     published_text: str | None = None
     error: str | None = None
+    # CAP 1.2 export + SHA-256 approval audit chain (set on approval).
+    cap_xml: str | None = None
+    cap_valid: bool | None = None
+    cap_identifier: str | None = None
+    evidence_hash: str | None = None
+    prev_audit_hash: str | None = None
+    audit_hash: str | None = None
+    audio_url: str | None = None
 
 
 class ConversationTurn(BaseModel):

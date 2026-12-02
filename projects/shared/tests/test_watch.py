@@ -70,3 +70,54 @@ async def test_satellite_mismatch_run_asks_the_agent_to_review_the_radar(repo, m
     assert run.status is AgentRunStatus.PENDING_APPROVAL
     prompt = scripted.contents_seen[0][-1]["parts"][0]["text"]
     assert "inspect_satellite" in prompt and "more water" in prompt
+
+
+async def test_watch_run_records_evidence_hash(repo, make_pipeline):
+    pipeline = await _synced(repo, make_pipeline)
+
+    class FailingLLM:
+        async def step(self, contents):
+            raise AdvisorUnavailable("provider unavailable")
+
+    run = await run_watch(pipeline, COMMUNE, llm=FailingLLM())
+
+    assert run.evidence_hash and len(run.evidence_hash) == 64
+    assert run.audio_url is None  # no audio store wired: no lookup, no synthesis
+    assert run.cap_xml is None and run.audit_hash is None
+    stored = await repo.get_agent_run(run.id)
+    assert stored.evidence_hash == run.evidence_hash
+
+
+async def test_watch_run_attaches_cached_voice_note_without_synthesis(
+    repo, make_pipeline, monkeypatch, tmp_path
+):
+    from mekong_shared.audio_store import LocalAudioStore
+    from mekong_shared.models import AudioRef
+
+    pipeline = await _synced(repo, make_pipeline)
+    pipeline.audio_store = LocalAudioStore(tmp_path / "audio", "http://testserver")
+
+    async def no_tts(*args, **kwargs):
+        raise AssertionError("run_watch must never synthesize audio")
+
+    monkeypatch.setattr(pipeline, "_synthesize_audio", no_tts)
+
+    class FailingLLM:
+        async def step(self, contents):
+            raise AdvisorUnavailable("provider unavailable")
+
+    # Cold cache: probe finds nothing.
+    cold = await run_watch(pipeline, COMMUNE, llm=FailingLLM())
+    assert cold.audio_url is None
+
+    original = pipeline.assess_commune
+
+    async def warm_assess(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        return result.model_copy(
+            update={"audio": AudioRef(uri="local:x.mp3", url="http://testserver/audio/x.mp3")}
+        )
+
+    monkeypatch.setattr(pipeline, "assess_commune", warm_assess)
+    warm = await run_watch(pipeline, COMMUNE, llm=FailingLLM())
+    assert warm.audio_url == "http://testserver/audio/x.mp3"

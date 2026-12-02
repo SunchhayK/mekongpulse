@@ -213,6 +213,13 @@ ALTER TABLE communes ADD COLUMN IF NOT EXISTS forecast_sources jsonb;
 ALTER TABLE communes ADD COLUMN IF NOT EXISTS daily_outlook jsonb;
 ALTER TABLE weather_forecasts ADD COLUMN IF NOT EXISTS forecast_meta jsonb;
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS crop_type text NOT NULL DEFAULT 'RICE';
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS cap_xml text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS cap_valid boolean;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS cap_identifier text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS evidence_hash text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS prev_audit_hash text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audit_hash text;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_url text;
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS planting_date date;
 ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_type text;
 ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_stage text;
@@ -788,8 +795,11 @@ class PostgresRepository:
                 INSERT INTO agent_runs(id, commune_code, commune_name_kh, commune_name_en,
                   trigger, previous_tier, current_tier, status, rationale, draft_khmer,
                   draft_english, tool_calls, created_at, approved_at, approved_by,
-                  rejected_at, published_at, published_message_id, published_text, error)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,$20)
+                  rejected_at, published_at, published_message_id, published_text, error,
+                  cap_xml, cap_valid, cap_identifier, evidence_hash, prev_audit_hash,
+                  audit_hash, audio_url)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,$20,
+                  $21,$22,$23,$24,$25,$26,$27)
                 """,
                 run.id, run.commune_code, run.commune_name_kh, run.commune_name_en,
                 run.trigger,
@@ -798,6 +808,8 @@ class PostgresRepository:
                 run.draft_english, json.dumps(run.tool_calls), run.created_at,
                 run.approved_at, run.approved_by, run.rejected_at, run.published_at,
                 run.published_message_id, run.published_text, run.error,
+                run.cap_xml, run.cap_valid, run.cap_identifier, run.evidence_hash,
+                run.prev_audit_hash, run.audit_hash, run.audio_url,
             )
         return run
 
@@ -808,13 +820,17 @@ class PostgresRepository:
                 UPDATE agent_runs SET status=$2, rationale=$3, draft_khmer=$4,
                   draft_english=$5, tool_calls=$6::jsonb, approved_at=$7, approved_by=$8,
                   rejected_at=$9, published_at=$10, published_message_id=$11,
-                  published_text=$12, error=$13
+                  published_text=$12, error=$13, cap_xml=$14, cap_valid=$15,
+                  cap_identifier=$16, evidence_hash=$17, prev_audit_hash=$18,
+                  audit_hash=$19, audio_url=$20
                 WHERE id=$1
                 """,
                 run.id, run.status.value, run.rationale, run.draft_khmer,
                 run.draft_english, json.dumps(run.tool_calls), run.approved_at,
                 run.approved_by, run.rejected_at, run.published_at,
                 run.published_message_id, run.published_text, run.error,
+                run.cap_xml, run.cap_valid, run.cap_identifier, run.evidence_hash,
+                run.prev_audit_hash, run.audit_hash, run.audio_url,
             )
 
     async def claim_agent_run_for_publish(self, run_id: str) -> AgentRun | None:
@@ -999,4 +1015,24 @@ def _agent_run_from_row(row: asyncpg.Record) -> AgentRun:
         published_message_id=row["published_message_id"],
         published_text=row["published_text"],
         error=row["error"],
+        **{name: _optional_col(row, name) for name in _AGENT_RUN_AUDIT_COLUMNS},
     )
+
+
+_AGENT_RUN_AUDIT_COLUMNS = (
+    "cap_xml",
+    "cap_valid",
+    "cap_identifier",
+    "evidence_hash",
+    "prev_audit_hash",
+    "audit_hash",
+    "audio_url",
+)
+
+
+def _optional_col(row, name: str):
+    """Column value, or None when an older row/record lacks the column."""
+    try:
+        return row[name]
+    except (KeyError, IndexError):
+        return None

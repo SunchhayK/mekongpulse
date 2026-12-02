@@ -27,6 +27,8 @@ RISK_TOOLS = frozenset(
         "get_commune_evidence",
         "draft_status_update",
         "synthesize_voice_bulletin",
+        "simulate_basin_scenario",
+        "get_harvest_triage",
     }
 )
 

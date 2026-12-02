@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     telegram_bot_token: str | None = None
     telegram_webhook_secret: str | None = None
     telegram_broadcast_channel_id: str | None = None
+    # Public join link (t.me/+...) for a numeric -100... channel id; @handles derive it.
+    telegram_channel_invite_url: str | None = None
 
     # --- gemini -----------------------------------------------------------
     gemini_api_key: str | None = None

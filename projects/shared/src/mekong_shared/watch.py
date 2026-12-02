@@ -8,20 +8,42 @@ outage still leaves an actionable approval task.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from .adk_agent import AdvisorCall, AdvisorUnavailable, StepLLM, answer_detailed
 from .adk_tools import AdvisorToolContext, AdvisorTools
+from .audit import compute_evidence_hash
 from .logging_utils import log_event
-from .models import AgentRun, AgentRunStatus, Commune, CommuneRisk, RiskTier
+from .models import AgentRun, AgentRunStatus, AudioRef, Commune, CommuneRisk, RiskTier
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 
 log = logging.getLogger("mekongpulse.watch")
 
 
 SATELLITE_MISMATCH_TRIGGER = "satellite_mismatch"
+VOICE_NOTE_PROBE_TIMEOUT_S = 3.0
+
+
+async def cached_voice_note(
+    pipeline: Pipeline, commune_code: str, *, timeout: float = VOICE_NOTE_PROBE_TIMEOUT_S
+) -> AudioRef | None:
+    """Already-synthesized stage-unknown Khmer voice note for a commune, if cached.
+
+    Cache probe only (never synthesizes), bounded by `timeout`; any failure is None.
+    """
+    if pipeline.audio_store is None:
+        return None
+    try:
+        result = await asyncio.wait_for(
+            pipeline.assess_commune(commune_code, None, with_audio=False), timeout
+        )
+    except Exception as exc:  # noqa: BLE001 - audio is optional context
+        log_event(log, "WATCH_AUDIO_PROBE_FAILED", commune=commune_code, error=type(exc).__name__)
+        return None
+    return result.audio
 
 
 def _watch_prompt(
@@ -108,6 +130,18 @@ async def run_watch(
         rationale = "Agent narration unavailable; review the deterministic draft below."
         log_event(log, "WATCH_AGENT_UNAVAILABLE", commune=commune_code, error=error)
 
+    tool_calls = [
+        {"name": call.name, "status": call.status, "summary": call.summary}
+        for call in calls
+    ]
+    station = (
+        await pipeline.repo.latest_observation(risk.station_id) if risk.station_id else None
+    )
+    evidence_hash = compute_evidence_hash(
+        commune_code, risk, station=station, tool_calls=tool_calls
+    )
+    audio = await cached_voice_note(pipeline, commune_code)
+
     run = AgentRun(
         id=uuid4().hex,
         commune_code=commune_code,
@@ -120,12 +154,11 @@ async def run_watch(
         rationale=rationale,
         draft_khmer=str(draft["khmer"]).strip(),
         draft_english=str(draft.get("english") or "").strip() or None,
-        tool_calls=[
-            {"name": call.name, "status": call.status, "summary": call.summary}
-            for call in calls
-        ],
+        tool_calls=tool_calls,
         created_at=datetime.now(timezone.utc),
         error=error,
+        evidence_hash=evidence_hash,
+        audio_url=audio.url if audio is not None else None,
     )
     await pipeline.repo.add_agent_run(run)
     log_event(
