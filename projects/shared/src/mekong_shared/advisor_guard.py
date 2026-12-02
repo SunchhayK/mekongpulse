@@ -108,10 +108,11 @@ def _grounded_levels(results: Sequence[Any]) -> set[float]:
 
 
 def _grounded_tiers(results: Sequence[Any]) -> set[RiskTier]:
-    """Tier values from `*tier` fields; text-only results (drafts) count by their wording.
+    """Tier values from `*tier` fields and count summary dicts; text-only results count by wording.
 
     Free text inside a structured result (e.g. a bulletin saying "above warning
-    level") does not ground a tier: only the result's tier fields do.
+    level") does not ground a tier: only the result's tier fields and explicit
+    tier-count maps (`baseline_counts`, `scenario_counts`) do.
     """
     tiers: set[RiskTier] = set()
     for result in results:
@@ -120,6 +121,13 @@ def _grounded_tiers(results: Sequence[Any]) -> set[RiskTier]:
             for key, value in _walk(result)
             if key.endswith("tier") and value in RiskTier.__members__
         ]
+        if isinstance(result, dict):
+            for counts_key in ("baseline_counts", "scenario_counts"):
+                counts = result.get(counts_key)
+                if isinstance(counts, dict):
+                    fields.extend(
+                        tier_key for tier_key in counts if tier_key in RiskTier.__members__
+                    )
         if fields:
             tiers.update(RiskTier(value) for value in fields)
         else:

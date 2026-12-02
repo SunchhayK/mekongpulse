@@ -796,3 +796,27 @@ async def test_guard_accepts_tiers_cited_from_scenario_tool(advisor_tools, setti
     outcome = await answer_detailed(advisor_tools, [], "what if?", settings, llm=scripted)
     assert outcome.guard_fired is False, outcome.guard_reason
     assert outcome.text == text
+
+
+async def test_guard_accepts_zero_count_tiers_from_scenario_summary(advisor_tools, settings):
+    """Citing WARNING: 0 / DANGER: 0 from scenario_counts must not trigger a false positive."""
+    text = (
+        "Under this scenario, communes shift from NORMAL to ADVISORY, "
+        "while WARNING remains 0 and DANGER remains 0."
+    )
+    scripted = ScriptedLLM(
+        [
+            StepResult(
+                calls=[
+                    (
+                        "simulate_basin_scenario",
+                        {"station_deltas_m": {"014501": 0.1}},
+                    )
+                ]
+            ),
+            StepResult(text=text),
+        ]
+    )
+    outcome = await answer_detailed(advisor_tools, [], "what if?", settings, llm=scripted)
+    assert outcome.guard_fired is False, outcome.guard_reason
+    assert outcome.text == text

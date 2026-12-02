@@ -301,6 +301,29 @@ class Pipeline:
             snap = await self.repo.latest_observation(station_id)
             if snap is not None:
                 snapshots[station_id] = snap
+        # Mirror poll_station() failover so stations without a recent reading of their
+        # own (e.g. offline gauge with a healthy fallback) still participate in what-ifs.
+        for station_id, cfg in stations.items():
+            if station_id in snapshots or not cfg.fallback_id or cfg.fallback_id == station_id:
+                continue
+            fb = snapshots.get(cfg.fallback_id)
+            if fb is None:
+                continue
+            offset = await self.repo.get_failover_offset(station_id)
+            offset_m = offset if offset is not None else 0.0
+            snapshots[station_id] = fb.model_copy(
+                update={
+                    "station_id": cfg.id,
+                    "name": cfg.name_en,
+                    "river": cfg.river,
+                    "level_m": round(fb.level_m + offset_m, 3),
+                    "alarm_stage_m": cfg.alarm_stage_m,
+                    "flood_stage_m": cfg.flood_stage_m,
+                    "is_stale_fallback": True,
+                    "source": "fallback",
+                    "fallback_offset_m": offset_m,
+                }
+            )
         weather = await self.repo.latest_weather_by_province()
         forecasts: dict[str, FloodForecast] = {}
         for station_id in snapshots:

@@ -299,3 +299,37 @@ async def test_zero_delta_baseline_matches_sync_with_calibrations(repo, make_pip
         communes_, snapshots, weather, flood_forecasts_by_station=forecasts, now=NOW
     )
     assert uncalibrated.baseline_counts != stored_counts
+
+
+@pytest.mark.asyncio
+async def test_basin_inputs_derives_offline_station_from_fallback():
+    """Stations without a direct observation still appear in basin_inputs via fallback."""
+    from datetime import UTC, datetime
+    from pathlib import Path
+    from mekong_shared.config import Settings
+    from mekong_shared.memory_repo import MemoryRepository
+    from mekong_shared.pipeline import Pipeline
+
+    data_dir = Path(__file__).resolve().parents[2] / "data"
+    repo = MemoryRepository()
+    # Save Prek Kdam (020102) but NOT Kampong Luong (020106, whose fallback_id is 020102).
+    await repo.save_observation(
+        StationSnapshot(
+            station_id="020102",
+            name="Prek Kdam",
+            river="Tonle Sap",
+            level_m=3.45,
+            rate_of_rise_m_per_hr=0.0,
+            alarm_stage_m=9.5,
+            flood_stage_m=10.0,
+            recorded_at=datetime(2026, 12, 2, tzinfo=UTC),
+        )
+    )
+    await repo.save_failover_offset("020106", "020102", 0.25)
+    pipeline = Pipeline(Settings(data_dir=data_dir, gemini_api_key=""), repo)
+
+    _, snapshots, _, _ = await pipeline.basin_inputs()
+    assert "020102" in snapshots
+    assert "020106" in snapshots
+    assert snapshots["020106"].level_m == pytest.approx(3.70, abs=1e-3)
+    assert snapshots["020106"].is_stale_fallback is True
