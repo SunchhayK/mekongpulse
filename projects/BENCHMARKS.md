@@ -134,3 +134,40 @@ commune URLs also carry the selected crop stage.
   doc, 1 write per sync) if it is ever used without billing.
 - The binding quota is Gemini: bulletin polish is now cached and TTS is
   content-addressed, so repeat demo views consume no model calls.
+
+---
+
+## 2 Dec 2026 rerun (post-Wave 8, commit `ac21caf`)
+
+Re-measured live on `https://mekongpulse-api.labyrinth.buzz` and `http://127.0.0.1:8080`
+on `labyrinth` (5 runs per endpoint) after omitting `daily_outlook` from `risk_map()`
+by default (opt-in via `?include_outlook=true`; single-commune `/communes/{code}`,
+`/evidence`, and `/assess` still return full `daily_outlook`).
+
+### Before vs after `risk_map` slimming (`ac21caf`, public URL, 5 runs)
+
+| endpoint | pre-slim median | post-slim median | pre-slim raw | post-slim raw | post-slim gzip |
+|---|---:|---:|---:|---:|---:|
+| `GET /communes/risk-map` (1,648 communes) | 3,337 ms | **1,582 ms** (min 1,226 ms) | 6,057.7 KiB | **952.2 KiB** (6.4× smaller) | **61.3 KiB** |
+| `GET /triage/harvest` | 1,311 ms | **677 ms** (min 583 ms) | 27.8 KiB | 27.8 KiB | 1.8 KiB |
+| `POST /scenarios/simulate` (`+1.0m` Kampong Cham `019802`) | 3,410 ms | **2,619 ms** (min 2,297 ms) | 464.2 KiB | 464.1 KiB | 47.5 KiB |
+
+### Full endpoint breakdown (`ac21caf`, 5 runs)
+
+| endpoint | public URL median (min) | localhost median (min) | transferred (gzip) | raw |
+|---|---:|---:|---:|---:|
+| `GET /health` | 721 ms (523 ms) | **7 ms** (7 ms) | 0.1 KiB | 0.1 KiB |
+| `GET /telemetry/latest` | 657 ms (524 ms) | **21 ms** (8 ms) | 0.5 KiB | 2.5 KiB |
+| `GET /communes/risk-map` | 1,582 ms (1,226 ms) | **128 ms** (125 ms) | 61.3 KiB | 952.2 KiB |
+| `GET /communes/030101` | 714 ms (457 ms) | **7 ms** (5 ms) | 0.2 KiB | 0.2 KiB |
+| `GET /communes/030101/evidence` (14-day `daily_outlook`) | 1,099 ms (585 ms) | **64 ms** (57 ms) | 3.7 KiB | 12.8 KiB |
+| `GET /communes/030101/reports` | 718 ms (512 ms) | **6 ms** (5 ms) | 0.0 KiB | 0.0 KiB |
+| `GET /watch/channel-info` | 617 ms (577 ms) | **4 ms** (3 ms) | 0.1 KiB | 0.1 KiB |
+| `GET /cap/feed.xml` | 526 ms (522 ms) | **7 ms** (6 ms) | 0.6 KiB | 0.6 KiB |
+| `GET /triage/harvest` | 677 ms (583 ms) | **78 ms** (75 ms) | 1.8 KiB | 27.8 KiB |
+| `POST /scenarios/simulate` (baseline `{}`) | 2,198 ms (1,478 ms) | **424 ms** (401 ms) | 47.4 KiB | 464.1 KiB |
+| `POST /scenarios/simulate` (`+1.0m` `019802`) | 2,619 ms (2,297 ms) | **418 ms** (382 ms) | 47.5 KiB | 464.1 KiB |
+
+- **Voice assessment (`POST /communes/030101/assess`, `with_audio=true`):** first synthesis `6,423 ms` → cached repeat `669 ms` (**9.6×** speedup on the pre-restart run; post-restart already-cached MP3 served in `1,499–1,729 ms` over Cloudflare tunnel).
+- **Network floor note:** Cloudflare tunnel RTT from macOS to the self-hosted `labyrinth` origin adds ~520–700 ms per request (see `/health` at `7 ms` localhost vs `523–721 ms` public).
+- **Firebase Hosting (`https://ai-builder-cup-9f8cd.web.app`, 3 runs):** `/en/` HTTP `200` (`14.1 KiB` gzip / `48.9 KiB` raw, min `597 ms`), `/km/` HTTP `200` (`16.7 KiB` gzip / `80.8 KiB` raw, min `237 ms`), `/en/assistant/` HTTP `200` (`11.6 KiB` gzip, min `265 ms`), `/km/assistant/` HTTP `200` (`14.1 KiB` gzip).
