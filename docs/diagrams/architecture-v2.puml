@@ -13,14 +13,14 @@
 left to right direction
 hide stereotype
 
-title <size:19><color:#17293F><b>MekongPulse — Live Hybrid System Architecture</b></color></size>\n<size:13><color:#526079>Deterministic Flood Risk Engine · Advisory-Only Vertex AI (gemini-3.8-flash) · Self-Hosted Docker (Not Cloud Run) + Firebase Hosting</color></size>
+title <size:19><color:#17293F><b>MekongPulse — Live Hybrid System Architecture</b></color></size>\n<size:14><color:#526079>Deterministic Risk Engine · Advisory-Only Gemini · Self-Hosted Docker + Firebase Hosting</color></size>
 
 skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam roundcorner 10
 skinparam dpi 160
 skinparam nodesep 42
-skinparam ranksep 24
+skinparam ranksep 34
 skinparam padding 7
 skinparam defaultFontName "Helvetica Neue"
 skinparam defaultFontSize 13
@@ -90,14 +90,14 @@ skinparam card<<right>> {
   BorderColor #94A3B8
   BorderThickness 1.2
   RoundCorner 8
-  MinimumWidth 420
+  MinimumWidth 465
 }
 
 skinparam card<<right_gcp>> {
   BackgroundColor #F0F7FF
   BorderColor #1A73E8
   BorderThickness 1.7
-  MinimumWidth 420
+  MinimumWidth 465
 }
 
 ' ----------------------------------------------------------------------------
@@ -142,12 +142,12 @@ MRC --> Backend : 15m poll
 GEE --> Backend : On-demand\nSAR · Optical
 MEF --> Backend : GIS load
 
-Backend <- Cron : "                POST /patrol/run"
+Backend <- Cron : "                    POST /patrol/run · /digest/send"
 DB <-> Backend : "       SQL"
 Bot <-> DB : "       SQL"
 
 Backend <--> Gemini : Vertex AI SDK\nReAct · Vision · Voice
-Backend <--> Web : <img:icons/cloudflare.png{scale=0.32}> HTTPS · Cloudflare Tunnel\nPWA & Telegram Webhook
+Backend <--> Web : \n<img:icons/cloudflare.png{scale=0.32}> HTTPS · Cloudflare Tunnel\nPWA & Telegram Webhook
 Bot <--> TG : Telegram Bot API\nAlerts · Polling · /watch
 
 footer <color:#1A73E8><b>■ Google</b></color> (Vertex AI · Gemini · Earth Engine · Flood Hub · WeatherNext · Firebase · Maps)   <color:#213A63><b>■ Self-Hosted Server (Docker)</b></color>   <color:#64748B><b>■ Open Data & Telegram</b></color>

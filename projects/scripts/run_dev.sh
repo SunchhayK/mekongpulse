@@ -16,7 +16,7 @@ set -a
 source .env
 set +a
 
-export EARTH_ENGINE_PROJECT="${EARTH_ENGINE_PROJECT:-ai-builder-cup-9f8cd}"
+export EARTH_ENGINE_PROJECT="${EARTH_ENGINE_PROJECT:-ai-builder-cup-mekong-pulse}"
 
 with_bot="${1:-}"
 backend_port="${BACKEND_PORT:-8080}"

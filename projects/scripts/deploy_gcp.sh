@@ -32,6 +32,7 @@ _CLI_CLOUD_TASKS_QUEUE="${CLOUD_TASKS_QUEUE:-}"
 _CLI_CLOUD_TASKS_DISPATCH_QUEUE="${CLOUD_TASKS_DISPATCH_QUEUE:-}"
 _CLI_SCHEDULER_SA_NAME="${SCHEDULER_SA_NAME:-}"
 _CLI_SCHEDULER_SERVICE_ACCOUNT_EMAIL="${SCHEDULER_SERVICE_ACCOUNT_EMAIL:-}"
+_CLI_MIN_INSTANCES="${MIN_INSTANCES:-}"
 
 # All env vars that must always be redacted from printed commands.
 REDACT_VARS=(
@@ -106,6 +107,8 @@ CLOUD_TASKS_QUEUE="${_CLI_CLOUD_TASKS_QUEUE:-${CLOUD_TASKS_QUEUE:-mekongpulse-wa
 CLOUD_TASKS_DISPATCH_QUEUE="${_CLI_CLOUD_TASKS_DISPATCH_QUEUE:-${CLOUD_TASKS_DISPATCH_QUEUE:-mekongpulse-telegram-fanout}}"
 SCHEDULER_SA_NAME="${_CLI_SCHEDULER_SA_NAME:-${SCHEDULER_SA_NAME:-mekongpulse-scheduler}}"
 SCHEDULER_SA_EMAIL="${_CLI_SCHEDULER_SERVICE_ACCOUNT_EMAIL:-${SCHEDULER_SERVICE_ACCOUNT_EMAIL:-${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com}}"
+# Cloud Run warm instances (default 1 keeps Approve/TTS fast for demos; 0 = scale to zero).
+MIN_INSTANCES="${_CLI_MIN_INSTANCES:-${MIN_INSTANCES:-1}}"
 IMAGE_BASE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}"
 AUDIO_BUCKET="${GCS_BUCKET:-mekongpulse-audio}"
 
@@ -228,7 +231,7 @@ DEPLOY_ARGS=(
   --image "${IMAGE_BASE}/backend:latest"
   --allow-unauthenticated --port 8080 --memory 512Mi --cpu 1
   --no-cpu-throttling
-  --min-instances 0 --max-instances 3 --timeout 300
+  --min-instances "${MIN_INSTANCES}" --max-instances 3 --timeout 300
   --set-env-vars "$BASE_ENV"
 )
 if [[ "$USE_CLOUD_SQL" == "1" && -n "${CLOUD_SQL_CONNECTION_NAME:-}" ]]; then
