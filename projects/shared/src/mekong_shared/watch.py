@@ -25,6 +25,7 @@ log = logging.getLogger("mekongpulse.watch")
 
 SATELLITE_MISMATCH_TRIGGER = "satellite_mismatch"
 VOICE_NOTE_PROBE_TIMEOUT_S = 3.0
+VOICE_SYNTH_TIMEOUT_S = 20.0
 
 
 async def cached_voice_note(
@@ -32,18 +33,30 @@ async def cached_voice_note(
 ) -> AudioRef | None:
     """Already-synthesized stage-unknown Khmer voice note for a commune, if cached.
 
-    Cache probe only (never synthesizes), bounded by `timeout`; any failure is None.
+    Cache probe only (never synthesizes, never calls Gemini text), bounded by
+    `timeout`; any failure is None.
     """
     if pipeline.audio_store is None:
         return None
     try:
-        result = await asyncio.wait_for(
-            pipeline.assess_commune(commune_code, None, with_audio=False), timeout
+        return await asyncio.wait_for(
+            pipeline.prepare_commune_audio(commune_code, None, synthesize=False), timeout
         )
     except Exception as exc:  # noqa: BLE001 - audio is optional context
         log_event(log, "WATCH_AUDIO_PROBE_FAILED", commune=commune_code, error=type(exc).__name__)
         return None
-    return result.audio
+
+
+async def _prepare_voice_note(pipeline: Pipeline, commune_code: str) -> AudioRef | None:
+    """Synthesize (or reuse) the stage-unknown Khmer voice note; failures are non-fatal."""
+    try:
+        return await asyncio.wait_for(
+            pipeline.prepare_commune_audio(commune_code, None, synthesize=True),
+            timeout=VOICE_SYNTH_TIMEOUT_S,
+        )
+    except Exception as exc:  # noqa: BLE001 - audio is optional context
+        log_event(log, "WATCH_AUDIO_PREP_FAILED", commune=commune_code, error=type(exc).__name__)
+        return None
 
 
 def _watch_prompt(
@@ -140,7 +153,7 @@ async def run_watch(
     evidence_hash = compute_evidence_hash(
         commune_code, risk, station=station, tool_calls=tool_calls
     )
-    audio = await cached_voice_note(pipeline, commune_code)
+    audio = await _prepare_voice_note(pipeline, commune_code)
 
     run = AgentRun(
         id=uuid4().hex,
@@ -159,6 +172,7 @@ async def run_watch(
         error=error,
         evidence_hash=evidence_hash,
         audio_url=audio.url if audio is not None else None,
+        audio_uri=audio.uri if audio is not None else None,
     )
     await pipeline.repo.add_agent_run(run)
     log_event(

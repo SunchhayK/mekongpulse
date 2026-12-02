@@ -248,3 +248,54 @@ def test_combined_scenario_performance(communes, calm_stations):
     assert wall_ms < 500
     assert result.description.startswith("Kratie +3.50m")
     assert len(result.provenance_tags) == 5
+
+
+async def test_zero_delta_baseline_matches_sync_with_calibrations(repo, make_pipeline):
+    """F3: a no-op what-if must reproduce the calibrated tiers sync() persisted."""
+    from mekong_shared.models import CommuneCalibration
+
+    pipeline = make_pipeline(repo)
+    await pipeline.sync()
+    for commune in pipeline.gazetteer.all_communes():
+        await repo.save_commune_calibration(
+            CommuneCalibration(
+                commune_code=commune.code,
+                levee_margin_m=50.0,
+                lead_time_multiplier=2.0,
+                updated_at=NOW,
+            )
+        )
+    await pipeline.sync()  # persists calibrated tiers
+    stored = {r.commune_code: r for r in await repo.risk_map()}
+
+    communes_, snapshots, weather, forecasts, calibrations = (
+        await pipeline.basin_inputs_with_calibrations()
+    )
+    assert len(calibrations) == len(communes_)
+    result = simulate_basin_scenario(
+        communes_,
+        snapshots,
+        weather,
+        flood_forecasts_by_station=forecasts,
+        calibrations_by_commune=calibrations,
+        now=NOW,
+    )
+
+    stored_counts = {t.value: 0 for t in RiskTier}
+    for risk in stored.values():
+        stored_counts[risk.tier.value] += 1
+    assert result.baseline_counts == stored_counts
+    assert result.scenario_counts == stored_counts
+    assert result.escalated_count == 0
+    assert {r.commune_code: r.tier for r in result.scenario_risks} == {
+        code: r.tier for code, r in stored.items()
+    }
+    assert {r.commune_code: r.lead_time_hours for r in result.scenario_risks} == {
+        code: r.lead_time_hours for code, r in stored.items()
+    }
+
+    # The calibrations are non-trivial: without them the baseline drifts from sync().
+    uncalibrated = simulate_basin_scenario(
+        communes_, snapshots, weather, flood_forecasts_by_station=forecasts, now=NOW
+    )
+    assert uncalibrated.baseline_counts != stored_counts

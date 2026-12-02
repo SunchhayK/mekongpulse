@@ -711,6 +711,66 @@ async def test_simulate_basin_scenario_tool_reports_unknown_station(advisor_tool
     assert "error" in bad
 
 
+async def test_simulate_basin_scenario_tool_uses_calibrations(
+    advisor_tools, repo, monkeypatch
+):
+    from mekong_shared import adk_tools, scenario
+    from mekong_shared.models import CommuneCalibration
+
+    cal = CommuneCalibration(
+        commune_code=COMMUNE,
+        levee_margin_m=1.2,
+        lead_time_multiplier=0.8,
+        updated_at=datetime.now(timezone.utc),
+    )
+    await repo.save_commune_calibration(cal)
+    seen: dict = {}
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return scenario.simulate_basin_scenario(*args, **kwargs)
+
+    monkeypatch.setattr(adk_tools, "simulate_basin_scenario", spy)
+    result = await advisor_tools.simulate_basin_scenario()
+    assert "error" not in result, result
+    assert seen["calibrations_by_commune"] == {COMMUNE: cal}
+
+
+async def test_answer_detailed_surfaces_structured_scenario(advisor_tools, settings):
+    scripted = ScriptedLLM(
+        [
+            StepResult(
+                calls=[
+                    (
+                        "simulate_basin_scenario",
+                        {"station_deltas_m": [{"name": "014901", "delta": 2.0}]},
+                    )
+                ]
+            ),
+            StepResult(text="Scenario run; see the provenance tags."),
+        ]
+    )
+    outcome = await answer_detailed(
+        advisor_tools, [], "what if Kratie rises 2m?", settings, llm=scripted, guard=False
+    )
+
+    assert outcome.scenario is not None
+    assert outcome.scenario["request"] == {
+        "station_deltas_m": {"014901": 2.0},
+        "province_rain_deltas_mm": {},
+        "crop_stage": "RIPENING",
+    }
+    result = outcome.scenario["result"]
+    assert result["communes_evaluated"] > 1000
+    assert "scenario_risks" in result and "baseline_counts" in result
+
+    # The next turn without a what-if call resets the payload.
+    plain = ScriptedLLM([StepResult(text="Hello.")])
+    again = await answer_detailed(advisor_tools, [], "hi", settings, llm=plain, guard=False)
+    assert again.scenario is None
+    assert advisor_tools.last_scenario is None
+
+
 async def test_get_harvest_triage_tool(advisor_tools, repo):
     await _seed_official_row(repo)
     result = await advisor_tools.get_harvest_triage(min_tier="WARNING", limit=5)

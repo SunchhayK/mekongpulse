@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from .agronomy import AgriDecisionEngine, primary_directive
 from .models import (
     Commune,
+    CommuneCalibration,
     CommuneRisk,
     CropStage,
     CropType,
@@ -252,19 +253,25 @@ def _classify_all(
     snapshots: Mapping[str, StationSnapshot],
     weather_by_province: Mapping[str, WeatherSnapshot],
     flood_forecasts: Mapping[str, FloodForecast],
+    calibrations_by_commune: Mapping[str, CommuneCalibration] | None = None,
 ) -> list[CommuneRisk]:
-    """Same loop as the production patrol: skip communes with no gauge reading."""
+    """Same loop as `Pipeline.sync()`: skip ungauged communes, apply calibration."""
+    calibrations = calibrations_by_commune or {}
     out: list[CommuneRisk] = []
     for commune in communes:
         station = snapshots.get(commune.nearest_station_id or "")
         if station is None:
             continue
+        cal = calibrations.get(commune.code)
         out.append(
             classifier.classify(
                 commune,
                 station,
                 weather_by_province.get(commune.province_code or ""),
+                levee_margin_m=cal.levee_margin_m if cal is not None else None,
+                lead_time_multiplier=cal.lead_time_multiplier if cal is not None else 1.0,
                 flood_forecast=flood_forecasts.get(station.station_id),
+                calibration=cal,
             )
         )
     return out
@@ -291,6 +298,7 @@ def simulate_basin_scenario(
     province_rain_deltas_mm: Mapping[str, float] | None = None,
     crop_stage: CropStage = CropStage.RIPENING,
     now: datetime | None = None,
+    calibrations_by_commune: Mapping[str, CommuneCalibration] | None = None,
 ) -> ScenarioResult:
     """Run baseline and overridden inputs through the live rule engine.
 
@@ -299,6 +307,8 @@ def simulate_basin_scenario(
     `province_rain_deltas_mm` keys are case-insensitive province names (or
     codes). Unknown keys raise ValueError rather than being silently ignored.
     `now` stamps synthetic weather snapshots for provinces with no forecast.
+    `calibrations_by_commune` (commune code -> calibration) must be passed for
+    the baseline to match `Pipeline.sync()` tiers exactly.
     """
     started = time.perf_counter()
     now = now or datetime.now(UTC)
@@ -325,10 +335,12 @@ def simulate_basin_scenario(
 
     classifier = SpatialRiskClassifier()
     baseline = _classify_all(
-        classifier, communes, snapshots, weather_by_province, forecasts
+        classifier, communes, snapshots, weather_by_province, forecasts,
+        calibrations_by_commune,
     )
     scenario = _classify_all(
-        classifier, communes, scenario_snapshots, scenario_weather, forecasts
+        classifier, communes, scenario_snapshots, scenario_weather, forecasts,
+        calibrations_by_commune,
     )
 
     gauge_tags = {sid: f"[Gauge {sid} {snapshots[sid].name}]" for sid in station_deltas}

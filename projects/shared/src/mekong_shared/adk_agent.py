@@ -134,6 +134,8 @@ class AdvisorOutcome:
     calls: list[AdvisorCall]
     # Why the grounding guard replaced the model reply; None when it passed.
     guard_reason: str | None = None
+    # Structured what-if payload when the turn ran simulate_basin_scenario.
+    scenario: dict | None = None
 
     @property
     def guard_fired(self) -> bool:
@@ -525,13 +527,20 @@ async def answer_detailed(
     this turn's risk-tool results is replaced by the official stored status
     (for `commune_code`, else the communes the tools touched).
     """
+    if hasattr(tools, "last_scenario"):
+        tools.last_scenario = None
     recorded = _RecordingTools(tools)
     text = await _run_engine(recorded, history, user_text, settings, llm)
     reason = check_grounding(text, recorded.calls) if guard else None
     if reason is not None:
         log.warning("Advisor grounding guard fired: %s", reason)
         text = await official_status_text(tools, commune_codes(recorded.calls, commune_code))
-    return AdvisorOutcome(text=text, calls=recorded.calls, guard_reason=reason)
+    return AdvisorOutcome(
+        text=text,
+        calls=recorded.calls,
+        guard_reason=reason,
+        scenario=getattr(tools, "last_scenario", None),
+    )
 
 
 async def answer(

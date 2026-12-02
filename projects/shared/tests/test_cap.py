@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -275,3 +275,98 @@ def test_validator_accepts_circle_only_area():
             area.remove(area.find("cap:geocode", NS))
 
     assert validate_cap_xml(_mutate(_build(), fn)).valid
+
+
+# ---- public CAP Atom feed ----------------------------------------------------
+
+ATOM = {"a": "http://www.w3.org/2005/Atom"}
+
+
+def _feed_run(run_id: str, approved_at: datetime, **kw):
+    from mekong_shared.models import AgentRun, AgentRunStatus
+
+    fields = {
+        "id": run_id,
+        "commune_code": "081001",
+        "commune_name_en": "Prek Thmei",
+        "current_tier": RiskTier.DANGER,
+        "status": AgentRunStatus.PUBLISHED,
+        "draft_khmer": "សេចក្តីប្រកាស",
+        "draft_english": "Flood Danger for Prek Thmei. Move livestock to high ground.",
+        "created_at": approved_at,
+        "approved_at": approved_at,
+        "published_at": approved_at,
+        "cap_xml": "<alert/>",
+        "cap_identifier": f"mekongpulse-081001-DANGER-{run_id}",
+    }
+    fields.update(kw)
+    return AgentRun(**fields)
+
+
+def test_atom_feed_lists_published_cap_runs_newest_first():
+    from mekong_shared.cap import build_cap_atom_feed
+    from mekong_shared.models import AgentRunStatus
+
+    t0 = datetime(2026, 11, 30, 3, 0, tzinfo=UTC)
+    runs = [
+        _feed_run("r1", t0),
+        _feed_run("r2", t0.replace(hour=5)),
+        _feed_run("pending", t0, status=AgentRunStatus.PENDING_APPROVAL),
+        _feed_run("nocap", t0, cap_xml=None),
+        _feed_run("noid", t0, cap_identifier=None),
+    ]
+    xml = build_cap_atom_feed(runs, base_url="https://api.example.test/")
+    root = ET.fromstring(xml.encode("utf-8"))
+
+    assert root.tag == "{http://www.w3.org/2005/Atom}feed"
+    assert xml.startswith("<?xml") and 'xmlns="http://www.w3.org/2005/Atom"' in xml
+    assert root.findtext("a:id", namespaces=ATOM) == "https://api.example.test/api/v1/cap/feed.atom"
+    assert root.findtext("a:updated", namespaces=ATOM) == "2026-11-30T05:00:00Z"
+    assert root.findtext("a:author/a:name", namespaces=ATOM) == "MekongPulse"
+
+    entries = root.findall("a:entry", namespaces=ATOM)
+    assert [e.findtext("a:id", namespaces=ATOM) for e in entries] == [
+        "urn:mekongpulse:cap:mekongpulse-081001-DANGER-r2",
+        "urn:mekongpulse:cap:mekongpulse-081001-DANGER-r1",
+    ]
+    first = entries[0]
+    assert first.findtext("a:updated", namespaces=ATOM) == "2026-11-30T05:00:00Z"
+    assert "Prek Thmei" in first.findtext("a:title", namespaces=ATOM)
+    assert first.findtext("a:summary", namespaces=ATOM).startswith("Flood Danger")
+    link = first.find("a:link", namespaces=ATOM)
+    assert link.get("rel") == "alternate"
+    assert link.get("type") == "application/cap+xml"
+    assert link.get("href") == (
+        "https://api.example.test/api/v1/cap/mekongpulse-081001-DANGER-r2.xml"
+    )
+
+
+def test_atom_feed_empty_is_valid_and_honours_overrides():
+    from mekong_shared.cap import build_cap_atom_feed
+
+    stamp = datetime(2026, 12, 1, 10, 30, tzinfo=timezone(timedelta(hours=7)))
+    xml = build_cap_atom_feed(
+        [], base_url="https://api.example.test", feed_url="https://x.test/feed", updated_at=stamp
+    )
+    root = ET.fromstring(xml.encode("utf-8"))
+    assert root.tag == "{http://www.w3.org/2005/Atom}feed"
+    assert root.findall("a:entry", namespaces=ATOM) == []
+    assert root.findtext("a:id", namespaces=ATOM) == "https://x.test/feed"
+    assert root.findtext("a:updated", namespaces=ATOM) == "2026-12-01T03:30:00Z"
+    self_link = [
+        link for link in root.findall("a:link", namespaces=ATOM) if link.get("rel") == "self"
+    ]
+    assert self_link[0].get("href") == "https://x.test/feed"
+    for required in ("id", "title", "updated"):
+        assert root.find(f"a:{required}", namespaces=ATOM) is not None
+
+
+def test_atom_feed_escapes_and_truncates_summary():
+    from mekong_shared.cap import build_cap_atom_feed
+
+    t0 = datetime(2026, 11, 30, 3, 0, tzinfo=UTC)
+    run = _feed_run("r1", t0, draft_english="<b>Danger</b> & rising " + "x" * 400)
+    xml = build_cap_atom_feed([run], base_url="https://api.example.test")
+    summary = ET.fromstring(xml.encode("utf-8")).find("a:entry/a:summary", namespaces=ATOM).text
+    assert summary.startswith("<b>Danger</b> & rising") and summary.endswith("…")
+    assert len(summary) <= 280

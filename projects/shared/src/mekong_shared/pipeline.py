@@ -27,7 +27,9 @@ from .glofas import GloFASClient
 from .logging_utils import log_event
 from .models import (
     AssessmentResult,
+    AudioRef,
     Commune,
+    CommuneCalibration,
     CommuneRisk,
     CropStage,
     CropType,
@@ -245,13 +247,9 @@ class Pipeline:
     async def get_station_flood_forecast(self, station_id: str) -> FloodForecast | None:
         """Return fused station FloodForecast from StateStore, or fetch & cache when enabled."""
         cache_key = f"flood_forecast:station:{station_id}"
-        if self.state_store is not None:
-            cached = await self.state_store.get_json(cache_key)
-            if isinstance(cached, dict):
-                try:
-                    return FloodForecast.model_validate(cached)
-                except Exception:  # noqa: BLE001
-                    pass
+        cached = await self._cached_flood_forecast(station_id)
+        if cached is not None:
+            return cached
 
         stations = load_stations(str(self.settings.data_dir))
         cfg = stations.get(station_id)
@@ -305,17 +303,37 @@ class Pipeline:
                 snapshots[station_id] = snap
         weather = await self.repo.latest_weather_by_province()
         forecasts: dict[str, FloodForecast] = {}
-        if self.state_store is not None:
-            for station_id in snapshots:
-                try:
-                    cached = await self.state_store.get_json(
-                        f"flood_forecast:station:{station_id}"
-                    )
-                    if isinstance(cached, dict):
-                        forecasts[station_id] = FloodForecast.model_validate(cached)
-                except Exception as exc:  # noqa: BLE001 - forecasts are optional context
-                    log_event(log, "BASIN_FORECAST_CACHE_SKIPPED", station_id=station_id, error=str(exc))
+        for station_id in snapshots:
+            cached = await self._cached_flood_forecast(station_id)
+            if cached is not None:
+                forecasts[station_id] = cached
         return self.gazetteer.all_communes(), snapshots, weather, forecasts
+
+    async def basin_inputs_with_calibrations(
+        self,
+    ) -> tuple[
+        list[Commune],
+        dict[str, StationSnapshot],
+        dict[str, WeatherSnapshot],
+        dict[str, FloodForecast],
+        dict[str, CommuneCalibration],
+    ]:
+        """`basin_inputs()` plus per-commune calibrations, for sync()-parity what-ifs."""
+        communes, snapshots, weather, forecasts = await self.basin_inputs()
+        calibrations = await self.repo.list_commune_calibrations()
+        return communes, snapshots, weather, forecasts, calibrations
+
+    async def _cached_flood_forecast(self, station_id: str) -> FloodForecast | None:
+        """Fused forecast from the state store only (never calls GloFAS/Flood Hub)."""
+        if self.state_store is None:
+            return None
+        try:
+            cached = await self.state_store.get_json(f"flood_forecast:station:{station_id}")
+            if isinstance(cached, dict):
+                return FloodForecast.model_validate(cached)
+        except Exception as exc:  # noqa: BLE001 - forecasts are optional context
+            log_event(log, "FORECAST_CACHE_SKIPPED", station_id=station_id, error=str(exc))
+        return None
 
     async def _refresh_flood_forecasts(
         self,
@@ -843,6 +861,66 @@ class Pipeline:
                 confidence_level=risk.confidence_level,
                 daily_outlook=risk.daily_outlook,
             )
+
+    async def prepare_commune_audio(
+        self,
+        commune_code: str,
+        crop_stage: CropStage | None = None,
+        *,
+        synthesize: bool = False,
+        force: bool = False,
+        crop_type: CropType = CropType.RICE,
+    ) -> AudioRef | None:
+        """Khmer voice note for a commune without any Gemini text/polish call.
+
+        Uses stored inputs only (latest observation, province weather, calibration,
+        cached fused forecast): never calls MRC, GloFAS, Flood Hub, or
+        `bulletin.build()`. With `synthesize=False` it is a pure cache probe.
+        """
+        if self.audio_store is None:
+            return None
+        commune = self.gazetteer.get(commune_code) or await self.repo.get_commune(commune_code)
+        if commune is None or not commune.nearest_station_id:
+            return None
+        station = await self.repo.latest_observation(commune.nearest_station_id)
+        if station is None:
+            return None
+        weather = (await self.repo.latest_weather_by_province()).get(commune.province_code or "")
+        cal = (await self.repo.list_commune_calibrations()).get(commune.code)
+        risk = self.classifier.classify(
+            commune,
+            station,
+            weather,
+            levee_margin_m=cal.levee_margin_m if cal is not None else None,
+            lead_time_multiplier=cal.lead_time_multiplier if cal is not None else 1.0,
+            flood_forecast=await self._cached_flood_forecast(station.station_id),
+            calibration=cal,
+        )
+        directives = self.agri.evaluate(
+            risk.tier,
+            crop_stage,
+            rain_48h_mm=weather.precipitation_48h_mm if weather else 0.0,
+            soil_moisture_pct=weather.soil_moisture_pct if weather else None,
+            lead_time_hours=risk.lead_time_hours,
+            crop_type=crop_type,
+            rain_7d_mm=weather.precipitation_7d_mm if weather else None,
+            forecast_tier=risk.forecast_tier,
+            forecast_lead_days=risk.forecast_lead_days,
+        )
+        voice_script_kh = self.bulletin.build_voice_script_template(  # type: ignore[union-attr]
+            commune, risk, directives, station, weather
+        )
+        cache_sig = audio_cache_signature(
+            commune_code, crop_stage, risk, station, weather, directives
+        )
+        if synthesize:
+            return await self._synthesize_audio(
+                commune_code, risk, voice_script_kh, cache_sig, force=force
+            )
+        try:
+            return await self.audio_store.head(f"{commune_code}/{AUDIO_CACHE_VERSION}-{cache_sig}.mp3")
+        except Exception:  # noqa: BLE001 - a cache probe must never fail the caller
+            return None
 
     async def _synthesize_audio(
         self,

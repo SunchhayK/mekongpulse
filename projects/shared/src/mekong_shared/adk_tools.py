@@ -25,7 +25,12 @@ from .models import Commune, CommuneRisk, CropStage, CropType, RiskTier
 from .mrc import MRCTelemetryError
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
 from .satellite_inspector import SatelliteInspector
-from .scenario import build_harvest_triage, simulate_basin_scenario
+from .scenario import (
+    _resolve_province_deltas,
+    _resolve_station_deltas,
+    build_harvest_triage,
+    simulate_basin_scenario,
+)
 from .spatial import OutsideBasinError
 from .stations import load_stations
 
@@ -414,6 +419,8 @@ def _status_line_en(
 class AdvisorTools:
     def __init__(self, context: AdvisorToolContext) -> None:
         self._ctx = context
+        # Structured payload of the last successful what-if run (for UI cards).
+        self.last_scenario: dict | None = None
 
     def _station_name_kh(self, station_id: str | None) -> str | None:
         if not station_id:
@@ -819,7 +826,13 @@ class AdvisorTools:
             rain_delta = _as_delta_map(province_rain_deltas_mm)
         except (ValueError, KeyError, TypeError) as exc:
             return {"error": f"invalid arguments: {exc}"}
-        communes, snapshots, weather, forecasts = await self._ctx.pipeline.basin_inputs()
+        (
+            communes,
+            snapshots,
+            weather,
+            forecasts,
+            calibrations,
+        ) = await self._ctx.pipeline.basin_inputs_with_calibrations()
         try:
             result = simulate_basin_scenario(
                 communes,
@@ -829,9 +842,22 @@ class AdvisorTools:
                 station_deltas_m=stations_delta,
                 province_rain_deltas_mm=rain_delta,
                 crop_stage=stage,
+                calibrations_by_commune=calibrations,
             )
         except ValueError as exc:
             return {"error": str(exc)}
+        canonical_stations = _resolve_station_deltas(snapshots, stations_delta)
+        canonical_rain = {
+            name: delta for name, delta in _resolve_province_deltas(communes, rain_delta).values()
+        }
+        self.last_scenario = {
+            "request": {
+                "station_deltas_m": canonical_stations,
+                "province_rain_deltas_mm": canonical_rain,
+                "crop_stage": stage.value,
+            },
+            "result": result.model_dump(mode="json"),
+        }
         return {
             "description": result.description,
             "execution_ms": result.execution_ms,

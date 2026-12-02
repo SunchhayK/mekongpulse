@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
 
-from .models import Commune, CommuneRisk, Directive, RiskTier
+from .models import AgentRun, AgentRunStatus, Commune, CommuneRisk, Directive, RiskTier
 
 CAP_NAMESPACE = "urn:oasis:names:tc:emergency:cap:1.2"
 _NS = f"{{{CAP_NAMESPACE}}}"
@@ -378,3 +379,96 @@ def validate_cap_xml(xml_str: str) -> CapValidationResult:
         status=values["status"],
         info_languages=languages,
     )
+
+
+# ---- public CAP Atom feed (RFC 4287) ----------------------------------------
+
+ATOM_NAMESPACE = "http://www.w3.org/2005/Atom"
+_ATOM_SUMMARY_MAX = 280
+
+
+def _atom(
+    parent: ET.Element, tag: str, text: str | None = None, *, attrs: dict | None = None
+) -> ET.Element:
+    el = ET.SubElement(parent, tag, attrs or {})
+    if text is not None:
+        el.text = text
+    return el
+
+
+def _rfc3339(value: datetime) -> str:
+    """RFC 3339 UTC timestamp (naive datetimes are treated as UTC)."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run_time(run: AgentRun) -> datetime:
+    return run.approved_at or run.published_at or run.created_at
+
+
+def _atom_summary(run: AgentRun) -> str:
+    text = " ".join((run.draft_english or run.draft_khmer or "").split())
+    if len(text) > _ATOM_SUMMARY_MAX:
+        text = text[: _ATOM_SUMMARY_MAX - 1].rstrip() + "…"
+    return text
+
+
+def build_cap_atom_feed(
+    runs: Sequence[AgentRun],
+    *,
+    base_url: str,
+    feed_url: str | None = None,
+    updated_at: datetime | None = None,
+) -> str:
+    """Atom 1.0 index of published CAP alerts, newest first.
+
+    Only published runs carrying both `cap_xml` and `cap_identifier` are listed;
+    each entry links to `{base_url}/api/v1/cap/{identifier}.xml` as
+    `application/cap+xml`. An empty `runs` still yields a valid feed.
+    """
+    base = base_url.rstrip("/")
+    self_url = feed_url or f"{base}/api/v1/cap/feed.atom"
+    published = sorted(
+        (
+            r for r in runs
+            if r.status == AgentRunStatus.PUBLISHED and r.cap_xml and r.cap_identifier
+        ),
+        key=lambda r: (_run_time(r), r.id),
+        reverse=True,
+    )
+    if updated_at is None:
+        updated_at = _run_time(published[0]) if published else datetime.now(UTC)
+
+    # Plain local names + an explicit default xmlns: ElementTree's
+    # `default_namespace` rejects the unqualified attributes Atom links need.
+    feed = ET.Element("feed", {"xmlns": ATOM_NAMESPACE})
+    _atom(feed, "id", self_url)
+    _atom(feed, "title", "MekongPulse CAP flood alerts")
+    _atom(feed, "subtitle", "Officer-approved CAP 1.2 flood alerts for the Cambodian Mekong basin")
+    _atom(feed, "updated", _rfc3339(updated_at))
+    author = _atom(feed, "author")
+    _atom(author, "name", "MekongPulse")
+    _atom(feed, "link", attrs={"rel": "self", "type": "application/atom+xml", "href": self_url})
+    _atom(feed, "link", attrs={"rel": "alternate", "type": "text/html", "href": base})
+
+    for run in published:
+        place = run.commune_name_en or run.commune_name_kh or run.commune_code
+        entry = _atom(feed, "entry")
+        _atom(entry, "id", f"urn:mekongpulse:cap:{run.cap_identifier}")
+        _atom(entry, "title", f"{run.current_tier.label_en} — {place} ({run.commune_code})")
+        _atom(entry, "updated", _rfc3339(_run_time(run)))
+        if run.published_at is not None:
+            _atom(entry, "published", _rfc3339(run.published_at))
+        _atom(entry, "summary", _atom_summary(run))
+        _atom(
+            entry,
+            "link",
+            attrs={
+                "rel": "alternate",
+                "type": "application/cap+xml",
+                "href": f"{base}/api/v1/cap/{run.cap_identifier}.xml",
+            },
+        )
+
+    return ET.tostring(feed, encoding="UTF-8", xml_declaration=True).decode("utf-8")
