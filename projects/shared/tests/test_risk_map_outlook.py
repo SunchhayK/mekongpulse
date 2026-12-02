@@ -79,6 +79,38 @@ async def test_firestore_risk_map_omits_outlook_by_default():
     assert single is not None and single.daily_outlook[0].projected_level_m == 15.6
 
 
+async def test_firestore_risk_map_cache_hits_and_invalidates_on_save():
+    repo, client = _make_repo()
+    repo._risk_map_cache_ttl = 30.0
+    await repo.seed_communes(
+        [
+            Commune(
+                code="080404",
+                name_kh="កោះធំ ក",
+                name_en="Kaoh Thum Ka",
+                province_en="Kandal",
+                lat=11.21,
+                lng=105.05,
+            )
+        ]
+    )
+    await repo.save_commune_risks([_risk()])
+
+    first = await repo.risk_map()
+    assert len(first) == 1 and first[0].tier is RiskTier.WARNING
+
+    # Direct store edit is hidden while cache is warm; province filter reuses cache.
+    client.store["communes/080404"]["current_risk_tier"] = RiskTier.DANGER.value
+    cached = await repo.risk_map("Kandal")
+    assert len(cached) == 1 and cached[0].tier is RiskTier.WARNING
+    assert await repo.risk_map("Other") == []
+
+    # Saving new risks invalidates the cache immediately.
+    await repo.save_commune_risks([_risk().model_copy(update={"tier": RiskTier.DANGER, "score": 95})])
+    refreshed = await repo.risk_map()
+    assert refreshed[0].tier is RiskTier.DANGER and refreshed[0].score == 95
+
+
 class _FakeConn:
     def __init__(self) -> None:
         self.queries: list[str] = []

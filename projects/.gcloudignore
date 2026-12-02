@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+frontend/
+.venv/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/*.pyc
+data/audio/
+*.mp3
+analytics/
+archive/
+pitch/
+infra/
+scripts/

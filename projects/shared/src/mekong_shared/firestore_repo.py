@@ -8,6 +8,7 @@ need no composite index. The sync client is wrapped in `asyncio.to_thread`.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -115,6 +116,7 @@ class FirestoreRepository:
         data_dir: Path | str | None = None,
         client: Any = None,
         fs_module: Any = None,
+        risk_map_cache_ttl_seconds: float | None = None,
     ) -> None:
         if client is not None:
             self._client = client
@@ -130,6 +132,15 @@ class FirestoreRepository:
             self._client = firestore.Client(project=project)
             self._fs = firestore
         self._data_dir = Path(data_dir) if data_dir is not None else DATA_DIR_DEFAULT
+        # Production Firestore streams ~1,650 docs on risk_map(); caching the
+        # slim list for 30s (invalidated immediately on save_commune_risks) cuts
+        # /risk-map, /triage/harvest, and /scenarios/simulate from ~2.6s to ~200ms.
+        self._risk_map_cache_ttl = (
+            risk_map_cache_ttl_seconds
+            if risk_map_cache_ttl_seconds is not None
+            else (0.0 if client is not None else 30.0)
+        )
+        self._risk_map_cache: tuple[float, list[CommuneRisk]] | None = None
 
     async def init(self) -> None:
         # Firestore is schemaless; nothing to create. Verify connectivity cheaply.
@@ -333,10 +344,32 @@ class FirestoreRepository:
                 payload["lng"] = r.lng
             pairs.append((self._col("communes").document(r.commune_code), payload))
         await self._batched(pairs, merge=True)
+        self._risk_map_cache = None
 
     async def risk_map(
         self, province: str | None = None, *, include_outlook: bool = False
     ) -> list[CommuneRisk]:
+        if not include_outlook and self._risk_map_cache_ttl > 0:
+            cached = self._risk_map_cache
+            now = time.monotonic()
+            if cached is not None and (now - cached[0]) < self._risk_map_cache_ttl:
+                risks = cached[1]
+            else:
+                query = self._col("communes").where(
+                    filter=self._fs.FieldFilter("has_risk", "==", True)
+                )
+                docs = await _run(lambda: list(query.stream()))
+                risks = [
+                    _commune_risk_from_dict(doc.id, doc.to_dict(), include_outlook=False)
+                    for doc in docs
+                ]
+                risks.sort(key=lambda r: (-r.score, r.commune_code))
+                self._risk_map_cache = (now, risks)
+            if province:
+                needle = province.strip()
+                return [r for r in risks if r.province == needle]
+            return list(risks)
+
         query = self._col("communes").where(filter=self._fs.FieldFilter("has_risk", "==", True))
         if province:
             query = query.where(filter=self._fs.FieldFilter("province_en", "==", province.strip()))
