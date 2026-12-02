@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -34,6 +35,59 @@ RULE_TAG = "[Rule: SpatialRiskClassifier]"
 AGRONOMY_TAG = "[Rule: AgriDecisionEngine]"
 TOP_ESCALATIONS_LIMIT = 25
 _NO_LEAD_TIME = 9999
+
+# Bounds shared by the HTTP API and the advisor tool (enforced in the simulator).
+MAX_STATION_DELTAS = 15
+STATION_DELTA_BOUNDS_M = (-5.0, 10.0)
+MAX_RAIN_DELTAS = 25
+RAIN_DELTA_BOUNDS_MM = (0.0, 500.0)
+
+
+def _validate_deltas(
+    deltas: Mapping[str, float] | None,
+    *,
+    label: str,
+    unit: str,
+    max_entries: int,
+    bounds: tuple[float, float],
+) -> None:
+    if not deltas:
+        return
+    if len(deltas) > max_entries:
+        raise ValueError(f"at most {max_entries} {label} deltas allowed, got {len(deltas)}")
+    low, high = bounds
+    for key, value in deltas.items():
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{label} delta for {key!r} must be a number") from None
+        if not math.isfinite(number):
+            raise ValueError(f"{label} delta for {key!r} must be finite")
+        if not low <= number <= high:
+            raise ValueError(
+                f"{label} delta for {key!r} must be between {low:g} and {high:g} {unit}"
+            )
+
+
+def validate_scenario_deltas(
+    station_deltas_m: Mapping[str, float] | None,
+    province_rain_deltas_mm: Mapping[str, float] | None,
+) -> None:
+    """Raise ValueError on too many entries, non-finite or out-of-range deltas."""
+    _validate_deltas(
+        station_deltas_m,
+        label="station",
+        unit="m",
+        max_entries=MAX_STATION_DELTAS,
+        bounds=STATION_DELTA_BOUNDS_M,
+    )
+    _validate_deltas(
+        province_rain_deltas_mm,
+        label="rain",
+        unit="mm",
+        max_entries=MAX_RAIN_DELTAS,
+        bounds=RAIN_DELTA_BOUNDS_MM,
+    )
 
 
 class HarvestTriageItem(BaseModel):
@@ -67,6 +121,27 @@ class CommuneScenarioDelta(BaseModel):
     provenance: list[str]
 
 
+class ScenarioMapRow(BaseModel):
+    """Map-only projection of a scenario `CommuneRisk` (keeps the payload small)."""
+
+    commune_code: str
+    commune_name_kh: str
+    commune_name_en: str
+    province: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    tier: RiskTier
+    score: int
+    lead_time_hours: int | None = None
+    station_id: str | None = None
+    station_level_m: float | None = None
+    estimated: bool = False
+
+    @classmethod
+    def from_risk(cls, risk: CommuneRisk) -> ScenarioMapRow:
+        return cls.model_validate({name: getattr(risk, name) for name in cls.model_fields})
+
+
 class ScenarioResult(BaseModel):
     description: str
     applied_station_deltas_m: dict[str, float]
@@ -79,7 +154,7 @@ class ScenarioResult(BaseModel):
     top_escalations: list[CommuneScenarioDelta]
     harvest_triage: list[HarvestTriageItem]
     provenance_tags: list[str]
-    scenario_risks: list[CommuneRisk]
+    scenario_risks: list[ScenarioMapRow]
 
 
 # ---- harvest triage ---------------------------------------------------------
@@ -310,6 +385,7 @@ def simulate_basin_scenario(
     `calibrations_by_commune` (commune code -> calibration) must be passed for
     the baseline to match `Pipeline.sync()` tiers exactly.
     """
+    validate_scenario_deltas(station_deltas_m, province_rain_deltas_mm)
     started = time.perf_counter()
     now = now or datetime.now(UTC)
     snapshots: dict[str, StationSnapshot] = (
@@ -405,5 +481,5 @@ def simulate_basin_scenario(
         top_escalations=deltas[:TOP_ESCALATIONS_LIMIT],
         harvest_triage=triage,
         provenance_tags=[*gauge_tags.values(), *rain_tags.values(), RULE_TAG],
-        scenario_risks=scenario,
+        scenario_risks=[ScenarioMapRow.from_risk(r) for r in scenario],
     )

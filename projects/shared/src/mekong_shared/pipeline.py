@@ -330,7 +330,21 @@ class Pipeline:
             cached = await self._cached_flood_forecast(station_id)
             if cached is not None:
                 forecasts[station_id] = cached
-        return self.gazetteer.all_communes(), snapshots, weather, forecasts
+        return await self._scenario_communes(), snapshots, weather, forecasts
+
+    async def _scenario_communes(self) -> list[Commune]:
+        """Gazetteer communes aligned with the live risk map (baseline parity).
+
+        Once a basin-wide risk map is stored (at least half the gazetteer), only
+        communes with a stored risk row take part, so a no-op what-if evaluates
+        exactly the communes the live map shows. A sparse or empty map (fresh
+        install, unit fixtures) keeps every gazetteer commune.
+        """
+        communes = self.gazetteer.all_communes()
+        stored_codes = {risk.commune_code for risk in await self.repo.risk_map()}
+        if len(stored_codes) < len(communes) // 2:
+            return communes
+        return [c for c in communes if c.code in stored_codes]
 
     async def basin_inputs_with_calibrations(
         self,

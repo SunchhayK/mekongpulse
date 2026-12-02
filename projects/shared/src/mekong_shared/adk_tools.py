@@ -30,6 +30,7 @@ from .scenario import (
     _resolve_station_deltas,
     build_harvest_triage,
     simulate_basin_scenario,
+    validate_scenario_deltas,
 )
 from .spatial import OutsideBasinError
 from .stations import load_stations
@@ -824,6 +825,8 @@ class AdvisorTools:
             stage = CropStage(str(crop_stage or "RIPENING").strip().upper())
             stations_delta = _as_delta_map(station_deltas_m)
             rain_delta = _as_delta_map(province_rain_deltas_mm)
+            # Fail fast before loading basin inputs; the simulator re-checks.
+            validate_scenario_deltas(stations_delta, rain_delta)
         except (ValueError, KeyError, TypeError) as exc:
             return {"error": f"invalid arguments: {exc}"}
         (

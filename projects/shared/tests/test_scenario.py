@@ -333,3 +333,109 @@ async def test_basin_inputs_derives_offline_station_from_fallback():
     assert "020106" in snapshots
     assert snapshots["020106"].level_m == pytest.approx(3.70, abs=1e-3)
     assert snapshots["020106"].is_stale_fallback is True
+
+
+# ---- N1/N5: compact map rows + shared delta bounds -------------------------
+
+
+def test_scenario_risks_are_compact_map_rows(communes, calm_stations):
+    from mekong_shared.scenario import ScenarioMapRow
+
+    result = simulate_basin_scenario(
+        communes,
+        calm_stations,
+        {},
+        station_deltas_m={"Kratie": 3.5, "Chaktomuk": 2.0},
+        province_rain_deltas_mm={"Kandal": 150},
+        now=NOW,
+    )
+    assert result.communes_evaluated == len(communes) == 1661
+    assert len(result.scenario_risks) == 1661
+    assert all(isinstance(r, ScenarioMapRow) for r in result.scenario_risks)
+    row = result.model_dump(mode="json")["scenario_risks"][0]
+    assert set(row) == set(ScenarioMapRow.model_fields)
+    for heavy in ("daily_outlook", "drivers", "forecast_sources", "updated_at", "reason"):
+        assert heavy not in row
+    # Counts / escalations still come from full CommuneRisk rows.
+    assert result.escalated_count > 0 and result.top_escalations[0].drivers
+    payload = result.model_dump_json().encode("utf-8")
+    assert len(payload) < 600_000, len(payload)  # well under the 5 MB sessionStorage quota
+
+
+@pytest.mark.parametrize(
+    ("stations_delta", "rain_delta"),
+    [
+        ({"Kratie": 20.0}, None),
+        ({"Kratie": -6.0}, None),
+        ({"Kratie": float("nan")}, None),
+        ({"Kratie": float("inf")}, None),
+        (None, {"Kandal": -50.0}),
+        (None, {"Kandal": 501.0}),
+        (None, {"Kandal": float("nan")}),
+        ({f"s{i}": 0.1 for i in range(16)}, None),
+        (None, {f"p{i}": 1.0 for i in range(26)}),
+    ],
+)
+def test_simulate_rejects_out_of_range_deltas(communes, calm_stations, stations_delta, rain_delta):
+    with pytest.raises(ValueError):
+        simulate_basin_scenario(
+            communes,
+            calm_stations,
+            {},
+            station_deltas_m=stations_delta,
+            province_rain_deltas_mm=rain_delta,
+        )
+
+
+def test_validate_scenario_deltas_accepts_bounds():
+    from mekong_shared.scenario import (
+        RAIN_DELTA_BOUNDS_MM,
+        STATION_DELTA_BOUNDS_M,
+        validate_scenario_deltas,
+    )
+
+    validate_scenario_deltas(None, None)
+    validate_scenario_deltas(
+        {"a": STATION_DELTA_BOUNDS_M[0], "b": STATION_DELTA_BOUNDS_M[1]},
+        {"x": RAIN_DELTA_BOUNDS_MM[0], "y": RAIN_DELTA_BOUNDS_MM[1]},
+    )
+
+
+async def test_advisor_tool_rejects_out_of_range_deltas(repo, make_pipeline):
+    from mekong_shared.adk_tools import AdvisorToolContext, AdvisorTools
+
+    tools = AdvisorTools(AdvisorToolContext(make_pipeline(repo), authorized=False))
+    for kwargs in (
+        {"station_deltas_m": {"Kratie": 20.0}},
+        {"station_deltas_m": {"Kratie": float("nan")}},
+        {"province_rain_deltas_mm": {"Kandal": -50.0}},
+        {"province_rain_deltas_mm": [{"name": "Kandal", "delta": 900}]},
+    ):
+        result = await tools.simulate_basin_scenario(**kwargs)
+        assert "error" in result, kwargs
+        assert tools.last_scenario is None
+
+
+# ---- N6: basin_inputs aligns with the stored risk map -----------------------
+
+
+async def test_basin_inputs_aligns_with_populated_risk_map(repo, make_pipeline):
+    pipeline = make_pipeline(repo)
+    gaz = pipeline.gazetteer.all_communes()
+    missing = {c.code for c in gaz[:13]}
+    await repo.save_commune_risks(
+        [_risk(c.code, RiskTier.NORMAL, 10, None) for c in gaz if c.code not in missing]
+    )
+    communes_, *_ = await pipeline.basin_inputs()
+    assert len(communes_) == len(gaz) - 13 == len(await repo.risk_map())
+    assert not missing & {c.code for c in communes_}
+
+
+async def test_basin_inputs_keeps_gazetteer_when_risk_map_is_sparse(repo, make_pipeline):
+    pipeline = make_pipeline(repo)
+    gaz = pipeline.gazetteer.all_communes()
+    communes_, *_ = await pipeline.basin_inputs()
+    assert len(communes_) == len(gaz)
+    await repo.save_commune_risks([_risk(c.code, RiskTier.NORMAL, 10, None) for c in gaz[:2]])
+    communes_, *_ = await pipeline.basin_inputs()
+    assert len(communes_) == len(gaz)
