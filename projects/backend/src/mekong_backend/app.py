@@ -38,6 +38,7 @@ from .routers import (
     health,
     officer,
     patrol,
+    scenarios,
     subscriptions,
     tasks,
     telegram,
@@ -209,6 +210,7 @@ def create_app(
     app.include_router(telegram.router)
     app.include_router(officer.router)
     app.include_router(watch.router)
+    app.include_router(scenarios.router)
 
     if not app_settings.is_production:
         app_settings.audio_dir.mkdir(parents=True, exist_ok=True)
