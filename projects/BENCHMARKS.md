@@ -141,8 +141,8 @@ commune URLs also carry the selected crop stage.
 
 Re-measured live on `https://mekongpulse-api.labyrinth.buzz` and `http://127.0.0.1:8080`
 on `labyrinth` (5 runs per endpoint) after omitting `daily_outlook` from `risk_map()`
-by default (opt-in via `?include_outlook=true`; single-commune `/communes/{code}`,
-`/evidence`, and `/assess` still return full `daily_outlook`).
+by default (opt-in via `?include_outlook=true`; `get_commune_risk()`,
+`/communes/{code}/evidence`, and `/communes/{code}/assess` still return full `daily_outlook`).
 
 ### Before vs after `risk_map` slimming (`ac21caf`, public URL, 5 runs)
 
