@@ -238,10 +238,10 @@ Caveats: the stack runs with `ENVIRONMENT=staging` (PostgreSQL + local audio; no
 
 ## Testing across projects
 
-Run automated test suites and frontend build verification across all packages (**859 tests total**, verified 2 Dec 2026 at `59fb15e`):
+Run automated test suites and frontend build verification across all packages (**869 tests total**, verified 2 Dec 2026):
 
 ```bash
-# 1. Shared Domain Engine (492 tests, incl. CAP 1.2, SHA-256 audit, scenarios, backtest, and advisor eval)
+# 1. Shared Domain Engine (498 tests, incl. CAP 1.2, SHA-256 audit, scenarios, backtest, and advisor eval)
 cd projects/shared && uv run pytest
 
 # 2. Telegram Bot Service (94 tests)
@@ -250,6 +250,6 @@ cd projects/bot && uv run pytest
 # 3. FastAPI Backend (182 tests)
 cd projects/backend && uv run pytest
 
-# 4. Frontend unit tests (91 tests), typecheck, and standalone + static export builds
+# 4. Frontend unit tests (95 tests), typecheck, and standalone + static export builds
 cd projects/frontend && bun test && bun run typecheck && bun run build && NEXT_OUTPUT=export bun run build
 ```

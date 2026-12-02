@@ -23,7 +23,7 @@ Labels: **measured** (we ran it), **counted** (from repo data), **cited** (exter
 
 | Fact | Value | Label | Source |
 | --- | --- | --- | --- |
-| Automated tests on `main` (`59fb15e`, 2 Dec 2026) | **859**: shared 492, backend 182, bot 94, frontend 91 (0 failures; `tsc --noEmit` + Next.js standalone & static export builds clean) | measured | `uv run pytest` in shared/backend/bot and `bun test` in frontend, 2 Dec 2026 |
+| Automated tests on `main` (2 Dec 2026) | **869**: shared 498, backend 182, bot 94, frontend 95 (0 failures; `tsc --noEmit` + Next.js standalone & static export builds clean) | measured | `uv run pytest` in shared/backend/bot and `bun test` in frontend, 2 Dec 2026 |
 | Previous count (1 Dec 2026) | 516: shared 297, backend 128, bot 57, frontend 34 | measured | superseded by `59fb15e` recount above |
 | Commune lookup from a GPS point | 0.011 ms mean, 0.017 ms p95 (500 commune centroids, Apple M1 Pro). Say "under a millisecond" | measured | ad-hoc `Gazetteer.resolve` timing, 1 Dec 2026 |
 | 15-minute sync wall time | 1.65 to 1.87 s (cached weather); 8 to 9 s on the first sync after restart | measured | `projects/BENCHMARKS.md` (18 Oct 2026) |
