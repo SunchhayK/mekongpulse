@@ -530,7 +530,11 @@ class BotService:
             )
         reply = await self._risk_for(chat_id, resolved.commune.code)
         header = f"📍 {self._label(resolved.commune)}"
-        return BotReply(f"{header}\n\n{reply.text}", buttons=reply.buttons)
+        return BotReply(
+            f"{header}\n\n{reply.text}",
+            buttons=reply.buttons,
+            audio_bytes=reply.audio_bytes,
+        )
 
     async def advisor(self, chat_id: str | int, text: str) -> BotReply:
         text = (text or "").strip()

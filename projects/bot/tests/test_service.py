@@ -294,6 +294,33 @@ async def test_risk_reply_attaches_voice_bytes(service, settings, pipeline, repo
     assert reply.audio_bytes == b"MP3DATA"
 
 
+async def test_location_reply_preserves_voice_bytes(service, settings, pipeline, repo):
+    """GPS pin location replies must forward the Khmer voice note bytes from _risk_for."""
+    await seed_warning_observations(repo)
+    key = "081001/location_test.mp3"
+    (settings.audio_dir / "081001").mkdir(parents=True, exist_ok=True)
+    (settings.audio_dir / key).write_bytes(b"MP3LOC")
+
+    real_assess = pipeline.assess_commune
+
+    async def fake_assess(commune_code, crop_stage, *, with_audio=False, **kwargs):
+        assert with_audio is True
+        result = await real_assess(commune_code, crop_stage, **kwargs)
+        return result.model_copy(
+            update={
+                "audio": AudioRef(
+                    uri=f"local:{key}", url=f"http://localhost:8080/audio/{key}"
+                )
+            }
+        )
+
+    pipeline.assess_commune = fake_assess
+    reply = await service.location("1", 11.266, 105.033)
+    assert "ខ្ពប" in reply.text
+    assert reply.buttons is not None
+    assert reply.audio_bytes == b"MP3LOC"
+
+
 async def test_risk_reply_without_tts_is_text_only(service, repo):
     await seed_warning_observations(repo)
     reply = await service.risk("1", COMMUNE)

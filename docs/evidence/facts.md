@@ -23,7 +23,7 @@ Labels: **measured** (we ran it), **counted** (from repo data), **cited** (exter
 
 | Fact | Value | Label | Source |
 | --- | --- | --- | --- |
-| Automated tests on `main` (2 Dec 2026) | **892**: shared 503, backend 182, bot 94, frontend 113 (0 failures; `tsc --noEmit` + Next.js standalone & static export builds clean) | measured | `uv run pytest` in shared/backend/bot and `bun test` in frontend, 2 Dec 2026 |
+| Automated tests on `main` (2 Dec 2026) | **893**: shared 503, backend 182, bot 95, frontend 113 (0 failures; `tsc --noEmit` + Next.js standalone & static export builds clean) | measured | `uv run pytest` in shared/backend/bot and `bun test` in frontend, 2 Dec 2026 |
 | Live Vertex Gemini bulletin polish (`gemini-3.5-flash-lite`, JSON mode, `thinking_budget=0`) | **3/3 `BULLETIN_POLISH_OK`** on DANGER/WARNING bulletins (`2.06 s`, `3.76 s`, `4.76 s`; 0 timeouts, 0 guard rejections; at `temperature=0.2` with strict grounding rules the lite model returned output matching the deterministic template byte-for-byte in 3/3, proving bounded latency and guard compliance rather than rewriting); interactive advisor/bot `/check` uses `polish_mode="cache_only"` | measured | live `BulletinBuilder.build(force_polish=True)` on `labyrinth` Vertex AI at `d2a3986`, 2 Dec 2026 |
 | Previous count (1 Dec 2026) | 516: shared 297, backend 128, bot 57, frontend 34 | measured | superseded by `59fb15e` recount above |
 | Commune lookup from a GPS point | 0.011 ms mean, 0.017 ms p95 (500 commune centroids, Apple M1 Pro). Say "under a millisecond" | measured | ad-hoc `Gazetteer.resolve` timing, 1 Dec 2026 |
