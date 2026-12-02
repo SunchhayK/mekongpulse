@@ -150,3 +150,29 @@ async def test_zero_delta_matches_calibrated_sync(repo, make_pipeline, make_app)
     counts = {tier: n for tier, n in body["baseline_counts"].items() if n}
     assert counts == dict(calibrated)
     assert body["scenario_counts"] == body["baseline_counts"]
+
+
+async def test_simulate_returns_slim_scenario_risks(scenario_client):
+    resp = await scenario_client.post(
+        "/api/v1/scenarios/simulate", json={"station_deltas_m": {"Kratie": 8.0}}
+    )
+    assert resp.status_code == 200
+    rows = resp.json()["scenario_risks"]
+    assert len(rows) > 1000
+    for heavy in ("daily_outlook", "drivers", "forecast_sources"):
+        assert all(heavy not in row for row in rows)
+    assert {"commune_code", "tier", "score", "lat", "lng"} <= set(rows[0])
+
+
+async def test_large_responses_are_gzip_compressed(scenario_client):
+    resp = await scenario_client.post(
+        "/api/v1/scenarios/simulate", json={}, headers={"Accept-Encoding": "gzip"}
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("content-encoding") == "gzip"
+    assert resp.json()["communes_evaluated"] > 1000  # httpx transparently decodes
+
+    plain = await scenario_client.post(
+        "/api/v1/scenarios/simulate", json={}, headers={"Accept-Encoding": "identity"}
+    )
+    assert "content-encoding" not in plain.headers

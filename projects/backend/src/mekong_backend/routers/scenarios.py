@@ -6,14 +6,17 @@ Both re-use the production rule engine (`SpatialRiskClassifier` +
 
 from __future__ import annotations
 
-import math
-
 from fastapi import APIRouter, HTTPException, Request, Response
 from mekong_shared.models import CropStage, CropType, RiskTier
 from mekong_shared.scenario import (
+    MAX_RAIN_DELTAS,
+    MAX_STATION_DELTAS,
+    RAIN_DELTA_BOUNDS_MM,
+    STATION_DELTA_BOUNDS_M,
     build_harvest_triage,
     harvest_triage_to_csv,
     simulate_basin_scenario,
+    validate_scenario_deltas,
 )
 from pydantic import BaseModel, Field, field_validator
 
@@ -22,42 +25,34 @@ from ..problems import problem
 
 router = APIRouter(prefix="/api/v1", tags=["scenarios"])
 
-MAX_STATION_DELTAS = 15
-STATION_DELTA_BOUNDS_M = (-5.0, 10.0)
-MAX_RAIN_DELTAS = 25
-RAIN_DELTA_BOUNDS_MM = (0.0, 500.0)
-
-
-def _check_deltas(
-    values: dict[str, float], *, max_entries: int, bounds: tuple[float, float], unit: str
-) -> dict[str, float]:
-    if len(values) > max_entries:
-        raise ValueError(f"at most {max_entries} overrides allowed")
-    low, high = bounds
-    for key, value in values.items():
-        if not math.isfinite(value) or not low <= value <= high:
-            raise ValueError(f"{key}: delta must be between {low} and {high} {unit}")
-    return values
-
-
 class ScenarioRequest(BaseModel):
-    station_deltas_m: dict[str, float] = Field(default_factory=dict)
-    province_rain_deltas_mm: dict[str, float] = Field(default_factory=dict)
+    station_deltas_m: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            f"Gauge level deltas (m), at most {MAX_STATION_DELTAS}, each within "
+            f"{STATION_DELTA_BOUNDS_M[0]:g}..{STATION_DELTA_BOUNDS_M[1]:g}"
+        ),
+    )
+    province_rain_deltas_mm: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            f"Province rain deltas (mm), at most {MAX_RAIN_DELTAS}, each within "
+            f"{RAIN_DELTA_BOUNDS_MM[0]:g}..{RAIN_DELTA_BOUNDS_MM[1]:g}"
+        ),
+    )
     crop_stage: CropStage = CropStage.RIPENING
 
     @field_validator("station_deltas_m")
     @classmethod
     def _station_bounds(cls, value: dict[str, float]) -> dict[str, float]:
-        return _check_deltas(
-            value, max_entries=MAX_STATION_DELTAS, bounds=STATION_DELTA_BOUNDS_M, unit="m"
-        )
+        validate_scenario_deltas(value, None)
+        return value
 
     @field_validator("province_rain_deltas_mm")
     @classmethod
     def _rain_bounds(cls, value: dict[str, float]) -> dict[str, float]:
-        return _check_deltas(
-            value, max_entries=MAX_RAIN_DELTAS, bounds=RAIN_DELTA_BOUNDS_MM, unit="mm"
-        )
+        validate_scenario_deltas(None, value)
+        return value
 
 
 @router.post("/scenarios/simulate", response_model=None)

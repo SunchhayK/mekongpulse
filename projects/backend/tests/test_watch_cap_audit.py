@@ -146,7 +146,7 @@ async def test_approve_sends_voice_note_when_cached(cap_client, monkeypatch, tmp
     from mekong_shared.audio_store import LocalAudioStore
     from mekong_shared.models import AudioRef
 
-    import mekong_backend.routers.watch as watch_router
+    import mekong_shared.watch as shared_watch
 
     pipeline.audio_store = LocalAudioStore(tmp_path / "voice", "http://testserver")
     await pipeline.audio_store.put("030502/test.mp3", b"ID3fake", "audio/mpeg")
@@ -154,7 +154,7 @@ async def test_approve_sends_voice_note_when_cached(cap_client, monkeypatch, tmp
     async def fake_probe(_pipeline, code, *, timeout=3.0):
         return AudioRef(uri="local:030502/test.mp3", url="http://testserver/audio/030502/test.mp3")
 
-    monkeypatch.setattr(watch_router, "cached_voice_note", fake_probe)
+    monkeypatch.setattr(shared_watch, "cached_voice_note", fake_probe)
     run = await _create_and_approve(client)
     assert run["status"] == "published"
     assert len(telegram.bot.audio) == 1
@@ -164,12 +164,12 @@ async def test_approve_sends_voice_note_when_cached(cap_client, monkeypatch, tmp
 
 async def test_audio_failure_never_fails_publish(cap_client, monkeypatch):
     client, telegram, _ = cap_client
-    import mekong_backend.routers.watch as watch_router
+    import mekong_shared.watch as shared_watch
 
     async def boom(*args, **kwargs):
         raise RuntimeError("tts cold")
 
-    monkeypatch.setattr(watch_router, "cached_voice_note", boom)
+    monkeypatch.setattr(shared_watch, "cached_voice_note", boom)
     run = await _create_and_approve(client)
     assert run["status"] == "published"
     assert telegram.bot.audio == []
@@ -289,7 +289,7 @@ async def test_audio_followup_uses_stored_audio_uri_and_stamps_sent_at(
 ):
     from mekong_shared.audio_store import LocalAudioStore
 
-    import mekong_backend.routers.watch as watch_router
+    import mekong_shared.watch as shared_watch
 
     client, telegram, pipeline = cap_client
     pipeline.audio_store = LocalAudioStore(tmp_path / "voice", "http://testserver")
@@ -310,7 +310,7 @@ async def test_audio_followup_uses_stored_audio_uri_and_stamps_sent_at(
         stored.model_copy(update={"audio_uri": "local:030502/stored.mp3"})
     )
     monkeypatch.setattr(pipeline, "assess_commune", no_llm)
-    monkeypatch.setattr(watch_router, "cached_voice_note", no_probe)
+    monkeypatch.setattr(shared_watch, "cached_voice_note", no_probe)
 
     resp = await client.post(f"/api/v1/watch/runs/{run_id}/approve", json={}, headers=AUTH)
     assert resp.status_code == 200
@@ -342,14 +342,14 @@ async def test_audio_followup_direct_https_url_without_store(cap_client, repo):
 
 
 async def test_audio_followup_skips_stamp_when_nothing_sent(cap_client, repo, monkeypatch):
-    import mekong_backend.routers.watch as watch_router
+    import mekong_shared.watch as shared_watch
 
     client, telegram, _ = cap_client
 
     async def miss(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(watch_router, "cached_voice_note", miss)
+    monkeypatch.setattr(shared_watch, "cached_voice_note", miss)
     run = await _create_and_approve(client)
     assert telegram.bot.audio == []
     assert (await repo.get_agent_run(run["id"])).audio_sent_at is None
@@ -486,3 +486,81 @@ async def test_public_cap_alert_404_for_pending_draft_and_unknown(cap_client):
     run_id = created.json()["run"]["id"]
     assert (await client.get(f"/api/v1/cap/{run_id}.xml")).status_code == 404
     assert (await client.get("/api/v1/cap/nope.xml")).status_code == 404
+
+
+async def test_public_cap_feed_alternate_link_points_to_web_dashboard(
+    repo, settings, make_pipeline, make_app
+):
+    app, _, _ = await _client(
+        repo, settings, make_pipeline, make_app, web_base_url="https://dash.example.test"
+    )
+    async with running_client(app) as client:
+        await _create_and_approve(client)
+        resp = await client.get("/api/v1/cap/feed.xml")
+    assert resp.status_code == 200
+    atom = "{http://www.w3.org/2005/Atom}"
+    root = ET.fromstring(resp.text)
+    alternate = [
+        link.get("href")
+        for link in root.findall(f"{atom}link")
+        if link.get("rel") == "alternate" and link.get("type") == "text/html"
+    ]
+    assert alternate == ["https://dash.example.test"]
+
+
+async def test_public_cap_alert_uses_indexed_lookup_past_100_runs(cap_client, repo, monkeypatch):
+    client, _, _ = cap_client
+    run = await _create_and_approve(client)
+    # 120 newer published runs push the target out of any 100-row scan window.
+    stored = await repo.get_agent_run(run["id"])
+    for i in range(120):
+        await repo.update_agent_run(
+            stored.model_copy(
+                update={"id": f"filler-{i}", "cap_identifier": f"filler-cap-{i}"}
+            )
+        )
+
+    async def no_scan(*args, **kwargs):
+        raise AssertionError("cap_alert must not scan list_agent_runs")
+
+    lookups: list[str] = []
+    original = repo.get_agent_run_by_cap_identifier
+
+    async def spy(identifier):
+        lookups.append(identifier)
+        return await original(identifier)
+
+    monkeypatch.setattr(repo, "list_agent_runs", no_scan)
+    monkeypatch.setattr(repo, "get_agent_run_by_cap_identifier", spy)
+    resp = await client.get(f"/api/v1/cap/{run['cap_identifier']}.xml")
+    assert resp.status_code == 200
+    assert resp.text == run["cap_xml"]
+    assert lookups == [run["cap_identifier"]]
+
+
+async def test_audio_followup_uses_targeted_audio_sent_stamp(cap_client, repo, monkeypatch):
+    from mekong_shared.models import AgentRun
+
+    import mekong_backend.routers.watch as watch_router
+
+    client, telegram, _ = cap_client
+    app = client._transport.app
+    run = AgentRun.model_validate(await _create_and_approve(client)).model_copy(
+        update={"audio_uri": None, "audio_url": "https://cdn.test/a.mp3", "audio_sent_at": None}
+    )
+    telegram.bot.audio.clear()
+    stamps: list[tuple[str, object]] = []
+
+    async def mark(run_id, sent_at):
+        stamps.append((run_id, sent_at))
+
+    async def no_full_update(*args, **kwargs):
+        raise AssertionError("follow-up must not rewrite the whole run row")
+
+    monkeypatch.setattr(repo, "mark_agent_run_audio_sent", mark)
+    monkeypatch.setattr(repo, "update_agent_run", no_full_update)
+    await watch_router._send_audio_followup(app, run)
+    assert len(telegram.bot.audio) == 1
+    assert len(stamps) == 1
+    assert stamps[0][0] == run.id
+    assert stamps[0][1] is not None

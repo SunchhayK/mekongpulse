@@ -1,6 +1,7 @@
 """Watch-officer runs: create, review, approve (publish), reject.
 
-A run is a pending approval task. Approval atomically claims the run in storage
+A run is a pending approval task. Approval (shared `publish_watch_run`, also
+used by the Telegram bot) atomically claims the run in storage
 (`PENDING_APPROVAL -> PUBLISHING`) before posting to Telegram so concurrent
 approvals cannot double-post. Officer authorization is required for every
 endpoint, including listing, except the read-only public `channel-info`.
@@ -19,21 +20,22 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request, Response
-from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT
-from mekong_shared.agronomy import AgriDecisionEngine
 from mekong_shared.audit import (
     GENESIS_HASH,
     ApprovalAuditRecord,
     build_approval_audit,
-    compute_evidence_hash,
     verify_audit_chain,
 )
-from mekong_shared.bulletin import format_bilingual_broadcast
-from mekong_shared.cap import build_cap_alert_xml, build_cap_atom_feed, validate_cap_xml
+from mekong_shared.cap import build_cap_atom_feed
 from mekong_shared.logging_utils import log_event
-from mekong_shared.models import AgentRun, AgentRunStatus, CommuneRisk
+from mekong_shared.models import AgentRun, AgentRunStatus
 from mekong_shared.telemetry import emit_watch_publish_failed
-from mekong_shared.watch import cached_voice_note, pick_watch_commune, run_watch
+from mekong_shared.watch import (
+    pick_watch_commune,
+    publish_watch_run,
+    resolve_watch_audio,
+    run_watch,
+)
 from pydantic import BaseModel, Field
 
 from ..officer_auth import OfficerIdentity, resolve_officer_identity
@@ -47,11 +49,11 @@ router = APIRouter(prefix="/api/v1/watch", tags=["watch"])
 cap_router = APIRouter(prefix="/api/v1/cap", tags=["cap"])
 
 MAX_EDIT_CHARS = 3500
+EMPTY_KHMER_ERROR = "the Khmer draft is empty"  # matches publish_watch_run
 AUDIO_FOLLOWUP_TIMEOUT_S = 4.0
 # Upper bound on published runs scanned for the audit chain head / verification.
 AUDIT_SCAN_LIMIT = 1000
 CAP_FEED_LIMIT = 25
-CAP_LOOKUP_LIMIT = 100
 CHANNEL_INFO_TTL_S = 300.0
 CHANNEL_INFO_FAILURE_TTL_S = 30.0
 CHANNEL_LOOKUP_TIMEOUT_S = 3.0
@@ -108,89 +110,6 @@ def _audit_record(run: AgentRun) -> ApprovalAuditRecord:
     return rebuilt.model_copy(update={"record_hash": run.audit_hash})
 
 
-async def _frozen_risk(repo, run: AgentRun, commune, now: datetime) -> CommuneRisk | None:
-    """Stored risk pinned to the tier the officer approved (`run.current_tier`).
-
-    The risk table can move between draft and approval; the CAP severity must
-    match the approved Khmer text, so drift is logged and overridden. A missing
-    row (e.g. table cleared) yields a minimal record so CAP still emits.
-    """
-    risk = await repo.get_commune_risk(run.commune_code)
-    if risk is None:
-        if commune is None:
-            return None
-        return CommuneRisk(
-            commune_code=commune.code,
-            commune_name_kh=commune.name_kh,
-            commune_name_en=commune.name_en,
-            province=commune.province_en,
-            tier=run.current_tier,
-            score=0,
-            updated_at=now,
-        )
-    if risk.tier != run.current_tier:
-        log_event(
-            log,
-            "WATCH_CAP_TIER_DRIFT",
-            run_id=run.id,
-            commune=run.commune_code,
-            approved_tier=run.current_tier.value,
-            stored_tier=risk.tier.value,
-        )
-        risk = risk.model_copy(update={"tier": run.current_tier})
-    return risk
-
-
-async def _build_cap(
-    request: Request, run: AgentRun, khmer: str, english: str, approved_by: str, now: datetime
-) -> tuple[str | None, bool | None, str | None]:
-    """CAP 1.2 XML for an approved run; (None, None, None) when it cannot be built."""
-    pipeline = request.app.state.pipeline
-    repo = request.app.state.repo
-    try:
-        commune = pipeline.gazetteer.get(run.commune_code) or await repo.get_commune(
-            run.commune_code
-        )
-        risk = await _frozen_risk(repo, run, commune, now)
-        if commune is None or risk is None:
-            return None, None, None
-        directives = AgriDecisionEngine().evaluate(
-            risk.tier,
-            None,
-            lead_time_hours=risk.lead_time_hours,
-            forecast_tier=risk.forecast_tier,
-            forecast_lead_days=risk.forecast_lead_days,
-        )
-        xml = build_cap_alert_xml(
-            commune,
-            risk,
-            directives,
-            khmer,
-            english or None,
-            audio_url=run.audio_url,
-            approved_by=approved_by,
-            sent_at=now,
-        )
-    except Exception as exc:  # noqa: BLE001 - CAP export never blocks a published post
-        log_event(log, "WATCH_CAP_BUILD_FAILED", run_id=run.id, error=str(exc)[:200])
-        return None, None, None
-    result = validate_cap_xml(xml)
-    return xml, result.valid, result.identifier
-
-
-async def _resolve_followup_audio(pipeline, run: AgentRun):
-    """Voice-note payload with zero LLM calls: stored URI, public URL, then cache probe."""
-    store = pipeline.audio_store
-    if run.audio_uri and store is not None:
-        return await store.get(run.audio_uri)
-    if run.audio_url and run.audio_url.startswith("https://"):
-        return run.audio_url
-    ref = await cached_voice_note(pipeline, run.commune_code, timeout=2.0)
-    if ref is not None and store is not None:
-        return await store.get(ref.uri)
-    return None
-
-
 async def _send_audio_followup(app: FastAPI, run: AgentRun) -> None:
     """Best-effort Khmer voice note after the text post; bounded and non-fatal.
 
@@ -207,7 +126,7 @@ async def _send_audio_followup(app: FastAPI, run: AgentRun) -> None:
     started = time.monotonic()
 
     async def send() -> bool:
-        audio = await _resolve_followup_audio(pipeline, run)
+        audio = await resolve_watch_audio(pipeline, run, timeout=2.0)
         if audio is None:
             return False
         name = run.commune_name_en or run.commune_code
@@ -229,7 +148,7 @@ async def _send_audio_followup(app: FastAPI, run: AgentRun) -> None:
         return
     sent_at = datetime.now(timezone.utc)
     try:
-        await app.state.repo.update_agent_run(run.model_copy(update={"audio_sent_at": sent_at}))
+        await app.state.repo.mark_agent_run_audio_sent(run.id, sent_at)
     except Exception as exc:  # noqa: BLE001 - the voice note itself was delivered
         log_event(log, "WATCH_AUDIO_STAMP_FAILED", run_id=run.id, error=type(exc).__name__)
     log_event(
@@ -273,125 +192,50 @@ async def approve_run(
     request: Request, run_id: str, body: ApproveRequest, background_tasks: BackgroundTasks
 ) -> dict:
     identity = await _require_officer(request)
-    repo = request.app.state.repo
-    existing: AgentRun | None = await repo.get_agent_run(run_id)
-    if existing is None:
-        raise HTTPException(status_code=404, detail="watch run not found")
-    if existing.status is not AgentRunStatus.PENDING_APPROVAL:
-        raise HTTPException(status_code=409, detail=f"run is already {existing.status.value}")
-
-    khmer = (body.khmer_text or existing.draft_khmer).strip()
-    english = (body.english_text or existing.draft_english or "").strip()
-    if not khmer:
-        raise HTTPException(status_code=422, detail="the Khmer draft is empty")
-    text = format_bilingual_broadcast(khmer, english or None, limit=TELEGRAM_MESSAGE_LIMIT)
-
+    trace_id = getattr(request.state, "trace_id", None)
     publisher = _channel_publisher(request)
     if publisher is None:
+        # Request errors (404/409/422) win over the missing-channel 503.
+        existing: AgentRun | None = await request.app.state.repo.get_agent_run(run_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="watch run not found")
+        if existing.status is not AgentRunStatus.PENDING_APPROVAL:
+            raise HTTPException(status_code=409, detail=f"run is already {existing.status.value}")
+        if not (body.khmer_text or existing.draft_khmer).strip():
+            raise HTTPException(status_code=422, detail=EMPTY_KHMER_ERROR)
         return problem(
             503,
             "Telegram channel not configured",
             "Set TELEGRAM_BOT_TOKEN and TELEGRAM_BROADCAST_CHANNEL_ID to publish watch runs.",
             type_suffix="telegram-not-configured",
-            trace_id=getattr(request.state, "trace_id", None),
+            trace_id=trace_id,
         )
 
-    # Atomic compare-and-swap PENDING_APPROVAL -> PUBLISHING prevents double-post.
-    claimed: AgentRun | None = await repo.claim_agent_run_for_publish(run_id)
-    if claimed is None:
-        latest = await repo.get_agent_run(run_id)
-        status_label = latest.status.value if latest else "claimed"
-        raise HTTPException(status_code=409, detail=f"run is already {status_label}")
-
-    try:
-        result = await publisher(text)
-    except Exception as exc:  # noqa: BLE001
-        result = {"status": "error", "detail": str(exc)[:200]}
-
-    if not isinstance(result, dict) or result.get("status") == "error" or "error" in result:
-        detail = str(
-            (result or {}).get("detail")
-            or (result or {}).get("error")
-            or "Telegram rejected the post"
-        )
-        failed = claimed.model_copy(
-            update={
-                "status": AgentRunStatus.FAILED,
-                "approved_by": identity.label,
-                "error": detail[:500],
-            }
-        )
-        await repo.update_agent_run(failed)
-        emit_watch_publish_failed(claimed.id, claimed.commune_code, detail[:200])
+    outcome = await publish_watch_run(
+        request.app.state.pipeline,
+        run_id,
+        approved_by=identity.label,
+        publisher=publisher,
+        khmer_text=body.khmer_text,
+        english_text=body.english_text,
+        on_publish_failed=lambda r, d: emit_watch_publish_failed(r.id, r.commune_code, d[:200]),
+    )
+    if outcome.run is None:
+        raise HTTPException(status_code=404, detail="watch run not found")
+    if outcome.already_status:
+        raise HTTPException(status_code=409, detail=outcome.error)
+    if outcome.error == EMPTY_KHMER_ERROR:
+        raise HTTPException(status_code=422, detail=outcome.error)
+    if not outcome.ok:
         return problem(
             502,
             "Channel publish failed",
-            detail,
+            outcome.error or "Telegram rejected the post",
             type_suffix="publish-failed",
-            trace_id=getattr(request.state, "trace_id", None),
+            trace_id=trace_id,
         )
-
-    now = datetime.now(timezone.utc)
-    cap_xml, cap_valid, cap_identifier = await _build_cap(
-        request, claimed, khmer, english, identity.label, now
-    )
-    evidence_hash = claimed.evidence_hash
-    if not evidence_hash:
-        commune = request.app.state.pipeline.gazetteer.get(claimed.commune_code)
-        evidence_hash = compute_evidence_hash(
-            claimed.commune_code,
-            await _frozen_risk(repo, claimed, commune, now),
-            tool_calls=claimed.tool_calls,
-        )
-
-    def finalize(prev_hash: str) -> AgentRun:
-        # Stamped under the audit lock so chain order (approved_at, id) == link order.
-        approved_at = max(now, datetime.now(timezone.utc))
-        audit = build_approval_audit(
-            run_id=claimed.id,
-            commune_code=claimed.commune_code,
-            tier=claimed.current_tier.value,
-            approved_by=identity.label,
-            approved_at=approved_at,
-            draft_khmer=khmer,
-            evidence_hash=evidence_hash,
-            prev_hash=prev_hash,
-            cap_xml=cap_xml,
-        )
-        return claimed.model_copy(
-            update={
-                "status": AgentRunStatus.PUBLISHED,
-                "draft_khmer": khmer,
-                "draft_english": english or None,
-                "approved_at": approved_at,
-                "approved_by": identity.label,
-                "published_at": approved_at,
-                "published_message_id": result.get("message_id"),
-                "published_text": text,
-                "error": None,
-                "cap_xml": cap_xml,
-                "cap_valid": cap_valid,
-                "cap_identifier": cap_identifier,
-                "evidence_hash": evidence_hash,
-                "prev_audit_hash": prev_hash,
-                "audit_hash": audit.record_hash,
-            }
-        )
-
-    # Head read + persist under one lock/transaction: concurrent approvals cannot fork.
-    published = await repo.publish_agent_run_audited(claimed, finalize)
-    background_tasks.add_task(_send_audio_followup, request.app, published)
-    log_event(
-        log,
-        "WATCH_RUN_PUBLISHED",
-        run_id=claimed.id,
-        commune=claimed.commune_code,
-        approved_by=identity.label,
-        message_id=published.published_message_id,
-        cap_valid=cap_valid,
-        audit_hash=(published.audit_hash or "")[:12],
-    )
-    return {"run": published.model_dump(mode="json")}
+    background_tasks.add_task(_send_audio_followup, request.app, outcome.run)
+    return {"run": outcome.run.model_dump(mode="json")}
 
 
 @router.post("/runs/{run_id}/reject")
@@ -537,25 +381,21 @@ async def cap_feed(request: Request) -> Response:
         status=AgentRunStatus.PUBLISHED.value, limit=CAP_FEED_LIMIT
     )
     base_url = _public_base_url(request)
-    xml = build_cap_atom_feed(runs, base_url=base_url, feed_url=f"{base_url}/api/v1/cap/feed.xml")
+    xml = build_cap_atom_feed(
+        runs,
+        base_url=base_url,
+        feed_url=f"{base_url}/api/v1/cap/feed.xml",
+        web_base_url=request.app.state.settings.web_base_url,
+    )
     return Response(content=xml, media_type="application/atom+xml; charset=utf-8")
 
 
 @cap_router.get("/{identifier}.xml")
 async def cap_alert(request: Request, identifier: str) -> Response:
     """Public CAP 1.2 XML of one published alert (never pending drafts)."""
-    runs = await request.app.state.repo.list_agent_runs(
-        status=AgentRunStatus.PUBLISHED.value, limit=CAP_LOOKUP_LIMIT
-    )
-    run = next(
-        (
-            r for r in runs
-            if r.status is AgentRunStatus.PUBLISHED
-            and r.cap_xml
-            and identifier in (r.cap_identifier, r.id)
-        ),
-        None,
-    )
+    run = await request.app.state.repo.get_agent_run_by_cap_identifier(identifier)
+    if run is not None and (run.status is not AgentRunStatus.PUBLISHED or not run.cap_xml):
+        run = None
     if run is None:
         raise HTTPException(status_code=404, detail="CAP alert not found")
     return Response(

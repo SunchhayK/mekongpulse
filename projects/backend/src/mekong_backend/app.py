@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from mekong_shared.cache import create_state_store
 from mekong_shared.config import Settings, get_settings
@@ -168,6 +169,8 @@ def create_app(
 
     app = FastAPI(title="MekongPulse API", version="1.0.0", lifespan=lifespan)
     configure_tracing(app, app_settings, service_name="mekong-backend")
+    # Large JSON (risk map, scenario simulate) for clients not behind Firebase CDN.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_origin_list,
