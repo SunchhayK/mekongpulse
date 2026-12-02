@@ -32,12 +32,17 @@ import {
   TIER_META,
 } from "@/lib/design";
 import {
+  applyScenarioStationDeltas,
   buildReplayCommuneRows,
+  buildReplayHarvestTriage,
+  buildReplayHydrograph,
   buildReplayStations,
+  buildReplayStationTelemetry,
   defaultReplayDayIndex,
   formatReplayDate,
   formatReplayShortDate,
   REPLAY_QUICK_JUMPS,
+  replayRecordedAt,
   summarizeReplayDay,
   type ReplayDataset,
 } from "@/lib/replay-utils";
@@ -279,11 +284,33 @@ export default function DashboardPage() {
         : null,
     [mapMode, scenarioResult, riskRows],
   );
-  const mapRows =
-    mapMode === "replay" && replayFrame ? replayFrame.rows : (scenarioRows ?? riskRows);
+  const isReplay = mapMode === "replay" && replayFrame !== null && replayData !== null;
+  const isScenario = mapMode === "scenario" && scenarioResult !== null;
 
-  const selectedStation =
-    stations.find((station) => station.station_id === selectedStationId) ?? null;
+  // Every data section on the page reads from these "active" values so Live, the
+  // 2026 replay date and the what-if scenario stay in sync across map, list,
+  // river levels, hydrograph, harvest triage and status summary.
+  const activeRows: CommuneRiskRow[] =
+    mapMode === "replay" && replayFrame
+      ? replayFrame.rows
+      : mapMode === "scenario" && scenarioRows
+        ? scenarioRows
+        : riskRows;
+
+  const activeStations: StationTelemetry[] = useMemo(() => {
+    if (mapMode === "replay" && replayFrame && replayData) {
+      return buildReplayStationTelemetry(replayData, replayFrame.dayIdx, stations, locale);
+    }
+    if (mapMode === "scenario" && scenarioResult) {
+      return applyScenarioStationDeltas(stations, scenarioResult.applied_station_deltas_m);
+    }
+    return stations;
+  }, [mapMode, replayFrame, replayData, scenarioResult, stations, locale]);
+
+  const activeSelectedStation =
+    activeStations.find((station) => station.station_id === selectedStationId) ??
+    activeStations[0] ??
+    null;
 
   const observations: HydroObservation[] = useMemo(
     () =>
@@ -295,6 +322,22 @@ export default function DashboardPage() {
     [points],
   );
 
+  const replayStationId = isReplay ? (activeSelectedStation?.station_id ?? null) : null;
+  const replayAlarmM = activeSelectedStation?.alarm_stage_m ?? 0;
+  const replayObservations: HydroObservation[] | null = useMemo(() => {
+    if (!replayFrame || !replayData || !replayStationId) return null;
+    return buildReplayHydrograph(replayData, replayStationId, replayFrame.dayIdx, replayAlarmM);
+  }, [replayFrame, replayData, replayStationId, replayAlarmM]);
+
+  const activeObservations = replayObservations ?? observations;
+  const activeForecast = replayObservations ? [] : forecast;
+  const activePointsLoading = replayObservations ? false : pointsLoading;
+
+  const replayTriage = useMemo(
+    () => (replayFrame ? buildReplayHarvestTriage(replayFrame.rows, replayFrame.dateLabel) : null),
+    [replayFrame],
+  );
+
   const tierCounts = useMemo(() => {
     const counts: Record<FloodRiskTier, number> = {
       NORMAL: 0,
@@ -302,11 +345,11 @@ export default function DashboardPage() {
       WARNING: 0,
       DANGER: 0,
     };
-    riskRows.forEach((row) => {
+    activeRows.forEach((row) => {
       counts[row.tier] = (counts[row.tier] ?? 0) + 1;
     });
     return counts;
-  }, [riskRows]);
+  }, [activeRows]);
 
   const highestTier: FloodRiskTier = useMemo(() => {
     if (tierCounts.DANGER > 0) return "DANGER";
@@ -324,6 +367,36 @@ export default function DashboardPage() {
     );
   }, [stations]);
 
+  const activeLastSync =
+    isReplay && replayFrame ? replayRecordedAt(replayFrame.dateIso) : lastSync;
+
+  const heroMetaText =
+    isReplay && replayFrame
+      ? t("Hero.replayMeta", { date: replayFrame.dateLabel, stations: activeStations.length })
+      : isScenario && scenarioResult
+        ? t("Hero.scenarioMeta", {
+            communes: scenarioResult.communes_evaluated,
+            escalated: formatNumber(scenarioResult.escalated_count, locale),
+          })
+        : lastSync
+          ? t("Hero.updatedFrom", {
+              time: formatDateTime(lastSync, locale),
+              stations: stations.length,
+            })
+          : t("Hero.awaitingSync");
+
+  const mapHint =
+    mapMode === "replay" && replayFrame
+      ? t("Map.replayHint", { count: replayFrame.rows.length, date: replayFrame.dateLabel })
+      : scenarioRows
+        ? t("Map.scenarioHint", { count: scenarioRows.length })
+        : t("Map.hint", { count: riskRows.length });
+
+  const goLive = useCallback(() => {
+    setReplayPlaying(false);
+    setMapMode("live");
+  }, []);
+
   const headline = useMemo(() => {
     if (booting) return t("Hero.reading");
     if (tierCounts.DANGER > 0) return t("Hero.danger", { count: tierCounts.DANGER });
@@ -333,13 +406,13 @@ export default function DashboardPage() {
   }, [booting, tierCounts, t]);
 
   const stationMarginNote = useMemo(() => {
-    if (!selectedStation) return null;
-    const diff = selectedStation.alarm_stage_m - selectedStation.level_m;
+    if (!activeSelectedStation) return null;
+    const diff = activeSelectedStation.alarm_stage_m - activeSelectedStation.level_m;
     if (diff < 0) {
       return t("Hydrograph.aboveAlarm", { meters: Math.abs(diff).toFixed(2) });
     }
     return t("Hydrograph.belowAlarm", { meters: diff.toFixed(2) });
-  }, [selectedStation, t]);
+  }, [activeSelectedStation, t]);
 
   const isRefreshing = refreshStatus === "refreshing";
   const refreshLabel = isRefreshing
@@ -392,26 +465,45 @@ export default function DashboardPage() {
               <h1 className="hero-headline">{headline}</h1>
             </div>
             <div className="hero-meta-row body-small">
-              <p className="hero-meta-text">
-                {lastSync
-                  ? t("Hero.updatedFrom", {
-                      time: formatDateTime(lastSync, locale),
-                      stations: stations.length,
-                    })
-                  : t("Hero.awaitingSync")}
+              <p className="hero-meta-text" title={heroMetaText}>
+                {heroMetaText}
               </p>
-              <button
-                type="button"
-                className="btn-link-quiet"
-                onClick={() => void load({ manual: true })}
-                disabled={isRefreshing}
-                aria-busy={isRefreshing}
-                data-state={refreshStatus}
-                aria-label={t("Header.refreshAria")}
-              >
-                <RefreshIcon />
-                <span>{refreshLabel}</span>
-              </button>
+              {mapMode === "live" ? (
+                <button
+                  type="button"
+                  className="btn-link-quiet"
+                  onClick={() => void load({ manual: true })}
+                  disabled={isRefreshing}
+                  aria-busy={isRefreshing}
+                  data-state={refreshStatus}
+                  aria-label={t("Header.refreshAria")}
+                >
+                  <RefreshIcon />
+                  <span>{refreshLabel}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-link-quiet"
+                  onClick={goLive}
+                  aria-label={t("Hero.backToLiveAria")}
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M10 3.5L5.5 8L10 12.5" />
+                  </svg>
+                  <span>{t("Hero.backToLive")}</span>
+                </button>
+              )}
               <span className="sr-only" role="status" aria-live="polite">
                 {refreshStatus === "refreshing" || refreshStatus === "done"
                   ? refreshLabel
@@ -422,7 +514,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <CommuneSearch onPick={setSelectedCommuneCode} fallbackRows={riskRows} />
+          <CommuneSearch onPick={setSelectedCommuneCode} fallbackRows={activeRows} />
 
           <div
             className="tier-filter-strip"
@@ -478,15 +570,8 @@ export default function DashboardPage() {
                 <h2 className="title-medium" style={{ margin: 0 }}>
                   {t("Map.title")}
                 </h2>
-                <span className="body-small muted">
-                  {mapMode === "replay" && replayFrame
-                    ? t("Map.replayHint", {
-                        count: replayFrame.rows.length,
-                        date: replayFrame.dateLabel,
-                      })
-                    : scenarioRows
-                      ? t("Map.scenarioHint", { count: scenarioRows.length })
-                      : t("Map.hint", { count: riskRows.length })}
+                <span className="body-small muted map-panel-hint" title={mapHint}>
+                  {mapHint}
                 </span>
               </div>
               <div className="map-mode-switch" role="group" aria-label={t("Map.modeAria")}>
@@ -494,10 +579,7 @@ export default function DashboardPage() {
                   type="button"
                   className="map-mode-btn label-small"
                   aria-pressed={mapMode === "live"}
-                  onClick={() => {
-                    setReplayPlaying(false);
-                    setMapMode("live");
-                  }}
+                  onClick={goLive}
                 >
                   {t("Map.modeLive")}
                 </button>
@@ -522,6 +604,16 @@ export default function DashboardPage() {
                 </button>
               </div>
             </div>
+
+            <BasinMap
+              communes={activeRows}
+              stations={activeStations}
+              tierFilter={tierFilter}
+              selectedStationId={activeSelectedStation?.station_id}
+              onSelectCommune={setSelectedCommuneCode}
+              onSelectStation={setSelectedStationId}
+              replay={mapMode === "replay" && replayFrame ? replayFrame.overlay : null}
+            />
 
             {mapMode === "replay" && (
               <div className="replay-toolbar" role="region" aria-label={t("Replay.controlsAria")}>
@@ -655,62 +747,51 @@ export default function DashboardPage() {
                 autoRun={scenarioAutoRun}
               />
             )}
-
-            <BasinMap
-              communes={mapRows}
-              stations={stations}
-              tierFilter={tierFilter}
-              selectedStationId={mapMode === "live" ? (selectedStationId ?? undefined) : undefined}
-              onSelectCommune={setSelectedCommuneCode}
-              onSelectStation={mapMode === "live" ? setSelectedStationId : undefined}
-              replay={mapMode === "replay" && replayFrame ? replayFrame.overlay : null}
-            />
           </div>
 
           <RiskList
-            rows={scenarioRows ?? riskRows}
+            rows={activeRows}
             tierFilter={tierFilter}
             onClearTierFilter={() => setTierFilter(null)}
             onSelect={setSelectedCommuneCode}
           />
         </section>
 
-        {scenarioRows && scenarioResult && (
-          <HarvestTriageCard
-            items={scenarioResult.harvest_triage}
-            onSelectCommune={setSelectedCommuneCode}
-          />
-        )}
-
         <hr className="section-divider" />
 
         <section className="river-section" id="stations" aria-label={t("Stations.title")}>
           <div className="section-header" style={{ marginBottom: 0 }}>
             <h2 className="headline-medium section-title">{t("Stations.title")}</h2>
-            <span className="body-small muted">{t("Stations.hint")}</span>
+            <span className="body-small muted">
+              {isReplay && replayFrame
+                ? t("Stations.replayHint", { date: replayFrame.dateLabel })
+                : isScenario
+                  ? t("Stations.scenarioHint")
+                  : t("Stations.hint")}
+            </span>
           </div>
 
-          {booting ? (
+          {booting && activeStations.length === 0 ? (
             <div className="station-strip">
               <div className="shimmer" style={{ width: 140, height: 44 }} />
               <div className="shimmer" style={{ width: 140, height: 44 }} />
               <div className="shimmer" style={{ width: 140, height: 44 }} />
             </div>
-          ) : stations.length === 0 ? (
+          ) : activeStations.length === 0 ? (
             <p className="empty-state body-small" data-empty="true" style={{ margin: 0 }}>
               {t("Stations.empty")}
             </p>
           ) : (
             <>
               <div className="station-strip" role="group" aria-label={t("Stations.selectorAria")}>
-                {stations.map((station) => {
+                {activeStations.map((station) => {
                   const sTier = stationTier(station);
                   return (
                     <button
                       key={station.station_id}
                       type="button"
                       className="station-chip label-medium"
-                      aria-pressed={station.station_id === selectedStationId}
+                      aria-pressed={station.station_id === activeSelectedStation?.station_id}
                       onClick={() => setSelectedStationId(station.station_id)}
                     >
                       <span
@@ -729,56 +810,56 @@ export default function DashboardPage() {
                 <div className="hydrograph-header">
                   <div>
                     <h3 className="title-large" style={{ margin: 0 }}>
-                      {selectedStation
-                        ? `${selectedStation.name} (${selectedStation.river})`
+                      {activeSelectedStation
+                        ? `${activeSelectedStation.name} (${activeSelectedStation.river})`
                         : t("Hydrograph.titleFallback")}
                     </h3>
-                    {selectedStation && (
+                    {activeSelectedStation && (
                       <p className="body-small muted" style={{ margin: "4px 0 0" }}>
                         {t("Hydrograph.subActive", {
-                          alarm: selectedStation.alarm_stage_m.toFixed(2),
-                          flood: selectedStation.flood_stage_m.toFixed(2),
+                          alarm: activeSelectedStation.alarm_stage_m.toFixed(2),
+                          flood: activeSelectedStation.flood_stage_m.toFixed(2),
                         })}
                         {stationMarginNote ? `, ${stationMarginNote}` : ""}
                       </p>
                     )}
                   </div>
-                  {selectedStation && (
+                  {activeSelectedStation && (
                     <span className="station-live">
-                      <span className="value">{selectedStation.level_m.toFixed(2)}</span>
+                      <span className="value">{activeSelectedStation.level_m.toFixed(2)}</span>
                       <span className="muted body-medium">m</span>
                       <span
                         className="rate body-small"
                         data-direction={
-                          selectedStation.rate_of_rise_m_per_hr > 0.005
+                          activeSelectedStation.rate_of_rise_m_per_hr > 0.005
                             ? "rising"
-                            : selectedStation.rate_of_rise_m_per_hr < -0.005
+                            : activeSelectedStation.rate_of_rise_m_per_hr < -0.005
                               ? "falling"
                               : "steady"
                         }
                       >
-                        {selectedStation.rate_of_rise_m_per_hr > 0.005
+                        {activeSelectedStation.rate_of_rise_m_per_hr > 0.005
                           ? t("Hydrograph.trendRising")
-                          : selectedStation.rate_of_rise_m_per_hr < -0.005
+                          : activeSelectedStation.rate_of_rise_m_per_hr < -0.005
                             ? t("Hydrograph.trendFalling")
                             : t("Hydrograph.trendSteady")}{" "}
-                        ({selectedStation.rate_of_rise_m_per_hr > 0 ? "+" : ""}
-                        {selectedStation.rate_of_rise_m_per_hr.toFixed(3)} m/hr)
+                        ({activeSelectedStation.rate_of_rise_m_per_hr > 0 ? "+" : ""}
+                        {activeSelectedStation.rate_of_rise_m_per_hr.toFixed(3)} m/hr)
                       </span>
                     </span>
                   )}
                 </div>
 
-                {pointsLoading ? (
+                {activePointsLoading ? (
                   <div className="shimmer" style={{ height: 300 }} aria-busy="true" />
-                ) : selectedStation ? (
+                ) : activeSelectedStation ? (
                   <HydrographChart
-                    stationId={selectedStation.station_id}
-                    stationName={selectedStation.name}
-                    alarmStageMeters={selectedStation.alarm_stage_m}
-                    floodStageMeters={selectedStation.flood_stage_m}
-                    observations={observations}
-                    forecast={forecast}
+                    stationId={activeSelectedStation.station_id}
+                    stationName={activeSelectedStation.name}
+                    alarmStageMeters={activeSelectedStation.alarm_stage_m}
+                    floodStageMeters={activeSelectedStation.flood_stage_m}
+                    observations={activeObservations}
+                    forecast={activeForecast}
                   />
                 ) : (
                   <p className="empty-state body-small" data-empty="true" style={{ margin: 0 }}>
@@ -797,9 +878,23 @@ export default function DashboardPage() {
             <h2 className="headline-medium section-title">{t("Officials.title")}</h2>
           </div>
           <div className="disclosures-stack">
-            <HarvestTriageCard onSelectCommune={setSelectedCommuneCode} />
+            <HarvestTriageCard
+              items={replayTriage ?? (isScenario ? scenarioResult.harvest_triage : undefined)}
+              mode={replayTriage ? "replay" : isScenario ? "scenario" : "live"}
+              replayDateLabel={replayFrame?.dateLabel}
+              onSelectCommune={setSelectedCommuneCode}
+            />
+            {isReplay && (
+              <p className="body-small muted replay-alert-note" role="note">
+                {t("Officials.replayAlertNote")}
+              </p>
+            )}
             <AlertLog refreshTick={refreshTick} />
-            <StatusSummary riskRows={riskRows} stations={stations} lastSync={lastSync} />
+            <StatusSummary
+              riskRows={activeRows}
+              stations={activeStations}
+              lastSync={activeLastSync}
+            />
           </div>
         </section>
 

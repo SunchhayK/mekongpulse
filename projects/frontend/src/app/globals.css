@@ -382,16 +382,35 @@ a { color: var(--brand-accent); }
   text-wrap: balance;
 }
 
+/* Fixed-height meta row: text truncates and the Refresh / Back-to-live button swaps in
+   place so switching Live / Replay / What-if never changes the hero height. */
 .hero-meta-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 10px 16px;
+  min-height: 36px;
   color: var(--ink-muted);
 }
 
 .hero-meta-text {
   margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hero-meta-row > .btn-link-quiet {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Reserve two headline lines on phones so a shorter replay/scenario headline never
+   pulls the map up under the user's thumb. */
+@media (max-width: 719px) {
+  .hero-headline { min-height: 2lh; }
 }
 
 .btn-link-quiet {
@@ -689,6 +708,7 @@ a { color: var(--brand-accent); }
   .workspace-grid {
     grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
     gap: 28px;
+    align-items: start;
   }
 }
 
@@ -696,14 +716,51 @@ a { color: var(--brand-accent); }
   overflow: hidden;
 }
 
+/* Mode tabs stay on one row; only the subtitle truncates, so the head height and the
+   map below it are pixel-locked across Live / Replay / What-if. */
 .map-panel-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 16px 20px 12px;
   border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.map-panel-head .map-panel-title-group {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.map-panel-hint {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-panel-head .map-mode-switch {
+  flex-shrink: 0;
+}
+
+@media (max-width: 719px) {
+  .map-panel-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .map-panel-head .map-panel-title-group {
+    flex: 0 0 auto;
+  }
+
+  .map-panel-head .map-mode-switch {
+    align-self: flex-start;
+  }
+}
+
+.replay-alert-note {
+  margin: 0;
 }
 
 .map-shell {

@@ -21,7 +21,11 @@
     "allClear": "All areas safe today",
     "riskPanelAria": "Filter communes by flood risk level",
     "updatedFrom": "Updated {time} from {stations, plural, one {# river station} other {# river stations}}",
-    "awaitingSync": "Waiting for the next river update"
+    "awaitingSync": "Waiting for the next river update",
+    "replayMeta": "2026 flood replay · {date} · {stations, plural, one {# gauge} other {# gauges}}",
+    "scenarioMeta": "What-if scenario · {communes, plural, one {# commune} other {# communes}} · {escalated} escalated",
+    "backToLive": "Back to live",
+    "backToLiveAria": "Return to live river data"
   },
   "TelemetryErrors": {
     "unavailable": "Live river updates are temporarily unavailable. Try refreshing shortly."
@@ -30,7 +34,9 @@
     "title": "River levels",
     "hint": "Select a river station to view its 7-day trend",
     "empty": "River readings are updating. Check back in a few minutes.",
-    "selectorAria": "Select a river station"
+    "selectorAria": "Select a river station",
+    "replayHint": "2026 wet-season daily gauge levels through {date}",
+    "scenarioHint": "Levels include the simulated what-if river changes"
   },
   "Hydrograph": {
     "titleFallback": "7-day river level",
@@ -166,7 +172,8 @@
   },
   "Officials": {
     "sectionAria": "Officials and reports",
-    "title": "Officials and reports"
+    "title": "Officials and reports",
+    "replayAlertNote": "The alert log shows live dispatches only. Historical alerts are not replayed."
   },
   "Summary": {
     "title": "Printable shift report",
@@ -714,7 +721,9 @@
     "loadFailed": "Could not load the harvest triage list.",
     "empty": "No communes need early harvest right now.",
     "rankAria": "Rank {rank}",
-    "lead": "~{hours} h lead"
+    "lead": "~{hours} h lead",
+    "subReplay": "Ripening rice communes ranked by 2026 replay risk on {date}.",
+    "emptyReplay": "No communes were on watch or higher on this replay date."
   },
   "Pictogram": {
     "aria": "What to do now, in pictures",

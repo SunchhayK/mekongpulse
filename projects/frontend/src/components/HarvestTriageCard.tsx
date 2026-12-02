@@ -11,9 +11,18 @@ export interface HarvestTriageCardProps {
   /** Scenario triage; when omitted the card fetches the live ranking. */
   items?: HarvestTriageItem[] | null;
   onSelectCommune: (communeCode: string) => void;
+  /** Which dashboard mode supplied `items`; drives the subtitle. */
+  mode?: "live" | "replay" | "scenario";
+  /** Localized replay date shown in the replay subtitle. */
+  replayDateLabel?: string;
 }
 
-export function HarvestTriageCard({ items, onSelectCommune }: HarvestTriageCardProps) {
+export function HarvestTriageCard({
+  items,
+  onSelectCommune,
+  mode = "live",
+  replayDateLabel,
+}: HarvestTriageCardProps) {
   const t = useTranslations("Harvest");
   const locale = useLocale();
   const scenario = items != null;
@@ -50,7 +59,11 @@ export function HarvestTriageCard({ items, onSelectCommune }: HarvestTriageCardP
             {t("title")}
           </h3>
           <p className="body-small muted" style={{ margin: "2px 0 0" }}>
-            {scenario ? t("subScenario") : t("subLive")}
+            {!scenario
+              ? t("subLive")
+              : mode === "replay"
+                ? t("subReplay", { date: replayDateLabel ?? "" })
+                : t("subScenario")}
           </p>
         </div>
         <a
@@ -69,7 +82,9 @@ export function HarvestTriageCard({ items, onSelectCommune }: HarvestTriageCardP
           {t("loadFailed")}
         </p>
       ) : rows.length === 0 ? (
-        <p className="body-small muted">{t("empty")}</p>
+        <p className="body-small muted">
+          {mode === "replay" && scenario ? t("emptyReplay") : t("empty")}
+        </p>
       ) : (
         <ol className="harvest-list">
           {rows.slice(0, DISPLAY_LIMIT).map((item) => {
