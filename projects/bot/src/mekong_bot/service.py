@@ -17,7 +17,11 @@ from typing import Awaitable, Callable
 from uuid import uuid4
 
 from mekong_shared.adk_agent import AdvisorUnavailable, StepLLM, answer_detailed
-from mekong_shared.adk_tools import TELEGRAM_MESSAGE_LIMIT, AdvisorToolContext, AdvisorTools
+from mekong_shared.adk_tools import (
+    TELEGRAM_MESSAGE_LIMIT,
+    AdvisorToolContext,
+    AdvisorTools,
+)
 from mekong_shared.agronomy import stage_for_planting_date
 from mekong_shared.bulletin import (
     BRAND_WRITTEN,
@@ -27,6 +31,7 @@ from mekong_shared.bulletin import (
 )
 from mekong_shared.config import Settings
 from mekong_shared.models import (
+    AgentRun,
     AgentRunStatus,
     AssessmentResult,
     Commune,
@@ -38,7 +43,7 @@ from mekong_shared.repository import Repository
 from mekong_shared.spatial import OutsideBasinError
 from mekong_shared.stt import TranscriptionUnavailable, transcribe_audio
 from mekong_shared.tts import AudioEncodeError, TTSUnavailable
-from mekong_shared.watch import run_watch
+from mekong_shared.watch import publish_watch_run, resolve_watch_audio, run_watch
 
 try:  # concurrent workstream adds these to shared; bot codes to their contract
     from mekong_shared.models import FieldReport, FieldReportStatus
@@ -178,12 +183,14 @@ class BotService:
         *,
         llm: StepLLM | None = None,
         publisher: Callable[[str], Awaitable[dict]] | None = None,
+        audio_publisher: Callable[[AgentRun, bytes | str], Awaitable[bool]] | None = None,
     ) -> None:
         self.settings = settings
         self.pipeline = pipeline
         self.repo = repo
         self.llm = llm  # scripted engine for tests; None = ADK/Gemini in prod
         self.publisher = publisher
+        self.audio_publisher = audio_publisher  # channel voice note after an approval
         self._tools: AdvisorTools | None = None
         self._watch_lock = asyncio.Lock()
 
@@ -757,50 +764,34 @@ class BotService:
                 edit=True,
             )
 
-        claim_fn = getattr(self.repo, "claim_agent_run_for_publish", None)
-        if claim_fn is not None:
-            claimed = await claim_fn(run_id)
-            if claimed is None:
-                latest = await self.repo.get_agent_run(run_id)
-                status_label = latest.status.value if latest else "claimed"
-                return BotReply(f"This run is already {status_label}.", edit=True)
-            run = claimed
-
-        text = format_bilingual_broadcast(
-            run.draft_khmer, run.draft_english, limit=TELEGRAM_MESSAGE_LIMIT
+        outcome = await publish_watch_run(
+            self.pipeline, run_id, approved_by=f"telegram:{chat_id}", publisher=self.publisher
         )
-        result = await self.publisher(text)
-        if not isinstance(result, dict) or result.get("status") == "error" or "error" in result:
-            detail = str(
-                (result or {}).get("detail")
-                or (result or {}).get("error")
-                or "Telegram rejected the post"
-            )
-            failed = run.model_copy(
-                update={
-                    "status": AgentRunStatus.FAILED,
-                    "approved_by": f"telegram:{chat_id}",
-                    "error": detail[:500],
-                }
-            )
-            await self.repo.update_agent_run(failed)
-            return BotReply(f"❌ Publish failed: {detail}", edit=True)
+        if outcome.run is None:
+            return BotReply("Watch run not found.", edit=True)
+        if outcome.already_status:
+            return BotReply(f"This run is already {outcome.already_status}.", edit=True)
+        if not outcome.ok:
+            return BotReply(f"❌ Publish failed: {outcome.error}", edit=True)
 
-        updated = run.model_copy(
-            update={
-                "status": AgentRunStatus.PUBLISHED,
-                "approved_at": now,
-                "approved_by": "telegram",
-                "published_at": now,
-                "published_message_id": result.get("message_id"),
-                "published_text": text,
-                "error": None,
-            }
-        )
-        await self.repo.update_agent_run(updated)
-        message_id = updated.published_message_id
+        await self._send_watch_audio(outcome.run)
+        message_id = outcome.run.published_message_id
         suffix = f" (message #{message_id})" if message_id else ""
         return BotReply(f"✅ Published to the public channel{suffix}.", edit=True)
+
+    async def _send_watch_audio(self, run: AgentRun) -> None:
+        """Best-effort Khmer voice note after a publish; never fails the approval."""
+        if self.audio_publisher is None:
+            return
+        try:
+            audio = await resolve_watch_audio(self.pipeline, run, timeout=2.0)
+            if audio is None:
+                return
+            sent = await asyncio.wait_for(self.audio_publisher(run, audio), timeout=4.0)
+            if sent:
+                await self.repo.mark_agent_run_audio_sent(run.id, datetime.now(timezone.utc))
+        except Exception as exc:  # noqa: BLE001 - voice follow-up is optional
+            log.warning("watch voice follow-up failed for %s: %s", run.id, exc)
 
     async def callback(
         self, chat_id: str | int, data: str, *, reporter: str | None = None

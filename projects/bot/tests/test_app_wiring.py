@@ -15,6 +15,7 @@ def test_build_application_registers_handlers_and_service(settings, pipeline, re
     application = build_application(with_token, pipeline=pipeline, repo=repo)
     assert application is not None
     assert isinstance(application.bot_data["service"], BotService)
+    assert application.bot_data["service"].audio_publisher is not None
     handlers = application.handlers[0]
     commands = {
         command
