@@ -31,7 +31,34 @@ export const SCENARIO_PROVINCES = [
   "Stung Treng",
   "Kampong Chhnang",
   "Tboung Khmum",
+  "Banteay Meanchey",
+  "Battambang",
+  "Kampong Speu",
+  "Kampong Thom",
+  "Kampot",
+  "Kep",
+  "Koh Kong",
+  "Mondul Kiri",
+  "Otdar Meanchey",
+  "Pailin",
+  "Phnom Penh",
+  "Preah Vihear",
+  "Pursat",
+  "Ratanak Kiri",
+  "Siemreap",
+  "Sihanoukville",
+  "Svay Rieng",
 ] as const;
+
+/** Lower-cased lookup to the canonical gazetteer spelling, plus common URL variants. */
+const PROVINCE_LOOKUP = new Map<string, string>([
+  ...SCENARIO_PROVINCES.map((name) => [name.toLowerCase(), name] as [string, string]),
+  ["siem reap", "Siemreap"],
+]);
+
+function canonicalProvince(name: string): string | null {
+  return PROVINCE_LOOKUP.get(name.trim().replace(/\s+/g, " ").toLowerCase()) ?? null;
+}
 
 /** Used when live telemetry has not loaded yet. */
 export const FALLBACK_STATIONS: { station_id: string; name: string }[] = [
@@ -220,9 +247,9 @@ export function parseScenarioQuery(search: string): {
   const provinces: Record<string, number> = {};
   for (const pair of provincePairs) {
     if (!pair || Object.keys(provinces).length >= URL_MAX_PROVINCES) continue;
-    const [name, delta] = pair;
-    if (!(SCENARIO_PROVINCES as readonly string[]).includes(name)) continue;
-    if (!Number.isFinite(delta) || name in provinces) continue;
+    const name = canonicalProvince(pair[0]);
+    const delta = pair[1];
+    if (name === null || !Number.isFinite(delta) || name in provinces) continue;
     const value = clampRange(delta, 0, URL_RAIN_DELTA_MAX_MM);
     if (value !== 0) provinces[name] = value;
   }

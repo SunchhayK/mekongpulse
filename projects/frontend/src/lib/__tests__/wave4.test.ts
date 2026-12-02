@@ -15,6 +15,7 @@ import {
   parseScenarioQuery,
   PENDING_SCENARIO_STORAGE_KEY,
   savePendingScenario,
+  SCENARIO_PROVINCES,
   scenarioRowsToRiskRows,
 } from "../scenario-utils";
 import en from "../../messages/en.json";
@@ -106,6 +107,44 @@ describe("buildScenarioMapHref / parseScenarioQuery", () => {
     expect(clamped.request).toEqual({
       station_deltas_m: { "014901": 10 },
       province_rain_deltas_mm: {},
+    });
+  });
+});
+
+describe("SCENARIO_PROVINCES (25-province allow-list)", () => {
+  it("lists all 25 canonical provinces with the floodplain core first", () => {
+    expect(SCENARIO_PROVINCES).toHaveLength(25);
+    expect(new Set(SCENARIO_PROVINCES).size).toBe(25);
+    expect(SCENARIO_PROVINCES[0]).toBe("Kandal");
+    for (const name of ["Battambang", "Siemreap", "Pursat", "Kampong Thom", "Phnom Penh", "Kep", "Pailin"]) {
+      expect(SCENARIO_PROVINCES).toContain(name);
+    }
+  });
+
+  it("round-trips Tonle Sap and Phnom Penh provinces", () => {
+    const request = {
+      station_deltas_m: {},
+      province_rain_deltas_mm: { Battambang: 60, Siemreap: 70, Pursat: 80, "Kampong Thom": 90, "Phnom Penh": 100 },
+    };
+    const href = buildScenarioMapHref(request);
+    expect(parseScenarioQuery(href.slice(1))).toEqual({ modeScenario: true, request });
+  });
+
+  it("matches case-insensitively, normalizes Siem Reap, and rejects unknown names", () => {
+    const parsed = parseScenarioQuery(
+      "?mode=scenario&p=battambang:40&p=PHNOM%20PENH:50&p=Siem%20Reap:60&p=Atlantis:70&province=kampong%20thom&rain=30",
+    );
+    expect(parsed.request).toEqual({
+      station_deltas_m: {},
+      province_rain_deltas_mm: { Battambang: 40, "Phnom Penh": 50, Siemreap: 60, "Kampong Thom": 30 },
+    });
+    expect(parseScenarioQuery("?mode=scenario&p=Atlantis:50")).toEqual({ modeScenario: true, request: null });
+  });
+
+  it("keeps the first value when two spellings map to one province", () => {
+    expect(parseScenarioQuery("?mode=scenario&p=Siemreap:20&p=siem%20reap:90").request).toEqual({
+      station_deltas_m: {},
+      province_rain_deltas_mm: { Siemreap: 20 },
     });
   });
 });
