@@ -1,6 +1,6 @@
 # Demo run of show, fallbacks and morning checklist
 
-Finale: Singapore, 4 Dec 2026 (Singapore is UTC+8, one hour ahead of Phnom Penh). The API runs on our own server in Cambodia behind a Cloudflare tunnel, not on Cloud Run. Everything below assumes that box can go down and plans for it.
+Finale: Singapore, 4 Dec 2026 (Singapore is UTC+8, one hour ahead of Phnom Penh). Production runs 100% on **Google Cloud (`asia-southeast1` Singapore)**: Cloud Run (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, 1 GiB / 2 vCPU, `min-instances=1`, Workload Identity), Cloud Firestore Native, Cloud Storage, Cloud Scheduler (OIDC), Vertex AI, Earth Engine, Telegram webhook (`@mekongpulse_bot`), and Firebase Hosting (`https://ai-builder-cup-9f8cd.web.app`). The self-hosted `labyrinth.ts` server stays warm as fallback #2.
 
 ## Roles
 
@@ -14,10 +14,10 @@ If anything on screen has not responded 5 seconds after you click, B says "switc
 
 ## Fallback ladder (in order)
 
-1. **Live hosted:** Firebase dashboard + `https://mekongpulse-api.labyrinth.buzz`.
-2. **Local stack on the demo laptop:** `./projects/scripts/run_dev.sh` (API on :8080, dashboard on :3000). Note the hosted API only allows Firebase origins, so the local dashboard must talk to the local API. The local stack needs the team's env file and its own database; test it at the venue the night before.
-3. **Pre-recorded video** with cue points (below), on the laptop's disk and on a USB stick. Never streamed.
-4. **Screenshots** in the deck appendix.
+1. **Live GCP production (primary):** Firebase dashboard (`https://ai-builder-cup-9f8cd.web.app`) + Singapore Cloud Run (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`).
+2. **Warm self-hosted standby (`labyrinth.ts`):** `https://mekongpulse-api.labyrinth.buzz` (PostgreSQL + FastAPI already up; redeploy Firebase Hosting + `deleteWebhook` + `docker compose start bot` if ever needed).
+3. **Local stack on the demo laptop:** `./projects/scripts/run_dev.sh` (API on :8080, dashboard on :3000).
+4. **Pre-recorded video (`submission/demo.mp4`, 3:44)** saved locally on the laptop and phone (never streamed), plus deck appendix screenshots.
 
 Network: venue Wi-Fi first; B's phone hotspot as backup (tested at the venue, with the laptop already joined once so it reconnects in one click). A second phone on a different carrier if possible.
 
@@ -58,13 +58,12 @@ Approving posts to the public Telegram channel configured on the server. Before 
 
 Start 3 hours before the slot.
 
-**Server and tunnel (remote person or by SSH)**
+**Cloud Run & live health (5 minutes)**
 
-1. Confirm the server is awake and on mains power. Sleep and hibernate off; lid-close action set to "do nothing"; screen lock does not suspend.
-2. `docker compose ps` on the server shows `db`, `backend` and `bot` up.
-3. `curl -s https://mekongpulse-api.labyrinth.buzz/api/v1/health` returns `"status":"HEALTHY"` and `"mrc_station_connection":"CONNECTED"`.
-4. `curl -s https://mekongpulse-api.labyrinth.buzz/api/v1/telemetry/latest` shows fresh readings (staleness in minutes, not hours). Note which gauges are on fallback.
-5. Check the last cron sync ran in the past 15 minutes (`~/mekongpulse/cron.log`).
+1. `curl -s https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app/api/v1/health` returns `"status":"HEALTHY"`, `"environment":"production"`, `"repository":"firestore"`, `"mrc_station_connection":"CONNECTED"`.
+2. `curl -s https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app/api/v1/telemetry/latest` shows fresh readings (minutes old). Note which gauges are offline (e.g. `020106` Kampong Luong) and any rapid-rise Warnings (e.g. Koh Khel).
+3. Open `https://ai-builder-cup-9f8cd.web.app/en/` once right before each judge visits to warm the 30 s Firestore `risk_map` cache (`~310 ms` warm vs. `2.8 s` cold miss).
+4. Confirm `@mekongpulse_bot` responds to a GPS pin with a `v6` pure-Khmer voice note and zero spoken English prefix.
 
 **Pick the hero commune**
 

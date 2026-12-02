@@ -2,9 +2,9 @@
 
 Rules for answering: lead with the direct answer in one sentence, give one fact, stop. If we have not measured something, say so first. Every number here is in `../../docs/evidence/facts.md`. Lines marked **[confirm]** need a team member to check before 4 Dec.
 
-### 1. "Your map shows Danger in the dry season. Is it broken?"
+### 1. "Your map shows Danger/Warning in the dry season. Is it broken?"
 
-Yes, that was a real false alarm, and we found it ourselves. One rule compared the river's water surface with a coarse 90-metre elevation point for each commune, so low-lying communes showed Danger even with every gauge 4 to 11 m below alarm. On 1 December, 8 communes were in Danger for that reason. We merged and deployed the `1.5 m` elevation gate so that rule only fires when the river is within `1.5 m` of its alarm stage—dropping dry-season Danger to zero (and removing all 25 false escalations in the November replay). If you see Warning communes in the dry season today, check the drivers panel: that is the rapid-rise rate rule firing on a gauge spike (e.g. Neak Luong) while river level remains several metres below alarm.
+Yes, early dry-season Danger was a real false alarm, and we found and fixed it ourselves. One rule compared river surface with a coarse 90 m commune elevation point, flagging 8 communes on 1 Dec; our merged `1.5 m` elevation gate dropped dry-season Danger to **0** (and cut all 25 false escalations in the November replay). If you see dry-season **Warning** communes today (e.g. 157 on 3 Dec), open the drivers panel: that is the rapid-rise rate rule (`>= 0.08 m/hr`) firing on **Koh Khel (`033402`, `+0.0996 m/hr`)** while the gauge still sits `4.5 m` below alarm (`3.39 m` vs. `7.9 m`).
 
 ### 2. "What is your hit rate? Did you backtest it?"
 
@@ -24,7 +24,7 @@ Nobody outside the team yet, and we say that plainly. The rules are simple and c
 
 ### 6. "Is the Khmer voice actually good? Has a native speaker checked it?"
 
-**[confirm: which Khmer-speaking team members listened, how many clips, what they changed.]** The voice script is written in pure Khmer with Khmer numerals, and our eval set checks that Khmer answers contain no Latin script. The user calls we are setting up with commune chiefs include a comprehension check: we play a voice note and ask them to repeat the instruction back.
+The `v6` voice script is pure Khmer with Khmer numerals and zero prepended English prompt text (verified live via Vertex STT: `0` Latin words on Cloud Run + GCS clips). Our Cambodian team members review the live `v6` clips by ear before Demo Day, and our planned pilot with commune chiefs includes a comprehension check where they repeat the field action back.
 
 ### 7. "Why did your slide say self-hosted / Not Cloud Run? Where does it actually run?"
 
@@ -36,7 +36,7 @@ The model never decides the risk level; fixed rules do, and every warning opens 
 
 ### 9. "What does it cost?"
 
-Today, nothing extra for hosting: our own server, a free tunnel and Firebase's free tier. For a 30-commune pilot we budget US$75 a month, which is our assumption, not a bill. That works out to about four cents per household reached per season. Field staff and training cost more than the software, and we say so.
+During the build we spent $0 incremental on a self-hosted server; for Demo Day we run always-on **Cloud Run (`asia-southeast1`, `min-instances=1`, `2 vCPU`) + Firestore + GCS** on GCP credits (list price for always-on demo sizing is tens of dollars to ~$100/month, not a paid bill). For a 30-commune pilot using scale-to-zero Cloud Run (`min-instances=0`), we budget **US$75/month** ($25 hosting + $50 Gemini, assumption)—about **$0.04 per household reached per season**. Field staff and training cost more than the software, and we say so.
 
 ### 10. "Can it scale to Laos, Vietnam or Thailand?"
 
@@ -44,7 +44,7 @@ The data side is regional: MRC runs about 138 hydro-met stations across the lowe
 
 ### 11. "What about data licensing?"
 
-The river data comes from MRC's public feeds, weather from Open-Meteo, commune boundaries from the Ministry of Economy and Finance's open portal, and satellite data from Copernicus via Earth Engine. We fetch MRC data live and do not republish the raw series. **[confirm: MRC's redistribution terms and Open-Meteo's licence and attribution requirements.]**
+River telemetry is fetched live from MRC's public feeds (we do not redistribute raw MRC series), weather/GloFAS from Open-Meteo (CC BY 4.0 for non-commercial use; a paid commercial/gov tier is budgeted for a production PCDM pilot), commune boundaries from Cambodia's Ministry of Economy and Finance open portal, and Sentinel-1/2 imagery from Copernicus via Google Earth Engine. Formal data-sharing sign-off with MRC/MOWRAM is part of our proposed PCDM pilot.
 
 ### 12. "What personal data do you hold?"
 
@@ -65,3 +65,7 @@ The live API now runs managed on **Google Cloud Run (`asia-southeast1`, `min-ins
 ### 16. "Why should a provincial committee trust a hackathon project?"
 
 Because it doesn't ask for trust. Every warning shows the gauge reading, its age, the sensor checks and a limitations notice, the code is public, and nothing goes out without their own officer's approval.
+
+### 17. "Why does the live map show 1,423 communes instead of 1,661?"
+
+All 1,661 MEF communes are in the gazetteer; **238** of them map to the **Kampong Luong (`020106`)** gauge (`1,661 - 238 = 1,423`), which is currently timing out on MRC's upstream feed. Rather than fabricate readings for an offline gauge on a fresh database, MekongPulse scores the 10 live stations transparently and automatically scores the remaining 238 communes as soon as `020106` reports.

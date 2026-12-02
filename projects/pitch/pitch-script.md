@@ -93,4 +93,6 @@ If you are behind at 1:40, cut the Sentinel-1 sentence next time and drop "Here 
 
 ## Words to avoid on stage
 
-ReAct, ADK, STRtree, invariant, FR-anything, version numbers, "0% hallucination", "guarantees", "protects 2,500 hectares", "36 to 72 hours" (unless you add "is our target"), "Cloud Run" (we are self-hosted).
+ReAct, ADK, STRtree, invariant, FR-anything, version numbers, "0% hallucination", "guarantees", "protects 2,500 hectares", "36 to 72 hours" (unless you add "is our target").
+
+**Slide 8 live bridge (1 sentence):** "Slide 8 was frozen at submission while we built self-hosted; before Demo Day we migrated the entire backend onto Cloud Run, Firestore, Cloud Storage, and OIDC Cloud Scheduler in Singapore with Workload Identity—and `/api/v1/health` is live right now."

@@ -16,7 +16,7 @@ The template forces 12 sections in a fixed order for the written submission. On 
 ## Appendix (in this order, for Q&A)
 
 1. Evidence: the backtest replays and the gap (`../../docs/evidence/backtest.md`). For "what's your hit rate?"
-2. Architecture, with "runs today: self-hosted, not Cloud Run" (`../slides/07-architecture.md`). For "why not Cloud Run?"
+2. Architecture (`docs/diagrams/architecture-v2.png` — now live on **Cloud Run + Firestore + GCS + Cloud Scheduler OIDC** in Singapore `asia-southeast1` with Workload Identity; note submitted Slide 8 was frozen pre-cutover and prove Cloud Run live via `/api/v1/health`).
 3. Cost table (`../slides/09-estimated-cost.md`). For "what does it cost?"
 4. National warning chain and the proposed EWS1294 export (`../../product-report.md` §1.7.1; make a one-slide version). For "who presses send?"
 5. Benchmarks (`../slides/11-benchmarks.md`).

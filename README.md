@@ -68,9 +68,11 @@
 
 ## How we use Google Cloud
 
-- **Gemini:** text generation (`gemini-3.8-flash` with fallback chain), ADK / native ReAct agent tool-calling, pure-Khmer TTS (`gemini-3.8-flash-lite-tts`), Khmer/English STT, and the multimodal Sentinel-1 radar second opinion.
-- **Firebase Hosting & Google Earth Engine:** live PWA dashboard hosted on Firebase (`ai-builder-cup-9f8cd.web.app`) and on-demand Earth Engine Sentinel-1/2 + Dynamic World flood inspection.
-- **Firestore & Cloud Run (implemented, not deployed):** repository code and deployment scripts exist ([`projects/shared/src/mekong_shared/firestore_repo.py`](projects/shared/src/mekong_shared/firestore_repo.py), [`projects/scripts/deploy_gcp.sh`](projects/scripts/deploy_gcp.sh)), but the live API runs self-hosted behind a Cloudflare tunnel (see sections 3 and 5 below).
+- **Cloud Run (`asia-southeast1`, Singapore):** Live production FastAPI backend & Telegram webhook (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, `1 GiB` / `2 vCPU`, `min-instances=1`, `--no-cpu-throttling`, native **Workload Identity** with zero service-account key files).
+- **Cloud Firestore Native & Cloud Storage:** Live document persistence in `asia-southeast1` (4 composite indexes + 30 s write-invalidated `risk_map` cache in [`firestore_repo.py`](projects/shared/src/mekong_shared/firestore_repo.py)) and public CORS-enabled GCS Khmer MP3 bucket (`gs://mekongpulse-audio-385039572446`).
+- **Cloud Scheduler (OIDC), Cloud Tasks & Secret Manager:** Three OIDC-authenticated scheduled jobs (15-min patrol, 07:00 ICT daily digest, weekly stage-advance), durable watch/fan-out queues, and 6 managed runtime secrets.
+- **Vertex AI Gemini (`global`):** Text reasoning (`gemini-3.8-flash` with fallback chain), ADK / native ReAct agent tool-calling with runtime grounding guard, verbatim pure-Khmer TTS (`gemini-3.8-flash-lite-tts`), Khmer/English STT, and the multimodal Sentinel-1 radar second opinion.
+- **Firebase Hosting, Google Maps & Google Earth Engine:** Live static Next.js 14 PWA (`ai-builder-cup-9f8cd.web.app`), Google Maps basin view, and on-demand Earth Engine Sentinel-1/2 + Dynamic World flood inspection.
 
 ---
 
@@ -79,7 +81,7 @@
 - **11-gauge telemetry with failover and QC.** Polls 11 live Cambodian MRC river gauges every 15 minutes with pre-classification range/spike QC, adjacent-station failover using 7-day refreshed 30-day empirical hydraulic offsets, and a 72-hour cached fallback cap.
 - **7–14 day multi-source flood forecasts and confidence scoring.** Combines Open-Meteo 10-day precipitation, deep soil moisture, and WeatherNext 3 / ECMWF IFS / GFS ensembles with fused GloFAS v4 and Google Flood Hub forecasts. Scores all 1,661 MEF communes across four risk tiers with coastal/80 km watershed gating and a deterministic 0–100 6-factor confidence breakdown.
 - **Multi-crop, stage-aware directives.** Produces deterministic Khmer and English field actions for rice (`TILLERING`, `VEGETATIVE`, `FLOWERING`, `RIPENING`, or derived from a planting date with weekly stage-advance reminders), vegetables, and livestock, including 3–14 day flood prep and `ADVISORY` watch actions.
-- **Pure-Khmer spoken bulletins and structured broadcasts.** Generates content-addressed Khmer MP3 voice notes (`AUDIO_CACHE_VERSION = v5`, ~15–20 s) via Gemini TTS (`gemini-3.8-flash-lite-tts` + `lameenc`), paired with structured Markdown transcripts and safe Telegram HTML broadcasts linking straight to each commune page.
+- **Pure-Khmer spoken bulletins and structured broadcasts.** Generates content-addressed Khmer MP3 voice notes (`AUDIO_CACHE_VERSION = v6`, verbatim pure-Khmer with zero spoken prompt prefix) via Gemini TTS (`gemini-3.8-flash-lite-tts` + `lameenc`) stored on Cloud Storage, paired with structured Markdown transcripts and safe Telegram HTML broadcasts linking straight to each commune page.
 - **Autonomous sentinel patrol and daily digests.** Runs single-flight locked patrols on a 15-minute schedule, groups alerts by `(crop_type, crop_stage)`, enforces 6-hour per-commune debouncing while letting strict escalations (`WARNING` to `DANGER`) break through, prunes dead Telegram chats, and sends a 07:00 ICT bilingual daily digest.
 - **Google Maps GIS console and Earth Engine satellite inspector.** Provides a bilingual (`km`/`en`) Next.js PWA with a clustered Google Maps basin view, tappable commune markers, 7–14 day hydrographs with P25–P75 bands and rainfall bars, paginated risk lists with formula-safe CSV export, and a per-commune Google Earth Engine view (Sentinel-1 SAR flood extent, Dynamic World 10m water probability, and Sentinel-2 optical imagery).
 - **Rural 3G PWA offline resilience.** Caches app shells, API reads, and spoken Khmer MP3s via `public/sw.js` (`v3`), drops CORS preflight headers on `GET` requests, applies `AbortController` timeouts, switches to a light basemap under `Save-Data`, and falls back to local cached commune search with an offline status banner.
@@ -161,9 +163,9 @@ docker compose -f projects/docker-compose.yml up --build
 
 > **Note**: Uses the existing local PostgreSQL container (`pg_db` on port 5432) via `host.docker.internal:5432`. No duplicate PostgreSQL container is created.
 
-### 3. Production Deployment (Google Cloud + Firebase)
+### 3. Production Deployment (Live on Google Cloud + Firebase)
 
-> The live demo does **not** run on Cloud Run. The dashboard is on Firebase Hosting and the API is self-hosted (section 5). The steps below are kept for a future migration.
+> **Live production (`asia-southeast1`, Singapore):** The backend API and Telegram webhook (`@mekongpulse_bot`) run live on **Google Cloud Run** (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, project `ai-builder-cup-mekong-pulse`, `1 GiB` / `2 vCPU`, `min-instances=1`, native Workload Identity) backed by **Cloud Firestore Native**, **Cloud Storage**, **Secret Manager**, **Cloud Tasks**, and **Cloud Scheduler (OIDC)**. The static Next.js 14 PWA runs on **Firebase Hosting** (`https://ai-builder-cup-9f8cd.web.app`). See section 5 for the warm self-hosted standby (`labyrinth.ts`).
 
 The backend, scheduler jobs, and secrets deploy to Google Cloud; the dashboard deploys to Firebase Hosting. Both scripts are dry-run by default — they print every command for review before anything executes:
 
@@ -203,9 +205,9 @@ cd bot && uv run python -m mekong_bot.main
 
 Caveats: the API is reachable only while this machine is awake and the tunnel is running; the tunnel URL changes per session, so after a tunnel restart re-run steps 2–3 (the API must learn the new `PUBLIC_BASE_URL` and the dashboard must be republished against it). For a stable URL without GCP billing, prefer the self-hosted API below.
 
-### 5. Self-Hosted API (labyrinth.ts)
+### 5. Warm Standby / Self-Hosted API (`labyrinth.ts`)
 
-The dashboard stays on Firebase Hosting; the API runs on the `labyrinth.ts` host (`labyrinth`) as a git-tracked single-container Docker Compose stack (`db`, `backend`, `bot`) with its own PostgreSQL database behind that host's existing Cloudflare tunnel. The `backend` container publishes `127.0.0.1:8080`, so the tunnel is the only ingress.
+Before migrating to Cloud Run, the API ran on the `labyrinth.ts` host (`labyrinth`) as a Docker Compose stack (`db`, `backend`, `bot`) with PostgreSQL behind a Cloudflare tunnel (`https://mekongpulse-api.labyrinth.buzz`). `db` and `backend` remain running as a warm rollback standby (the polling `bot` container is stopped while Cloud Run serves the Telegram webhook).
 
 ```bash
 # Deploy updates on the server (~/mekongpulse)
