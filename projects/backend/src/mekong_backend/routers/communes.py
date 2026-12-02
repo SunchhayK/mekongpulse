@@ -64,8 +64,14 @@ class CommuneSummary(BaseModel):
 
 
 @router.get("/risk-map")
-async def risk_map(request: Request, province: str | None = None) -> list[CommuneRisk]:
+async def risk_map(
+    request: Request,
+    province: str | None = None,
+    include_outlook: bool = False,
+) -> list[CommuneRisk]:
     repo = request.app.state.repo
+    if include_outlook:
+        return await repo.risk_map(province, include_outlook=True)
     return await repo.risk_map(province)
 
 

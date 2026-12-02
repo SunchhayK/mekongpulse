@@ -132,7 +132,9 @@ class MemoryRepository:
         for r in risks:
             self.risks[r.commune_code] = r
 
-    async def risk_map(self, province: str | None = None) -> list[CommuneRisk]:
+    async def risk_map(
+        self, province: str | None = None, *, include_outlook: bool = False
+    ) -> list[CommuneRisk]:
         values = list(self.risks.values())
         if province:
             needle = province.strip().lower()
@@ -140,6 +142,8 @@ class MemoryRepository:
                 r for r in values
                 if (r.province or "").lower().find(needle) >= 0
             ]
+        if not include_outlook:
+            values = [r.model_copy(update={"daily_outlook": []}) for r in values]
         return sorted(values, key=lambda r: (-r.score, r.commune_code))
 
     async def get_commune_risk(self, code: str) -> CommuneRisk | None:

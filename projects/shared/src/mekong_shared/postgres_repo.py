@@ -554,9 +554,12 @@ class PostgresRepository:
                 ],
             )
 
-    async def risk_map(self, province: str | None = None) -> list[CommuneRisk]:
+    async def risk_map(
+        self, province: str | None = None, *, include_outlook: bool = False
+    ) -> list[CommuneRisk]:
+        columns = _RISK_MAP_COLUMNS + (", c.daily_outlook" if include_outlook else "")
         query = f"""
-            SELECT c.*, o.water_level_m AS station_level_m
+            SELECT {columns}, o.water_level_m AS station_level_m
             FROM communes c
             {_RISK_OBSERVATION_JOIN}
             WHERE c.current_risk_tier IS NOT NULL
@@ -940,6 +943,35 @@ def _commune_from_row(row: asyncpg.Record) -> Commune:
         distance_to_station_km=row["distance_to_station_km"],
         has_boundary=bool(row["has_boundary"]),
     )
+
+
+# Every communes column `_risk_from_row` reads, minus the heavy `daily_outlook`
+# JSONB (~5.5 MB across the basin), which only single-commune reads need.
+_RISK_MAP_COLUMNS = ", ".join(
+    f"c.{col}"
+    for col in (
+        "code",
+        "name_kh",
+        "name_en",
+        "province_en",
+        "latitude",
+        "longitude",
+        "current_risk_tier",
+        "risk_score",
+        "risk_reason",
+        "lead_time_hours",
+        "risk_drivers",
+        "risk_station_id",
+        "forecast_tier",
+        "forecast_lead_days",
+        "confidence_score",
+        "confidence_level",
+        "forecast_horizon_days",
+        "forecast_sources",
+        "risk_estimated",
+        "risk_updated_at",
+    )
+)
 
 
 def _risk_from_row(row: asyncpg.Record) -> CommuneRisk:

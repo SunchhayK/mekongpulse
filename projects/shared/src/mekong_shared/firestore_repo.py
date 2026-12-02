@@ -70,7 +70,9 @@ def _subscription_from_dict(data: dict[str, Any]) -> Subscription:
     )
 
 
-def _commune_risk_from_dict(code: str, data: dict[str, Any]) -> CommuneRisk:
+def _commune_risk_from_dict(
+    code: str, data: dict[str, Any], *, include_outlook: bool = True
+) -> CommuneRisk:
     return CommuneRisk(
         commune_code=code,
         commune_name_kh=data.get("name_kh", ""),
@@ -97,7 +99,9 @@ def _commune_risk_from_dict(code: str, data: dict[str, Any]) -> CommuneRisk:
         forecast_sources=list(data.get("forecast_sources") or []),
         daily_outlook=[
             DailyForecastPoint.model_validate(p) for p in (data.get("daily_outlook") or [])
-        ],
+        ]
+        if include_outlook
+        else [],
         estimated=bool(data.get("risk_estimated", False)),
         updated_at=data.get("risk_updated_at", datetime.now(timezone.utc)),
     )
@@ -330,12 +334,17 @@ class FirestoreRepository:
             pairs.append((self._col("communes").document(r.commune_code), payload))
         await self._batched(pairs, merge=True)
 
-    async def risk_map(self, province: str | None = None) -> list[CommuneRisk]:
+    async def risk_map(
+        self, province: str | None = None, *, include_outlook: bool = False
+    ) -> list[CommuneRisk]:
         query = self._col("communes").where(filter=self._fs.FieldFilter("has_risk", "==", True))
         if province:
             query = query.where(filter=self._fs.FieldFilter("province_en", "==", province.strip()))
         docs = await _run(lambda: list(query.stream()))
-        risks = [_commune_risk_from_dict(doc.id, doc.to_dict()) for doc in docs]
+        risks = [
+            _commune_risk_from_dict(doc.id, doc.to_dict(), include_outlook=include_outlook)
+            for doc in docs
+        ]
         risks.sort(key=lambda r: (-r.score, r.commune_code))
         return risks
 

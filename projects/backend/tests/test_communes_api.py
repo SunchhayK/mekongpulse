@@ -192,8 +192,13 @@ async def test_risk_map_and_assess_serialize_7day_and_confidence_fields(client, 
     assert row["confidence_level"] == "high"
     assert row["forecast_horizon_days"] == 7
     assert row["forecast_sources"] == ["glofas_v4", "weathernext_3"]
-    assert len(row["daily_outlook"]) == 1
-    assert row["daily_outlook"][0]["projected_level_m"] == 15.6
+    assert row["daily_outlook"] == []
+
+    full_rows = (await client.get("/api/v1/communes/risk-map?include_outlook=true")).json()
+    full = next(r for r in full_rows if r["commune_code"] == COMMUNE)
+    assert len(full["daily_outlook"]) == 1
+    assert full["daily_outlook"][0]["projected_level_m"] == 15.6
+    assert full["daily_outlook"][0]["lead_day"] == 1
 
     assess_body = (
         await client.post(f"/api/v1/communes/{COMMUNE}/assess", json={"crop_stage": "RIPENING"})
@@ -259,8 +264,12 @@ async def test_risk_map_and_assess_serialize_forecast_and_confidence_fields(clie
     assert match["confidence_level"] == "high"
     assert match["forecast_horizon_days"] == 7
     assert match["forecast_sources"] == ["glofas_v4", "weathernext_3"]
-    assert len(match["daily_outlook"]) == 1
-    assert match["daily_outlook"][0]["lead_day"] == 1
+    assert match["daily_outlook"] == []
+
+    full_rows = (await client.get("/api/v1/communes/risk-map?include_outlook=true")).json()
+    full = next(r for r in full_rows if r["commune_code"] == COMMUNE)
+    assert len(full["daily_outlook"]) == 1
+    assert full["daily_outlook"][0]["lead_day"] == 1
 
     assess = (
         await client.post(f"/api/v1/communes/{COMMUNE}/assess", json={"crop_stage": "RIPENING"})
