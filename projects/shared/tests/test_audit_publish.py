@@ -223,3 +223,94 @@ async def test_postgres_publish_takes_advisory_lock_then_reads_head_and_updates(
         assert "ORDER BY COALESCE(approved_at, published_at, created_at) DESC, id DESC" in sqls[1]
         assert sqls[2].startswith("UPDATE agent_runs SET") and "audio_uri=$21" in sqls[2]
         assert "gs://b/x.mp3" in conn.executed[2][1]
+
+
+# ---- N9/N11: targeted audio stamp + CAP identifier lookup -------------------
+
+
+def _published(run_id: str, cap_identifier: str | None = None, cap_xml: str | None = "<alert/>"):
+    return _pending(run_id).model_copy(
+        update={
+            "status": AgentRunStatus.PUBLISHED,
+            "cap_identifier": cap_identifier,
+            "cap_xml": cap_xml,
+            "draft_english": "kept",
+        }
+    )
+
+
+async def _check_audio_and_cap_lookup(repo) -> None:
+    sent = T0 + timedelta(minutes=5)
+    await repo.add_agent_run(_published("pub", "mekongpulse-080404-WARNING-pub"))
+    await repo.add_agent_run(_published("nocap", "cap-nocap", cap_xml=None))
+    await repo.add_agent_run(_pending("pend").model_copy(update={"cap_identifier": "cap-pend", "cap_xml": "<a/>"}))
+
+    await repo.mark_agent_run_audio_sent("pub", sent)
+    stamped = await repo.get_agent_run("pub")
+    assert stamped.audio_sent_at == sent
+    assert stamped.draft_english == "kept" and stamped.cap_xml == "<alert/>"
+
+    by_cap = await repo.get_agent_run_by_cap_identifier("mekongpulse-080404-WARNING-pub")
+    assert by_cap is not None and by_cap.id == "pub"
+    by_id = await repo.get_agent_run_by_cap_identifier("pub")
+    assert by_id is not None and by_id.id == "pub"
+    assert await repo.get_agent_run_by_cap_identifier("cap-nocap") is None
+    assert await repo.get_agent_run_by_cap_identifier("nocap") is None
+    assert await repo.get_agent_run_by_cap_identifier("cap-pend") is None
+    assert await repo.get_agent_run_by_cap_identifier("pend") is None
+    assert await repo.get_agent_run_by_cap_identifier("missing") is None
+
+
+async def test_memory_audio_stamp_and_cap_lookup():
+    await _check_audio_and_cap_lookup(MemoryRepository())
+
+
+async def test_firestore_audio_stamp_and_cap_lookup():
+    from test_firestore_repo import _make_repo
+
+    repo, client = _make_repo()
+    await _check_audio_and_cap_lookup(repo)
+    # Stamp is a field-level merge, never a whole-document rewrite.
+    assert client.store["agent_runs/pub"]["audio_sent_at"] == (T0 + timedelta(minutes=5)).isoformat()
+    assert client.store["agent_runs/pub"]["draft_english"] == "kept"
+
+
+async def test_firestore_audio_stamp_prefers_document_update():
+    from test_firestore_repo import _FakeDocRef, _make_repo
+
+    repo, _ = _make_repo()
+    calls: list[dict] = []
+
+    def update(self, payload):
+        calls.append(payload)
+        self.set(payload, merge=True)
+
+    _FakeDocRef.update = update  # type: ignore[attr-defined]
+    try:
+        await repo.add_agent_run(_published("pub"))
+        await repo.mark_agent_run_audio_sent("pub", T0)
+    finally:
+        del _FakeDocRef.update  # type: ignore[attr-defined]
+    assert calls == [{"audio_sent_at": T0.isoformat()}]
+
+
+async def test_postgres_audio_stamp_and_cap_lookup_sql():
+    from mekong_shared.postgres_repo import SCHEMA_SQL, PostgresRepository
+
+    conn = _FakeConn(None)
+    repo = PostgresRepository("postgresql://unused")
+    repo._pool = _FakePool(conn)  # type: ignore[attr-defined]
+
+    await repo.mark_agent_run_audio_sent("r1", T0)
+    sql, args = conn.executed[0]
+    assert sql == "UPDATE agent_runs SET audio_sent_at=$2 WHERE id=$1" and args == ("r1", T0)
+
+    assert await repo.get_agent_run_by_cap_identifier("cap-1") is None
+    sql, args = conn.executed[1]
+    assert sql.startswith("SELECT * FROM agent_runs WHERE status = $2 AND cap_xml IS NOT NULL")
+    assert "(cap_identifier = $1 OR id = $1) LIMIT 1" in sql
+    assert args == ("cap-1", AgentRunStatus.PUBLISHED.value)
+    assert (
+        "CREATE INDEX IF NOT EXISTS idx_agent_runs_cap_identifier ON agent_runs(cap_identifier);"
+        in SCHEMA_SQL
+    )

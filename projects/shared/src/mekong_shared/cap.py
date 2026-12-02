@@ -420,15 +420,19 @@ def build_cap_atom_feed(
     base_url: str,
     feed_url: str | None = None,
     updated_at: datetime | None = None,
+    web_base_url: str | None = None,
 ) -> str:
     """Atom 1.0 index of published CAP alerts, newest first.
 
     Only published runs carrying both `cap_xml` and `cap_identifier` are listed;
     each entry links to `{base_url}/api/v1/cap/{identifier}.xml` as
-    `application/cap+xml`. An empty `runs` still yields a valid feed.
+    `application/cap+xml`. An empty `runs` still yields a valid feed. The
+    feed-level `text/html` alternate link points at `web_base_url` (the public
+    web app) when given, else at `base_url`.
     """
     base = base_url.rstrip("/")
-    self_url = feed_url or f"{base}/api/v1/cap/feed.atom"
+    self_url = feed_url or f"{base}/api/v1/cap/feed.xml"
+    web_home = (web_base_url or base).rstrip("/")
     published = sorted(
         (
             r for r in runs
@@ -450,7 +454,7 @@ def build_cap_atom_feed(
     author = _atom(feed, "author")
     _atom(author, "name", "MekongPulse")
     _atom(feed, "link", attrs={"rel": "self", "type": "application/atom+xml", "href": self_url})
-    _atom(feed, "link", attrs={"rel": "alternate", "type": "text/html", "href": base})
+    _atom(feed, "link", attrs={"rel": "alternate", "type": "text/html", "href": web_home})
 
     for run in published:
         place = run.commune_name_en or run.commune_name_kh or run.commune_code

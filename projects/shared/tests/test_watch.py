@@ -258,3 +258,209 @@ async def test_cached_voice_note_probes_without_assess_or_polish(
     ref = await cached_voice_note(pipeline, COMMUNE)
     assert ref is not None and ref.uri == "local:y.mp3"
     assert seen == [{"code": COMMUNE, "stage": None, "synthesize": False}]
+
+
+# ---- N7: narration and voice prep run concurrently --------------------------
+
+
+async def test_watch_run_overlaps_narration_and_voice_prep(repo, make_pipeline, monkeypatch, tmp_path):
+    import asyncio
+
+    from mekong_shared.audio_store import LocalAudioStore
+    from mekong_shared.models import AudioRef
+
+    pipeline = await _synced(repo, make_pipeline)
+    pipeline.audio_store = LocalAudioStore(tmp_path / "audio", "http://testserver")
+    narration_started = asyncio.Event()
+    audio_started = asyncio.Event()
+
+    class WaitingLLM:
+        async def step(self, contents):
+            narration_started.set()
+            # Deadlocks (timeout) if voice prep only starts after narration ends.
+            await asyncio.wait_for(audio_started.wait(), timeout=2)
+            return StepResult(text="Review the draft.")
+
+    async def fake_prepare(commune_code, crop_stage=None, **kwargs):
+        audio_started.set()
+        await asyncio.wait_for(narration_started.wait(), timeout=2)
+        return AudioRef(uri="local:z.mp3", url="http://testserver/z.mp3")
+
+    monkeypatch.setattr(pipeline, "prepare_commune_audio", fake_prepare)
+    run = await run_watch(pipeline, COMMUNE, llm=WaitingLLM())
+    assert run.error is None and run.rationale == "Review the draft."
+    assert run.audio_uri == "local:z.mp3"
+
+
+async def test_watch_run_unexpected_narration_error_degrades_to_fallback(repo, make_pipeline):
+    pipeline = await _synced(repo, make_pipeline)
+
+    class BrokenLLM:
+        async def step(self, contents):
+            raise RuntimeError("boom")
+
+    run = await run_watch(pipeline, COMMUNE, llm=BrokenLLM())
+    assert run.status is AgentRunStatus.PENDING_APPROVAL
+    assert "unavailable" in run.rationale and run.error
+    assert run.tool_calls == []
+
+
+# ---- N2: shared publish_watch_run -------------------------------------------
+
+
+def _publisher(result=None, exc: BaseException | None = None):
+    posts: list[str] = []
+
+    async def publish(text: str) -> dict:
+        posts.append(text)
+        if exc is not None:
+            raise exc
+        return result if result is not None else {"status": "posted", "message_id": 42}
+
+    return publish, posts
+
+
+async def _pending_run(repo, make_pipeline):
+    pipeline = await _synced(repo, make_pipeline)
+    run = await run_watch(pipeline, COMMUNE, llm=_FailingLLM())
+    return pipeline, run
+
+
+async def test_publish_watch_run_posts_caps_and_chains(repo, make_pipeline):
+    from mekong_shared.audit import GENESIS_HASH
+    from mekong_shared.watch import publish_watch_run
+
+    pipeline, run = await _pending_run(repo, make_pipeline)
+    publish, posts = _publisher()
+
+    outcome = await publish_watch_run(
+        pipeline, run.id, approved_by="officer@x", publisher=publish, english_text="Edited EN"
+    )
+
+    assert outcome.ok and outcome.error is None and outcome.already_status is None
+    published = outcome.run
+    assert published.status is AgentRunStatus.PUBLISHED
+    assert len(posts) == 1 and "Edited EN" in posts[0]
+    assert published.published_message_id == 42 and published.published_text == posts[0]
+    assert published.approved_by == "officer@x" and published.approved_at is not None
+    assert published.cap_xml and published.cap_valid is True and published.cap_identifier
+    assert published.prev_audit_hash == GENESIS_HASH and published.audit_hash
+    assert published.evidence_hash == run.evidence_hash
+    assert (await repo.get_agent_run(run.id)).status is AgentRunStatus.PUBLISHED
+
+    again = await publish_watch_run(pipeline, run.id, approved_by="o", publisher=publish)
+    assert not again.ok and again.already_status == "published"
+    assert again.error == "run is already published" and len(posts) == 1
+
+
+async def test_publish_watch_run_not_found(repo, make_pipeline):
+    from mekong_shared.watch import publish_watch_run
+
+    pipeline = make_pipeline(repo)
+    publish, posts = _publisher()
+    outcome = await publish_watch_run(pipeline, "nope", approved_by="o", publisher=publish)
+    assert outcome == type(outcome)(ok=False, run=None, error="watch run not found")
+    assert posts == []
+
+
+async def test_publish_watch_run_lost_claim_reports_status(repo, make_pipeline, monkeypatch):
+    from mekong_shared.watch import publish_watch_run
+
+    pipeline, run = await _pending_run(repo, make_pipeline)
+
+    async def lost_claim(run_id):
+        await repo.update_agent_run(run.model_copy(update={"status": AgentRunStatus.PUBLISHING}))
+
+    monkeypatch.setattr(repo, "claim_agent_run_for_publish", lost_claim)
+    publish, posts = _publisher()
+    outcome = await publish_watch_run(pipeline, run.id, approved_by="o", publisher=publish)
+    assert not outcome.ok and outcome.already_status == "publishing" and posts == []
+
+
+async def test_publish_watch_run_failure_marks_failed_and_calls_hook(repo, make_pipeline):
+    from mekong_shared.watch import publish_watch_run
+
+    pipeline, run = await _pending_run(repo, make_pipeline)
+    failures: list[tuple[str, str]] = []
+    for publish, expected in (
+        (_publisher({"status": "error", "detail": "chat not found"})[0], "chat not found"),
+        (_publisher(exc=RuntimeError("network down"))[0], "network down"),
+    ):
+        await repo.update_agent_run(run)  # back to pending
+        outcome = await publish_watch_run(
+            pipeline,
+            run.id,
+            approved_by="o",
+            publisher=publish,
+            on_publish_failed=lambda r, d: failures.append((r.id, d)),
+        )
+        assert not outcome.ok and expected in outcome.error
+        assert outcome.run.status is AgentRunStatus.FAILED
+        stored = await repo.get_agent_run(run.id)
+        assert stored.status is AgentRunStatus.FAILED and expected in stored.error
+        assert stored.cap_xml is None and stored.audit_hash is None
+    assert [d for _, d in failures] == ["chat not found", "network down"]
+
+
+async def test_publish_watch_run_pins_cap_to_approved_tier(repo, make_pipeline, caplog):
+    from mekong_shared.models import RiskTier
+    from mekong_shared.watch import publish_watch_run
+
+    pipeline, run = await _pending_run(repo, make_pipeline)
+    stored = await repo.get_commune_risk(COMMUNE)
+    drifted = next(t for t in RiskTier if t != run.current_tier)
+    await repo.save_commune_risks([stored.model_copy(update={"tier": drifted})])
+
+    with caplog.at_level("INFO", logger="mekongpulse.watch"):
+        outcome = await publish_watch_run(
+            pipeline, run.id, approved_by="o", publisher=_publisher()[0]
+        )
+    assert outcome.ok and "WATCH_CAP_TIER_DRIFT" in caplog.text
+    assert run.current_tier.value in outcome.run.cap_identifier
+    assert drifted.value not in outcome.run.cap_identifier
+
+
+async def test_publish_watch_run_rejects_empty_khmer(repo, make_pipeline):
+    from mekong_shared.watch import publish_watch_run
+
+    pipeline, run = await _pending_run(repo, make_pipeline)
+    await repo.update_agent_run(run.model_copy(update={"draft_khmer": "   "}))
+    publish, posts = _publisher()
+    outcome = await publish_watch_run(pipeline, run.id, approved_by="o", publisher=publish)
+    assert not outcome.ok and outcome.error == "the Khmer draft is empty" and posts == []
+    assert (await repo.get_agent_run(run.id)).status is AgentRunStatus.PENDING_APPROVAL
+
+
+# ---- shared voice follow-up resolution --------------------------------------
+
+
+async def test_resolve_watch_audio_prefers_uri_then_https_url_then_cache(
+    repo, make_pipeline, monkeypatch, tmp_path
+):
+    from mekong_shared.audio_store import LocalAudioStore
+    from mekong_shared.watch import resolve_watch_audio
+
+    pipeline, run = await _pending_run(repo, make_pipeline)
+    store = LocalAudioStore(tmp_path / "audio", "http://testserver")
+    pipeline.audio_store = store
+    ref = await store.put("voice/a.mp3", b"ID3-bytes")
+
+    assert await resolve_watch_audio(pipeline, run.model_copy(update={"audio_uri": ref.uri})) == b"ID3-bytes"
+    https = run.model_copy(update={"audio_url": "https://cdn.test/a.mp3"})
+    assert await resolve_watch_audio(pipeline, https) == "https://cdn.test/a.mp3"
+
+    async def fake_prepare(commune_code, crop_stage=None, **kwargs):
+        assert kwargs == {"synthesize": False}
+        return ref
+
+    monkeypatch.setattr(pipeline, "prepare_commune_audio", fake_prepare)
+    plain = run.model_copy(update={"audio_url": "http://insecure/a.mp3", "audio_uri": None})
+    assert await resolve_watch_audio(pipeline, plain) == b"ID3-bytes"
+
+    async def miss(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(pipeline, "prepare_commune_audio", miss)
+    assert await resolve_watch_audio(pipeline, plain) is None
+    pipeline.audio_store = None
+    assert await resolve_watch_audio(pipeline, plain) is None

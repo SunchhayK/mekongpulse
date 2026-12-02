@@ -224,6 +224,7 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audit_hash text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_url text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_uri TEXT;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_sent_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_agent_runs_cap_identifier ON agent_runs(cap_identifier);
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS planting_date date;
 ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_type text;
 ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_stage text;
@@ -852,6 +853,26 @@ class PostgresRepository:
                 run_id,
                 AgentRunStatus.PUBLISHING.value,
                 AgentRunStatus.PENDING_APPROVAL.value,
+            )
+        return _agent_run_from_row(row) if row else None
+
+    async def mark_agent_run_audio_sent(self, run_id: str, sent_at: datetime) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_runs SET audio_sent_at=$2 WHERE id=$1", run_id, sent_at
+            )
+
+    async def get_agent_run_by_cap_identifier(self, identifier: str) -> AgentRun | None:
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT * FROM agent_runs
+                WHERE status = $2 AND cap_xml IS NOT NULL
+                  AND (cap_identifier = $1 OR id = $1)
+                LIMIT 1
+                """,
+                identifier,
+                AgentRunStatus.PUBLISHED.value,
             )
         return _agent_run_from_row(row) if row else None
 

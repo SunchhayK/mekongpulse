@@ -314,6 +314,21 @@ class MemoryRepository:
         self.agent_runs[run_id] = claimed
         return claimed
 
+    async def mark_agent_run_audio_sent(self, run_id: str, sent_at: datetime) -> None:
+        run = self.agent_runs.get(run_id)
+        if run is not None:
+            self.agent_runs[run_id] = run.model_copy(update={"audio_sent_at": sent_at})
+
+    async def get_agent_run_by_cap_identifier(self, identifier: str) -> AgentRun | None:
+        for run in self.agent_runs.values():
+            if (
+                run.status == AgentRunStatus.PUBLISHED
+                and run.cap_xml
+                and identifier in (run.cap_identifier, run.id)
+            ):
+                return run
+        return None
+
     async def get_agent_run(self, run_id: str) -> AgentRun | None:
         return self.agent_runs.get(run_id)
 

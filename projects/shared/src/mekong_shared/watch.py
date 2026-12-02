@@ -3,19 +3,31 @@
 A run never publishes. It produces a bilingual status draft plus the agent's
 tool trace and rationale; an officer approves or rejects it in the console or
 in Telegram. The deterministic draft is the source of truth, so a provider
-outage still leaves an actionable approval task.
+outage still leaves an actionable approval task. `publish_watch_run` is the one
+approval path (web console and Telegram): atomic claim, channel post, frozen-
+tier CAP 1.2 export and hash-chained audit record.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from .adk_agent import AdvisorCall, AdvisorUnavailable, StepLLM, answer_detailed
-from .adk_tools import AdvisorToolContext, AdvisorTools
-from .audit import compute_evidence_hash
+from .adk_tools import (
+    TELEGRAM_MESSAGE_LIMIT,
+    AdvisorToolContext,
+    AdvisorTools,
+    ChannelPublisher,
+)
+from .agronomy import AgriDecisionEngine
+from .audit import build_approval_audit, compute_evidence_hash
+from .bulletin import format_bilingual_broadcast
+from .cap import build_cap_alert_xml, validate_cap_xml
 from .logging_utils import log_event
 from .models import AgentRun, AgentRunStatus, AudioRef, Commune, CommuneRisk, RiskTier
 from .pipeline import AssessmentUnavailable, CommuneNotFound, Pipeline
@@ -121,27 +133,33 @@ async def run_watch(
     if not str(draft.get("khmer") or "").strip():
         raise AssessmentUnavailable(f"could not build a draft for commune {commune_code}")
 
-    rationale = ""
-    calls: list[AdvisorCall] = []
-    error: str | None = None
-    try:
-        outcome = await answer_detailed(
-            tools,
-            [],
-            _watch_prompt(commune, risk, draft, previous_tier, trigger),
-            pipeline.settings,
-            llm=llm,
-            # The prompt already carries the stored risk row and deterministic
-            # draft, and the rationale is never published: no reply guard here.
-            guard=False,
-        )
-        rationale = outcome.text
-        calls = outcome.calls
-    except AdvisorUnavailable as exc:
-        # Keep the deterministic draft reviewable even when the provider is down.
-        error = str(exc)[:500]
-        rationale = "Agent narration unavailable; review the deterministic draft below."
-        log_event(log, "WATCH_AGENT_UNAVAILABLE", commune=commune_code, error=error)
+    async def narrate() -> tuple[str, list[AdvisorCall], str | None]:
+        try:
+            outcome = await answer_detailed(
+                tools,
+                [],
+                _watch_prompt(commune, risk, draft, previous_tier, trigger),
+                pipeline.settings,
+                llm=llm,
+                # The prompt already carries the stored risk row and deterministic
+                # draft, and the rationale is never published: no reply guard here.
+                guard=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - the deterministic draft stays reviewable
+            detail = str(exc) if isinstance(exc, AdvisorUnavailable) else type(exc).__name__
+            error = detail[:500]
+            log_event(log, "WATCH_AGENT_UNAVAILABLE", commune=commune_code, error=error)
+            return (
+                "Agent narration unavailable; review the deterministic draft below.",
+                [],
+                error,
+            )
+        return outcome.text, outcome.calls, None
+
+    # Narration (Gemini) and voice prep (TTS) are independent: run them together.
+    (rationale, calls, error), audio = await asyncio.gather(
+        narrate(), _prepare_voice_note(pipeline, commune_code)
+    )
 
     tool_calls = [
         {"name": call.name, "status": call.status, "summary": call.summary}
@@ -153,7 +171,6 @@ async def run_watch(
     evidence_hash = compute_evidence_hash(
         commune_code, risk, station=station, tool_calls=tool_calls
     )
-    audio = await _prepare_voice_note(pipeline, commune_code)
 
     run = AgentRun(
         id=uuid4().hex,
@@ -186,3 +203,240 @@ async def run_watch(
         agent_ok=error is None,
     )
     return run
+
+
+# ---- approval / publish -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WatchPublishOutcome:
+    """Result of `publish_watch_run`; callers map it to HTTP or Telegram replies."""
+
+    ok: bool
+    run: AgentRun | None
+    error: str | None = None
+    already_status: str | None = None
+
+
+async def resolve_watch_audio(
+    pipeline: Pipeline, run: AgentRun, *, timeout: float = 2.0
+) -> bytes | str | None:
+    """Voice-note payload with zero LLM calls: stored URI, public URL, then cache probe.
+
+    Returns audio bytes, an ``https://`` URL Telegram can fetch, or None.
+    """
+    store = pipeline.audio_store
+    if run.audio_uri and store is not None:
+        return await store.get(run.audio_uri)
+    if run.audio_url and run.audio_url.startswith("https://"):
+        return run.audio_url
+    ref = await cached_voice_note(pipeline, run.commune_code, timeout=timeout)
+    if ref is not None and store is not None:
+        return await store.get(ref.uri)
+    return None
+
+
+async def _frozen_risk(
+    pipeline: Pipeline, run: AgentRun, commune: Commune | None, now: datetime
+) -> CommuneRisk | None:
+    """Stored risk pinned to the tier the officer approved (`run.current_tier`).
+
+    The risk table can move between draft and approval; the CAP severity must
+    match the approved Khmer text, so drift is logged and overridden. A missing
+    row (e.g. table cleared) yields a minimal record so CAP still emits.
+    """
+    risk = await pipeline.repo.get_commune_risk(run.commune_code)
+    if risk is None:
+        if commune is None:
+            return None
+        return CommuneRisk(
+            commune_code=commune.code,
+            commune_name_kh=commune.name_kh,
+            commune_name_en=commune.name_en,
+            province=commune.province_en,
+            tier=run.current_tier,
+            score=0,
+            updated_at=now,
+        )
+    if risk.tier != run.current_tier:
+        log_event(
+            log,
+            "WATCH_CAP_TIER_DRIFT",
+            run_id=run.id,
+            commune=run.commune_code,
+            approved_tier=run.current_tier.value,
+            stored_tier=risk.tier.value,
+        )
+        risk = risk.model_copy(update={"tier": run.current_tier})
+    return risk
+
+
+async def _build_cap(
+    pipeline: Pipeline,
+    run: AgentRun,
+    commune: Commune | None,
+    risk: CommuneRisk | None,
+    khmer: str,
+    english: str,
+    approved_by: str,
+    now: datetime,
+) -> tuple[str | None, bool | None, str | None]:
+    """CAP 1.2 XML for an approved run; (None, None, None) when it cannot be built."""
+    if commune is None or risk is None:
+        return None, None, None
+    try:
+        directives = AgriDecisionEngine().evaluate(
+            risk.tier,
+            None,
+            lead_time_hours=risk.lead_time_hours,
+            forecast_tier=risk.forecast_tier,
+            forecast_lead_days=risk.forecast_lead_days,
+        )
+        xml = build_cap_alert_xml(
+            commune,
+            risk,
+            directives,
+            khmer,
+            english or None,
+            audio_url=run.audio_url,
+            approved_by=approved_by,
+            sent_at=now,
+        )
+    except Exception as exc:  # noqa: BLE001 - CAP export never blocks a published post
+        log_event(log, "WATCH_CAP_BUILD_FAILED", run_id=run.id, error=str(exc)[:200])
+        return None, None, None
+    result = validate_cap_xml(xml)
+    return xml, result.valid, result.identifier
+
+
+def _publish_error(result: object) -> str | None:
+    if isinstance(result, dict) and result.get("status") != "error" and "error" not in result:
+        return None
+    payload = result if isinstance(result, dict) else {}
+    return str(payload.get("detail") or payload.get("error") or "Telegram rejected the post")
+
+
+async def publish_watch_run(
+    pipeline: Pipeline,
+    run_id: str,
+    *,
+    approved_by: str,
+    publisher: ChannelPublisher,
+    khmer_text: str | None = None,
+    english_text: str | None = None,
+    on_publish_failed: Callable[[AgentRun, str], None] | None = None,
+) -> WatchPublishOutcome:
+    """Approve one pending run: claim, post, CAP export, audited persist.
+
+    The `PENDING_APPROVAL -> PUBLISHING` claim is an atomic compare-and-swap,
+    so concurrent approvals (console + Telegram) can never double-post. The
+    audit-chain head is read and the new link persisted under one lock.
+    """
+    repo = pipeline.repo
+    run = await repo.get_agent_run(run_id)
+    if run is None:
+        return WatchPublishOutcome(ok=False, run=None, error="watch run not found")
+    if run.status is not AgentRunStatus.PENDING_APPROVAL:
+        status = run.status.value
+        return WatchPublishOutcome(
+            ok=False, run=run, already_status=status, error=f"run is already {status}"
+        )
+
+    khmer = (khmer_text or run.draft_khmer).strip()
+    english = (english_text or run.draft_english or "").strip()
+    if not khmer:
+        return WatchPublishOutcome(ok=False, run=run, error="the Khmer draft is empty")
+    text = format_bilingual_broadcast(khmer, english or None, limit=TELEGRAM_MESSAGE_LIMIT)
+
+    claimed = await repo.claim_agent_run_for_publish(run_id)
+    if claimed is None:
+        latest = await repo.get_agent_run(run_id)
+        status = latest.status.value if latest else "claimed"
+        return WatchPublishOutcome(
+            ok=False, run=latest, already_status=status, error=f"run is already {status}"
+        )
+
+    try:
+        result = await publisher(text)
+    except Exception as exc:  # noqa: BLE001 - a failed post is recorded, not raised
+        result = {"status": "error", "detail": str(exc)[:200]}
+    detail = _publish_error(result)
+    if detail is not None:
+        failed = claimed.model_copy(
+            update={
+                "status": AgentRunStatus.FAILED,
+                "approved_by": approved_by,
+                "error": detail[:500],
+            }
+        )
+        await repo.update_agent_run(failed)
+        if on_publish_failed is not None:
+            on_publish_failed(claimed, detail[:200])
+        log_event(log, "WATCH_PUBLISH_FAILED", run_id=claimed.id, error=detail[:200])
+        return WatchPublishOutcome(ok=False, run=failed, error=detail)
+
+    now = datetime.now(timezone.utc)
+    # The post is live: lookup failures may only drop the CAP export, never the record.
+    commune: Commune | None = None
+    risk: CommuneRisk | None = None
+    try:
+        commune = pipeline.gazetteer.get(claimed.commune_code) or await repo.get_commune(
+            claimed.commune_code
+        )
+        risk = await _frozen_risk(pipeline, claimed, commune, now)
+    except Exception as exc:  # noqa: BLE001
+        log_event(log, "WATCH_CAP_BUILD_FAILED", run_id=claimed.id, error=str(exc)[:200])
+    cap_xml, cap_valid, cap_identifier = await _build_cap(
+        pipeline, claimed, commune, risk, khmer, english, approved_by, now
+    )
+    evidence_hash = claimed.evidence_hash or compute_evidence_hash(
+        claimed.commune_code, risk, tool_calls=claimed.tool_calls
+    )
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+
+    def finalize(prev_hash: str) -> AgentRun:
+        # Stamped under the audit lock so chain order (approved_at, id) == link order.
+        approved_at = max(now, datetime.now(timezone.utc))
+        audit = build_approval_audit(
+            run_id=claimed.id,
+            commune_code=claimed.commune_code,
+            tier=claimed.current_tier.value,
+            approved_by=approved_by,
+            approved_at=approved_at,
+            draft_khmer=khmer,
+            evidence_hash=evidence_hash,
+            prev_hash=prev_hash,
+            cap_xml=cap_xml,
+        )
+        return claimed.model_copy(
+            update={
+                "status": AgentRunStatus.PUBLISHED,
+                "draft_khmer": khmer,
+                "draft_english": english or None,
+                "approved_at": approved_at,
+                "approved_by": approved_by,
+                "published_at": approved_at,
+                "published_message_id": message_id,
+                "published_text": text,
+                "error": None,
+                "cap_xml": cap_xml,
+                "cap_valid": cap_valid,
+                "cap_identifier": cap_identifier,
+                "evidence_hash": evidence_hash,
+                "prev_audit_hash": prev_hash,
+                "audit_hash": audit.record_hash,
+            }
+        )
+
+    published = await repo.publish_agent_run_audited(claimed, finalize)
+    log_event(
+        log,
+        "WATCH_RUN_PUBLISHED",
+        run_id=claimed.id,
+        commune=claimed.commune_code,
+        approved_by=approved_by,
+        message_id=published.published_message_id,
+        cap_valid=cap_valid,
+        audit_hash=(published.audit_hash or "")[:12],
+    )
+    return WatchPublishOutcome(ok=True, run=published)

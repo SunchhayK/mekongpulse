@@ -630,6 +630,41 @@ class FirestoreRepository:
         head = max(chained, key=lambda r: (r.approved_at or r.published_at or r.created_at, r.id))
         return head.audit_hash
 
+    async def mark_agent_run_audio_sent(self, run_id: str, sent_at: datetime) -> None:
+        ref = self._col("agent_runs").document(run_id)
+        payload = {"audio_sent_at": sent_at.isoformat()}
+        update = getattr(ref, "update", None)
+        if update is not None:
+            await _run(update, payload)
+        else:
+            await _run(ref.set, payload, merge=True)
+
+    async def get_agent_run_by_cap_identifier(self, identifier: str) -> AgentRun | None:
+        def _published(data: dict | None) -> AgentRun | None:
+            if not data or data.get("status") != AgentRunStatus.PUBLISHED.value:
+                return None
+            if not data.get("cap_xml"):
+                return None
+            return AgentRun.model_validate(data)
+
+        # Run ids are document ids: O(1) before falling back to a field query.
+        doc = await _run(self._col("agent_runs").document(identifier).get)
+        if getattr(doc, "exists", False):
+            run = _published(doc.to_dict())
+            if run is not None:
+                return run
+        query = (
+            self._col("agent_runs")
+            .where(filter=self._fs.FieldFilter("cap_identifier", "==", identifier))
+            .limit(1)
+        )
+        docs = await _run(lambda: list(query.stream()))
+        for d in docs:
+            run = _published(d.to_dict())
+            if run is not None:
+                return run
+        return None
+
     async def get_agent_run(self, run_id: str) -> AgentRun | None:
         doc = await _run(self._col("agent_runs").document(run_id).get)
         if not getattr(doc, "exists", False):

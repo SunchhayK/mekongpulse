@@ -320,7 +320,7 @@ def test_atom_feed_lists_published_cap_runs_newest_first():
 
     assert root.tag == "{http://www.w3.org/2005/Atom}feed"
     assert xml.startswith("<?xml") and 'xmlns="http://www.w3.org/2005/Atom"' in xml
-    assert root.findtext("a:id", namespaces=ATOM) == "https://api.example.test/api/v1/cap/feed.atom"
+    assert root.findtext("a:id", namespaces=ATOM) == "https://api.example.test/api/v1/cap/feed.xml"
     assert root.findtext("a:updated", namespaces=ATOM) == "2026-11-30T05:00:00Z"
     assert root.findtext("a:author/a:name", namespaces=ATOM) == "MekongPulse"
 
@@ -339,6 +339,23 @@ def test_atom_feed_lists_published_cap_runs_newest_first():
     assert link.get("href") == (
         "https://api.example.test/api/v1/cap/mekongpulse-081001-DANGER-r2.xml"
     )
+
+
+def test_atom_feed_html_alternate_uses_web_base_url():
+    from mekong_shared.cap import build_cap_atom_feed
+
+    def html_alternate(xml: str) -> str:
+        root = ET.fromstring(xml.encode("utf-8"))
+        return next(
+            link.get("href")
+            for link in root.findall("a:link", namespaces=ATOM)
+            if link.get("rel") == "alternate" and link.get("type") == "text/html"
+        )
+
+    api = "https://api.example.test/"
+    assert html_alternate(build_cap_atom_feed([], base_url=api)) == "https://api.example.test"
+    xml = build_cap_atom_feed([], base_url=api, web_base_url="https://web.example.test/")
+    assert html_alternate(xml) == "https://web.example.test"
 
 
 def test_atom_feed_empty_is_valid_and_honours_overrides():
