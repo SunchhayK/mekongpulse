@@ -402,6 +402,34 @@ async def test_publish_watch_run_failure_marks_failed_and_calls_hook(repo, make_
     assert [d for _, d in failures] == ["chat not found", "network down"]
 
 
+async def test_publish_watch_run_audit_persist_failure_is_not_stuck_publishing(
+    repo, make_pipeline, monkeypatch, caplog
+):
+    from mekong_shared.watch import publish_watch_run
+
+    pipeline, run = await _pending_run(repo, make_pipeline)
+
+    async def broken_audit(claimed, finalize):
+        raise RuntimeError("audit lock lost")
+
+    monkeypatch.setattr(repo, "publish_agent_run_audited", broken_audit)
+    publish, posts = _publisher()
+    caplog.set_level("INFO")
+    outcome = await publish_watch_run(pipeline, run.id, approved_by="o@x", publisher=publish)
+
+    assert outcome.ok and len(posts) == 1
+    assert outcome.run.status is AgentRunStatus.PUBLISHED
+    stored = await repo.get_agent_run(run.id)
+    assert stored.status is AgentRunStatus.PUBLISHED
+    assert stored.published_message_id == 42 and stored.published_text == posts[0]
+    assert stored.approved_by == "o@x" and stored.published_at is not None
+    assert stored.error.startswith("audit_persist_failed: audit lock lost")
+    assert "WATCH_AUDIT_PERSIST_FAILED" in caplog.text
+
+    again = await publish_watch_run(pipeline, run.id, approved_by="o", publisher=publish)
+    assert not again.ok and again.already_status == "published" and len(posts) == 1
+
+
 async def test_publish_watch_run_pins_cap_to_approved_tier(repo, make_pipeline, caplog):
     from mekong_shared.models import RiskTier
     from mekong_shared.watch import publish_watch_run

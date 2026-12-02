@@ -467,7 +467,7 @@ async def test_polish_timeout_is_negatively_cached(caplog):
 async def test_polish_negative_cache_sentinel_shape_and_default_timeout():
     store = InMemoryStateStore()
     builder = BulletinBuilder(_FakeText(exc=RuntimeError("boom")), state_store=store)
-    assert builder.polish_timeout_seconds == 4.0
+    assert builder.polish_timeout_seconds == 8.0
     seen: list[tuple[str, dict, int | None]] = []
     original = store.set_json
 
@@ -536,3 +536,131 @@ async def test_polish_success_cache_keeps_six_hour_ttl():
     value, ttl = seen[0]
     assert "khmer" in value and "use_template" not in value
     assert ttl == POLISH_CACHE_TTL_SECONDS
+
+
+# ---- R6-1: polish modes, structured Gemini config, success logging -------
+
+
+class _JsonModeFakeText(_FakeText):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.json_modes: list[bool] = []
+
+    async def generate(self, prompt: str, *, json_mode: bool = False) -> str:
+        self.json_modes.append(json_mode)
+        return await super().generate(prompt)
+
+
+async def test_polish_auto_requests_json_mode_and_logs_ok(caplog):
+    pkh, pen = _good_polish()
+    fake = _JsonModeFakeText(_json(pkh, pen))
+    with caplog.at_level(logging.INFO, logger="mekongpulse.bulletin"):
+        kh, _ = await _build(fake)
+    assert _KH_EXTRA in kh and fake.json_modes == [True]
+    assert re.search(r"BULLETIN_POLISH_OK commune=\S+ tier=WARNING elapsed_ms=\d+", caplog.text)
+    assert "BULLETIN_POLISH_FALLBACK" not in caplog.text
+
+
+async def test_polish_cache_only_serves_warm_cache_and_never_calls_llm_when_cold():
+    store = InMemoryStateStore()
+    pkh, pen = _good_polish()
+    fake = _FakeText(_json(pkh, pen))
+    builder = BulletinBuilder(fake, state_store=store)
+
+    cold = await builder.build(*_inputs(), generated_at=_FIXED_AT, polish_mode="cache_only")
+    assert cold == _templates() and fake.prompts == []
+
+    warm_source = await builder.build(*_inputs(), generated_at=_FIXED_AT)  # auto warms cache
+    assert len(fake.prompts) == 1
+
+    warm = await builder.build(*_inputs(), generated_at=_FIXED_AT, polish_mode="cache_only")
+    assert warm == warm_source and _KH_EXTRA in warm[0]
+    # Even force_polish never reaches Gemini in cache_only mode.
+    forced = await builder.build(
+        *_inputs(), force_polish=True, generated_at=_FIXED_AT, polish_mode="cache_only"
+    )
+    assert forced == warm_source and len(fake.prompts) == 1
+
+
+async def test_polish_off_skips_cache_and_llm():
+    store = InMemoryStateStore()
+    pkh, pen = _good_polish()
+    fake = _FakeText(_json(pkh, pen))
+    builder = BulletinBuilder(fake, state_store=store)
+    await builder.build(*_inputs(), generated_at=_FIXED_AT)  # warm the cache
+    assert len(fake.prompts) == 1
+
+    reads: list[str] = []
+    original = store.get_json
+
+    async def _spy(key):
+        reads.append(key)
+        return await original(key)
+
+    store.get_json = _spy  # type: ignore[method-assign]
+    out = await builder.build(
+        *_inputs(), force_polish=True, generated_at=_FIXED_AT, polish_mode="off"
+    )
+    assert out == _templates() and reads == [] and len(fake.prompts) == 1
+
+
+def _text_client_settings(tmp_path):
+    from mekong_shared.config import Settings
+
+    return Settings(
+        _env_file=None,
+        environment="development",
+        data_dir=tmp_path,
+        audio_dir=tmp_path / "audio",
+        gemini_api_key="test-key",
+        use_vertex_ai=False,
+        gemini_text_model="unit-polish-model",
+        gemini_fallback_models="",
+    )
+
+
+async def test_gemini_text_client_json_mode_sends_fast_structured_config(tmp_path):
+    from types import SimpleNamespace
+
+    from google.genai import types
+
+    seen: list[dict] = []
+
+    class _Models:
+        def generate_content(self, *, model, contents, config=None):
+            seen.append({"model": model, "config": config})
+            return SimpleNamespace(text='{"khmer": "ក", "english": "a"}')
+
+    client = GeminiTextClient(
+        _text_client_settings(tmp_path), client=SimpleNamespace(models=_Models())
+    )
+    assert await client.generate("p", json_mode=True) == '{"khmer": "ក", "english": "a"}'
+    config = seen[0]["config"]
+    assert isinstance(config, types.GenerateContentConfig)
+    assert config.response_mime_type == "application/json"
+    assert config.max_output_tokens == 1536 and config.temperature == 0.2
+    assert config.thinking_config.thinking_budget == 0
+
+    await client.generate("p")
+    assert seen[1]["config"].response_mime_type is None
+
+
+async def test_gemini_text_client_retries_without_rejected_thinking_config(tmp_path):
+    from types import SimpleNamespace
+
+    configs: list = []
+
+    class _Models:
+        def generate_content(self, *, model, contents, config=None):
+            configs.append(config)
+            if config.thinking_config is not None:
+                raise RuntimeError("400 INVALID_ARGUMENT: thinking_budget 0 is not supported")
+            return SimpleNamespace(text="ok")
+
+    client = GeminiTextClient(
+        _text_client_settings(tmp_path), client=SimpleNamespace(models=_Models())
+    )
+    assert await client.generate("p", json_mode=True) == "ok"
+    assert len(configs) == 2
+    assert configs[1].thinking_config is None
+    assert configs[1].response_mime_type == "application/json"

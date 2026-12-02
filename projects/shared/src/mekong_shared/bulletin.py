@@ -11,10 +11,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import html
+import inspect
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from .cache import StateStore
 from .config import Settings
@@ -443,7 +446,7 @@ class GeminiTextClient:
             self._client = create_genai_client(self._settings)
         return self._client
 
-    async def generate(self, prompt: str) -> str:
+    async def generate(self, prompt: str, *, json_mode: bool = False) -> str:
         client = self._get_client()
         rotator = rotator_for(
             self._settings.gemini_model_chain,
@@ -452,11 +455,7 @@ class GeminiTextClient:
         last_error: BaseException | None = None
         for model in await rotator.ordered_async():
             try:
-                response = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model,
-                    contents=prompt,
-                )
+                response = await self._generate_once(client, model, prompt, json_mode)
             except Exception as exc:  # noqa: BLE001 - provider failure, rotate
                 if not rotator.should_rotate(exc):
                     raise
@@ -473,6 +472,66 @@ class GeminiTextClient:
         if last_error is not None:
             raise last_error
         raise RuntimeError("No Gemini model configured")
+
+    async def _generate_once(self, client, model: str, prompt: str, json_mode: bool):
+        config = _generation_config(json_mode, thinking=True)
+        try:
+            return await self._call(client, model, prompt, config)
+        except Exception as exc:  # retry once without thinking_config
+            if not (_has_thinking(config) and _is_invalid_argument(exc)):
+                raise
+            log.warning(
+                "Bulletin model %s rejected thinking_budget=0 (%s); retrying without it",
+                model,
+                type(exc).__name__,
+            )
+            return await self._call(
+                client, model, prompt, _generation_config(json_mode, thinking=False)
+            )
+
+    @staticmethod
+    async def _call(client, model: str, prompt: str, config):
+        kwargs = {"model": model, "contents": prompt}
+        if config is not None and _accepts_kwarg(client.models.generate_content, "config"):
+            kwargs["config"] = config
+        return await asyncio.to_thread(client.models.generate_content, **kwargs)
+
+
+def _generation_config(json_mode: bool, *, thinking: bool):
+    """Low-latency polish config; None when google.genai.types is unavailable."""
+    try:
+        from google.genai import types
+    except Exception:  # noqa: BLE001 - SDK missing in minimal/test envs
+        return None
+    kwargs: dict = {"temperature": 0.2, "max_output_tokens": 1536}
+    if json_mode:
+        kwargs["response_mime_type"] = "application/json"
+    thinking_cls = getattr(types, "ThinkingConfig", None)
+    if thinking and thinking_cls is not None:
+        kwargs["thinking_config"] = thinking_cls(thinking_budget=0)
+    return types.GenerateContentConfig(**kwargs)
+
+
+def _has_thinking(config) -> bool:
+    return config is not None and getattr(config, "thinking_config", None) is not None
+
+
+def _is_invalid_argument(exc: BaseException) -> bool:
+    if getattr(exc, "code", None) == 400:
+        return True
+    text = f"{getattr(exc, 'status', '')} {exc}".upper()
+    return "INVALID_ARGUMENT" in text or ("400" in text and "THINKING" in text)
+
+
+def _accepts_kwarg(fn, name: str) -> bool:
+    """True when ``fn`` takes ``name`` as a keyword (keeps simple test fakes working)."""
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return True  # uninspectable (e.g. C/extension callables): assume the real SDK
+    return name in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
 
 
 # ---- Gemini polish guards (pure, deterministic) ---------------------------
@@ -855,7 +914,8 @@ class BulletinBuilder:
         lines.append("សូមបងប្អូនរក្សាសុវត្ថិភាព និងតាមដានសារបន្ទាប់។")
         return sanitize_khmer_tts("\n".join(lines))
 
-    polish_timeout_seconds: float = 4.0
+    # thinking_budget=0 + JSON mode typically completes in 1-2.5s; 8s covers cold Vertex calls.
+    polish_timeout_seconds: float = 8.0
 
     async def build(
         self,
@@ -868,12 +928,17 @@ class BulletinBuilder:
         force_polish: bool = False,
         web_base_url: str | None = None,
         generated_at: datetime | None = None,
+        polish_mode: Literal["auto", "cache_only", "off"] = "auto",
     ) -> tuple[str, str]:
         """Return Markdown (khmer, english) written bulletins.
 
         The deterministic templates are always built first and returned unless a
         Gemini rewrite passes every grounding/purity guard. Polishing only runs
         with a text client, for WARNING+ tiers or when ``force_polish`` is set.
+
+        ``polish_mode``: ``"auto"`` checks the cache then calls Gemini;
+        ``"cache_only"`` serves a warm cached rewrite but never calls Gemini;
+        ``"off"`` returns the templates without touching cache or Gemini.
         """
         template_kh, template_en = self.build_templates(
             commune,
@@ -884,7 +949,7 @@ class BulletinBuilder:
             web_base_url=web_base_url,
             generated_at=generated_at,
         )
-        if self._text is None:
+        if self._text is None or polish_mode == "off":
             return template_kh, template_en
         if not force_polish and risk.tier.severity < RiskTier.WARNING.severity:
             return template_kh, template_en
@@ -897,18 +962,25 @@ class BulletinBuilder:
         )
 
         polished: tuple[str, str] | None = None
-        if not force_polish:
+        if not force_polish or polish_mode == "cache_only":
             cached = await self._cached_polish(cache_key)
             if cached == _USE_TEMPLATE:
                 return template_kh, template_en
             polished = cached
+        if polished is None and polish_mode == "cache_only":
+            return template_kh, template_en
         if polished is None:
             reason: str | None = None
+            started = time.monotonic()
+            prompt = _polish_prompt(body_kh, body_en, risk.tier)
+            generate = self._text.generate
+            call = (
+                generate(prompt, json_mode=True)
+                if _accepts_kwarg(generate, "json_mode")
+                else generate(prompt)
+            )
             try:
-                raw = await asyncio.wait_for(
-                    self._text.generate(_polish_prompt(body_kh, body_en, risk.tier)),
-                    timeout=self.polish_timeout_seconds,
-                )
+                raw = await asyncio.wait_for(call, timeout=self.polish_timeout_seconds)
                 polished = _parse_polish_json(raw)
             except TimeoutError:
                 reason = "timeout"
@@ -929,6 +1001,12 @@ class BulletinBuilder:
                 return self._fallback(commune, risk, reason, template_kh, template_en)
             await self._store_cache(
                 cache_key, {"khmer": polished[0], "english": polished[1]}
+            )
+            log.info(
+                "BULLETIN_POLISH_OK commune=%s tier=%s elapsed_ms=%d",
+                commune.code,
+                risk.tier.value,
+                int((time.monotonic() - started) * 1000),
             )
 
         kh, en = polished

@@ -526,7 +526,7 @@ class AdvisorTools:
             }
         try:
             assessment = await self._ctx.pipeline.assess_commune(
-                commune_id, stage, crop_type=ctype
+                commune_id, stage, crop_type=ctype, polish_mode="cache_only"
             )
         except (CommuneNotFound, AssessmentUnavailable) as exc:
             return {"error": str(exc)}
@@ -602,7 +602,7 @@ class AdvisorTools:
         """Spoken Khmer MP3 bulletin for a commune; text when TTS is unavailable."""
         try:
             assessment = await self._ctx.pipeline.assess_commune(
-                commune_id, None, with_audio=True
+                commune_id, None, with_audio=True, polish_mode="cache_only"
             )
         except (CommuneNotFound, AssessmentUnavailable) as exc:
             return {"error": str(exc)}

@@ -428,7 +428,34 @@ async def publish_watch_run(
             }
         )
 
-    published = await repo.publish_agent_run_audited(claimed, finalize)
+    try:
+        published = await repo.publish_agent_run_audited(claimed, finalize)
+    except Exception as exc:  # noqa: BLE001 - the post is live; never leave it PUBLISHING
+        log_event(log, "WATCH_AUDIT_PERSIST_FAILED", run_id=claimed.id, error=str(exc)[:200])
+        fallback_published = claimed.model_copy(
+            update={
+                "status": AgentRunStatus.PUBLISHED,
+                "draft_khmer": khmer,
+                "draft_english": english or None,
+                "approved_at": now,
+                "approved_by": approved_by,
+                "published_at": now,
+                "published_message_id": message_id,
+                "published_text": text,
+                "error": f"audit_persist_failed: {exc}"[:500],
+            }
+        )
+        try:
+            await repo.update_agent_run(fallback_published)
+        except Exception as update_exc:  # noqa: BLE001 - must not mask the live post
+            log_event(
+                log,
+                "WATCH_FALLBACK_PERSIST_FAILED",
+                run_id=claimed.id,
+                error=str(update_exc)[:200],
+            )
+        # ok=True: the message already went to Telegram; a retry would double-post.
+        return WatchPublishOutcome(ok=True, run=fallback_published)
     log_event(
         log,
         "WATCH_RUN_PUBLISHED",

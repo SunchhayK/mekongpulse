@@ -17,6 +17,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from .agronomy import AgriDecisionEngine, primary_directive
 from .bulletin import BulletinBuilder, GeminiTextClient
@@ -787,6 +788,7 @@ class Pipeline:
         with_audio: bool = False,
         force_audio: bool = False,
         crop_type: CropType = CropType.RICE,
+        polish_mode: Literal["auto", "cache_only", "off"] = "auto",
     ) -> AssessmentResult:
         with traced_span(
             "pipeline.assess_commune",
@@ -851,6 +853,7 @@ class Pipeline:
                 weather,
                 force_polish=force_audio,
                 web_base_url=self.settings.web_base_url,
+                polish_mode=polish_mode,
             )
 
             voice_script_kh = self.bulletin.build_voice_script_template(  # type: ignore[union-attr]
