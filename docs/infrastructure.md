@@ -2,105 +2,96 @@
 
 This document catalogs the complete infrastructure behind **MekongPulse** across all three layers:
 
-1. **Google Cloud & Google products** (actively used today vs. implemented for future full-GCP migration),
-2. **Self-hosted production stack** (`labyrinth.ts` + Cloudflare Tunnel), and
+1. **Google Cloud & Google products (Live Production in `asia-southeast1` Singapore)**,
+2. **Warm self-hosted standby (`labyrinth.ts` + Cloudflare Tunnel)**, and
 3. **Local development, staging, and external data feeds**.
 
 ---
 
-## 1. End-to-End Architecture
+## 1. End-to-End Production Architecture (Live on Google Cloud)
 
 ```mermaid
 flowchart TB
     subgraph Clients["Users & Clients"]
-        Farmer["Farmers & Commune Chiefs\n(Telegram Mobile / Voice)"]
+        Farmer["Farmers & Commune Chiefs\n(Telegram @mekongpulse_bot & @mekongpulse)"]
         Officer["Provincial Officers\n(Web PWA on 3G / Desktop)"]
     end
 
-    subgraph GoogleActive["Google Cloud & Google Products (Active)"]
-        FBHost["Firebase Hosting\nai-builder-cup-9f8cd.web.app\n(Static Next.js 14 PWA)"]
+    subgraph GoogleEdge["Firebase & Maps Edge"]
+        FBHost["Firebase Hosting\nai-builder-cup-9f8cd.web.app\n(Static Next.js 14 PWA · SW v3)"]
         FBAuth["Firebase Auth\n(Optional Officer Sign-In)"]
         GMaps["Google Maps JS API\n(Basin Map & Clustering)"]
-        Vertex["Vertex AI / Gemini API\n• gemini-3.8-flash (+ fallbacks)\n• gemini-3.8-flash-lite-tts (Khmer TTS)\n• Gemini STT & Radar Second Opinion\n• ADK / ReAct Officer Agent"]
+    end
+
+    subgraph GoogleCloud["Google Cloud · ai-builder-cup-mekong-pulse (asia-southeast1 · Workload Identity)"]
+        CloudRun["Cloud Run (mekongpulse-backend)\n1 GiB / 2 vCPU · min=1 · max=3\nFastAPI + Risk Engine + Telegram Webhook"]
+        Scheduler["Cloud Scheduler (OIDC)\n• */15m /patrol/run\n• 07:00 ICT /digest/send\n• Mon 08:00 /stage-advance"]
+        Tasks["Cloud Tasks\n• mekongpulse-watch\n• mekongpulse-telegram-fanout"]
+        Firestore["Cloud Firestore Native\n1,661 Communes · 4 Indexes\n30s Write-Invalidated Cache"]
+        GCS["Cloud Storage (GCS)\ngs://mekongpulse-audio-385039572446\nPublic Khmer MP3 (v6) + CORS"]
+        Secrets["Secret Manager\n6 Managed Runtime Secrets"]
+        Vertex["Vertex AI (global)\n• gemini-3.8-flash (+ fallbacks)\n• gemini-3.8-flash-lite-tts (Khmer TTS)\n• Gemini STT & Radar 2nd Opinion\n• ADK / ReAct Officer Agent"]
         GEE["Google Earth Engine\n• Sentinel-1 SAR Flood Extent\n• Dynamic World 10m Water\n• Sentinel-2 Optical"]
         FloodHub["Google Flood Hub API\nfloodforecasting.googleapis.com"]
-    end
-
-    subgraph Ingress["Public Ingress"]
-        CF["Cloudflare Zero Trust Tunnel\nmekongpulse-api.labyrinth.buzz\n→ 127.0.0.1:8080"]
-    end
-
-    subgraph Labyrinth["Self-Hosted Server (labyrinth.ts — Docker Compose)"]
-        Backend["FastAPI Backend\nmekong-backend (:8080)\nREST API + /audio StaticFiles"]
-        Bot["Telegram Bot Poller\nmekong-bot (--profile bot)"]
-        PG["PostgreSQL 16 Alpine\n(pgdata volume)"]
-        AudioVol["Local Audio Cache\n./data/audio (MP3 v5)"]
-        Cron["Host Cron\n• */15m server_sync.sh\n• 07:00 ICT server_digest.sh"]
     end
 
     subgraph External["External Non-Google Feeds"]
         MRC["MRC Telemetry API\n11 Cambodian River Gauges"]
         OM["Open-Meteo APIs\nWeather, Ensembles & GloFAS v4"]
-        TG["Telegram Bot API"]
+        TG["Telegram Bot API\n(HTTPS Webhook)"]
     end
 
     Officer --> FBHost
     Officer --> GMaps
     Officer --> FBAuth
-    FBHost -->|"HTTPS REST + CORS"| CF
-    CF --> Backend
+    FBHost -->|"HTTPS REST + CORS"| CloudRun
+    FBHost -->|"Audio MP3 (CORS)"| GCS
     Farmer <--> TG
-    TG <-->|"Long Polling"| Bot
-    Bot --> PG
-    Bot --> AudioVol
-    Bot --> Vertex
-    Backend --> PG
-    Backend --> AudioVol
-    Backend --> Vertex
-    Backend --> GEE
-    Backend --> FloodHub
-    Backend --> MRC
-    Backend --> OM
-    Cron -->|"POST /api/v1/patrol/run\nPOST /api/v1/digest/send"| Backend
+    TG <-->|"HTTPS Webhook + Secret"| CloudRun
+    Scheduler -->|"OIDC Bearer"| CloudRun
+    CloudRun --> Tasks
+    CloudRun --> Firestore
+    CloudRun --> GCS
+    CloudRun --> Secrets
+    CloudRun --> Vertex
+    CloudRun --> GEE
+    CloudRun --> FloodHub
+    CloudRun --> MRC
+    CloudRun --> OM
 ```
 
 ---
 
 ## 2. Google Cloud & Google Products Inventory
 
-### 2.1 Actively Used in Current Production / Workflows
+### 2.1 Actively Deployed in Live Production (`3 Dec 2026`)
 
-| Google Product / API                              | Service ID / Endpoint                                   | Where Used in Codebase                                                                                                                                                                                                         | Auth / Config                                                                                                                                                       | Billing Profile                                                                                                                                       |
-| :------------------------------------------------ | :------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vertex AI (Gemini Text, Multimodal, STT, TTS)** | `aiplatform.googleapis.com` (`asia-southeast1` default) | `projects/shared/src/mekong_shared/adk_agent.py`, `tts.py`, `satellite_opinion.py`, `config.py`, `projects/docker-compose.vertex.yml`                                                                                          | Service account mounted read-only on `labyrinth` at `/secrets/vertex-sa.json` (`GOOGLE_APPLICATION_CREDENTIALS`, `USE_VERTEX_AI=true`), or `GEMINI_API_KEY` locally | **Pay-per-token** (text input/output, Sentinel-1 image input, and audio output tokens for `gemini-3.8-flash-lite-tts` / `gemini-3.7-flash-tts`)       |
-| **Google Earth Engine**                           | `earthengine.googleapis.com`                            | On-demand commune satellite inspector (`projects/shared/src/mekong_shared/earth_engine.py`), SAR verifier (`projects/analytics/gee_sar_verify.py`), 2026 backtest truth builder (`projects/scripts/build_sar_ground_truth.py`) | `EARTH_ENGINE_PROJECT=ai-builder-cup-9f8cd` + optional `EARTH_ENGINE_SERVICE_ACCOUNT_FILE` (or `vertex-sa.json`)                                                    | Free on non-commercial EE projects; **billed per EECU-hour** if attached to a commercial billing account                                              |
-| **Firebase Hosting**                              | `firebasehosting.googleapis.com`                        | Hosts the static Next.js 14 PWA (`NEXT_OUTPUT=export`) at `https://ai-builder-cup-9f8cd.web.app` via `projects/scripts/deploy_web_firebase.sh`                                                                                 | `FIREBASE_PROJECT=ai-builder-cup-9f8cd` (`firebase-tools`)                                                                                                          | Free Spark tier (10 GB storage, 360 MB/day transfer)                                                                                                  |
-| **Google Maps JavaScript API**                    | Maps JS SDK                                             | Basin risk map & commune satellite overlay (`projects/frontend/src/components/BasinMap.tsx`)                                                                                                                                   | Build-time `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`                                                                                                                        | Requires billing enabled on the Maps GCP project (`ai-builder-cup-9f8cd` currently has Maps billing disabled → `BillingNotEnabledMapError` watermark) |
-| **Google Flood Hub API**                          | `https://floodforecasting.googleapis.com/v1`            | 7–14 day flood forecast fusion (`projects/shared/src/mekong_shared/config.py`)                                                                                                                                                 | Optional `FLOOD_HUB_API_KEY`                                                                                                                                        | Free / quota-limited API                                                                                                                              |
-| **Firebase Authentication**                       | Firebase Auth                                           | Optional officer sign-in on `/assistant` (`officer`/`admin` custom claims or `OFFICER_ALLOWED_EMAILS` allowlist)                                                                                                               | `FIREBASE_PROJECT_ID`                                                                                                                                               | Free up to 50k MAUs                                                                                                                                   |
+| Google Product / API | Service / Resource | Where Used in Codebase | Auth / Config |
+| :-- | :-- | :-- | :-- |
+| **Cloud Run** | `mekongpulse-backend` (`asia-southeast1`, `https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`) | `projects/backend/`, `projects/bot/` (webhook) | Native Workload Identity (`mekongpulse-runtime@ai-builder-cup-mekong-pulse.iam.gserviceaccount.com`), `1 GiB` / `2 vCPU`, `min-instances=1`, `--no-cpu-throttling` |
+| **Cloud Firestore (Native)** | `(default)` in `asia-southeast1` + 4 composite indexes | `projects/shared/src/mekong_shared/firestore_repo.py` | Workload Identity (`ENVIRONMENT=production`, `FIRESTORE_PROJECT=ai-builder-cup-mekong-pulse`) |
+| **Cloud Storage (GCS)** | `gs://mekongpulse-audio-385039572446` (`asia-southeast1`, public read + CORS) | `projects/shared/src/mekong_shared/audio_store.py` (`GCSAudioStore`) | Workload Identity (`AUDIO_CACHE_VERSION=v6`, immutable MP3 cache) |
+| **Cloud Scheduler (OIDC)** | `mekongpulse-sentinel-patrol`, `mekongpulse-daily-digest`, `mekongpulse-stage-advance` | `projects/backend/src/mekong_backend/routers/patrol.py`, `digest.py` | Short-lived OIDC tokens (`OIDC_AUDIENCE`, `SCHEDULER_SERVICE_ACCOUNT_EMAIL`) |
+| **Cloud Tasks** | `mekongpulse-watch`, `mekongpulse-telegram-fanout` (`asia-southeast1`) | `projects/shared/src/mekong_shared/tasks.py` | Workload Identity |
+| **Secret Manager** | 6 secrets (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BROADCAST_CHANNEL_ID`, `ADMIN_TOKEN`, `LOG_SALT`, `OFFICER_PASSCODE`) | Mounted as Cloud Run env vars (`--set-secrets`) | Workload Identity (zero SA JSON keys) |
+| **Vertex AI (Gemini Text, Multimodal, STT, TTS)** | `aiplatform.googleapis.com` (`global`) | `adk_agent.py`, `tts.py`, `satellite_inspector.py`, `bulletin.py` | Native Workload Identity (`USE_VERTEX_AI=true`, `VERTEX_LOCATION=global`) |
+| **Google Earth Engine** | `earthengine.googleapis.com` | `earth_engine.py`, `gee_sar_verify.py`, `build_sar_ground_truth.py` | Native Workload Identity (`EARTH_ENGINE_PROJECT=ai-builder-cup-mekong-pulse`) |
+| **Firebase Hosting & Auth** | `https://ai-builder-cup-9f8cd.web.app` | `projects/frontend/` static Next.js 14 PWA | `FIREBASE_PROJECT=ai-builder-cup-9f8cd` |
+| **Google Maps JS API & Flood Hub** | Maps JS SDK & `floodforecasting.googleapis.com/v1` | `BasinMap.tsx`, `config.py` | Build-time Maps key / optional Flood Hub key |
+| **Cloud Trace / Monitoring / Logging** | `cloudtrace`, `monitoring`, `logging` | `telemetry.py` (`ENABLE_CLOUD_TRACE=true`) | Native Cloud Run integration |
 
-### 2.2 Implemented in Codebase — Not Deployed in Live Demo
+### 2.2 Optional Add-Ons (Implemented, Disabled Unless Configured)
 
-The repository includes full serverless Google Cloud adapters and an end-to-end IaC/deploy script ([`projects/scripts/deploy_gcp.sh`](../projects/scripts/deploy_gcp.sh)), which are **inactive** unless explicitly deployed (`DRY_RUN=0 ./projects/scripts/deploy_gcp.sh`):
-
-| Google Cloud Service                   | Service ID                                                     | Code / Script Location                                               | Purpose                                                                                                                                                        |
-| :------------------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Cloud Run**                          | `run.googleapis.com`                                           | `deploy_gcp.sh`, `backend/Dockerfile`, `bot/Dockerfile`              | Serverless hosting for FastAPI backend and Telegram webhook handler                                                                                            |
-| **Cloud Firestore (Native)**           | `firestore.googleapis.com`                                     | `projects/shared/src/mekong_shared/firestore_repo.py`                | Document persistence (`ENVIRONMENT=production` default when `REPOSITORY_BACKEND` is unset)                                                                     |
-| **Cloud Storage (GCS)**                | `storage.googleapis.com`                                       | `projects/shared/src/mekong_shared/audio_store.py` (`GCSAudioStore`) | Immutable MP3 voice-note storage + optional CDN (`AUDIO_CDN_BASE_URL`)                                                                                         |
-| **Cloud SQL (PostgreSQL)**             | `sqladmin.googleapis.com`                                      | `deploy_gcp.sh` (`USE_CLOUD_SQL=1`)                                  | Optional managed PostgreSQL alternative to Firestore                                                                                                           |
-| **Artifact Registry & Cloud Build**    | `artifactregistry.googleapis.com`, `cloudbuild.googleapis.com` | `deploy_gcp.sh`                                                      | Remote Docker image builds and storage                                                                                                                         |
-| **Cloud Scheduler**                    | `cloudscheduler.googleapis.com`                                | `deploy_gcp.sh`                                                      | Managed 15-min telemetry/patrol HTTP triggers with OIDC auth (`OIDC_AUDIENCE`, `SCHEDULER_SERVICE_ACCOUNT_EMAIL`)                                              |
-| **Cloud Tasks**                        | `cloudtasks.googleapis.com`                                    | `projects/shared/src/mekong_shared/tasks.py`                         | Asynchronous dispatch/work queues (`CLOUD_TASKS_QUEUE`, `CLOUD_TASKS_DISPATCH_QUEUE`)                                                                          |
-| **Secret Manager**                     | `secretmanager.googleapis.com`                                 | `deploy_gcp.sh`                                                      | Stores runtime secrets (`ADMIN_TOKEN`, `TELEGRAM_BOT_TOKEN`, `GEMINI_API_KEY`, etc.)                                                                           |
-| **BigQuery**                           | `bigquery`                                                     | `projects/shared/src/mekong_shared/verification.py`                  | Optional telemetry/alert/calibration export (`BIGQUERY_PROJECT`, `BIGQUERY_DATASET`)                                                                           |
-| **Cloud Trace / Monitoring / Logging** | `cloudtrace`, `monitoring`, `logging`                          | `projects/shared/src/mekong_shared/telemetry.py`                     | OpenTelemetry tracing (`ENABLE_CLOUD_TRACE=true` or `OTEL_EXPORTER_OTLP_ENDPOINT`) and custom SLO metric (`custom.googleapis.com/mekongpulse/tts_unavailable`) |
+| Google Cloud Service | Code / Script Location | Purpose |
+| :-- | :-- | :-- |
+| **Cloud SQL (PostgreSQL)** | `deploy_gcp.sh` (`USE_CLOUD_SQL=1`) | Optional managed PostgreSQL alternative to Firestore |
+| **BigQuery** | `projects/shared/src/mekong_shared/verification.py`, `projects/analytics/` | Optional telemetry/alert/calibration export (`BIGQUERY_PROJECT`, `BIGQUERY_DATASET`) |
 
 ---
 
-## 3. Live Production Infrastructure (Hybrid Topology)
+## 3. Warm Standby & Self-Hosted Rollback (`labyrinth.ts`)
 
-Because the live demo avoids GCP compute/database billing, production runs as a **split hybrid architecture**:
+Before the Cloud Run cutover, production ran as a hybrid stack on `labyrinth.ts` behind a Cloudflare Zero Trust tunnel (`https://mekongpulse-api.labyrinth.buzz`). `db` and `backend` remain running as a warm rollback standby (`bot` polling is stopped while Cloud Run handles the Telegram webhook):
 
 ### 3.1 Frontend Edge (Firebase Hosting)
 

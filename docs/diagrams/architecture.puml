@@ -1,20 +1,24 @@
 @startuml MekongPulse_Physical_Architecture
 
 ' ============================================================================
-' MekongPulse (មេគង្គភលស៍) — Physical Architecture (UML Deployment Diagram)
-' Styled after docs/diagrams/physical-architecture.png using Simple Icons PNGs
-' Render: plantuml -tpng docs/diagrams/architecture.puml  (or -tsvg)
+' MekongPulse — Physical Architecture (UML Deployment Diagram)
+' Live 100% Google Cloud Production Stack (asia-southeast1 + Firebase Hosting)
+' Render: docker run --rm -v "$PWD/docs/diagrams:/work" -w /work \
+'         plantuml/plantuml:latest -tpng architecture.puml
 ' ============================================================================
 
-title <size:26><color:#0B4585><b>Physical Architecture</b></color></size>\n<size:13><color:#526079>MekongPulse (មេគង្គភលស៍) — Live Hybrid Stack (Firebase Hosting + labyrinth.ts + Google Cloud)</color></size>
+hide stereotype
+
+title <size:24><color:#0B4585><b>Physical Architecture</b></color></size>\n<size:13><color:#526079>MekongPulse — Live Google Cloud Production (asia-southeast1 Singapore · Workload Identity)</color></size>
 
 skinparam backgroundColor #FFFFFF
 skinparam shadowing false
 skinparam linetype ortho
 skinparam dpi 160
-skinparam nodesep 45
-skinparam ranksep 50
-skinparam defaultFontName "IBM Plex Sans"
+skinparam nodesep 42
+skinparam ranksep 46
+skinparam padding 8
+skinparam defaultFontName "Helvetica Neue"
 skinparam defaultFontSize 12
 skinparam defaultFontColor #0F172A
 skinparam ArrowColor #1E293B
@@ -22,7 +26,7 @@ skinparam ArrowThickness 1.2
 skinparam ArrowFontSize 11
 skinparam ArrowFontColor #0F172A
 
-' 3D UML Physical Nodes (warm cream + amber border, matching reference)
+' 3D UML Physical Nodes (warm cream + amber border)
 skinparam node {
   BackgroundColor #FFF9F0
   BorderColor #E5A00D
@@ -31,14 +35,14 @@ skinparam node {
   FontStyle bold
 }
 
-' Nested Docker Container Nodes (cool blue-grey + amber border)
+' Nested Serverless Container Nodes (cool blue-grey + Google blue border)
 skinparam node<<container>> {
-  BackgroundColor #E8EEF5
-  BorderColor #E5A00D
-  BorderThickness 1.3
+  BackgroundColor #E8F1FC
+  BorderColor #1A73E8
+  BorderThickness 1.4
 }
 
-' Nested AI / Google Cloud Service Node (soft lavender, matching reference)
+' Nested AI / Google Cloud Service Node (soft lavender)
 skinparam node<<ai>> {
   BackgroundColor #E6DEF2
   BorderColor #9B7EBD
@@ -57,51 +61,48 @@ skinparam rectangle<<icon>> {
 ' 1. User Interface (Firebase Hosting Edge)
 ' ----------------------------------------------------------------------------
 node "<u>User Interface</u>\n<size:10><color:#526079>ai-builder-cup-9f8cd.web.app</color></size>" as UI {
-  rectangle "<img:icons/nextdotjs.png>\n<b>Next.js 14 PWA</b>\n<size:10>Basin Map · 2026 Replay\nHydrographs · 3G SW v3</size>" as NextJS <<icon>>
-  rectangle "<img:icons/firebase.png>\n<b>Firebase</b>\n<size:10>Static Hosting &\nOfficer Auth</size>" as Firebase <<icon>>
-  rectangle "<img:icons/googlemaps.png>\n<b>Google Maps</b>\n<size:10>Basin & Satellite\nMap Layers</size>" as GMaps <<icon>>
+  rectangle "<img:icons/nextdotjs.png{scale=0.55}>\n<b>Next.js 14 PWA</b>\nBasin Map · 2026 Replay\nWhat-If · Offline SW v3" as NextJS <<icon>>
+  rectangle "<img:icons/firebase.png{scale=0.55}>\n<b>Firebase</b>\nStatic Hosting &\nOfficer Auth" as Firebase <<icon>>
+  rectangle "<img:icons/googlemaps.png{scale=0.55}>\n<b>Google Maps</b>\nBasin & Satellite\nMap Layers" as GMaps <<icon>>
 }
 
 ' ----------------------------------------------------------------------------
-' 2. Data Storage (labyrinth.ts)
+' 2. Managed Data & Audio Storage (GCP asia-southeast1)
 ' ----------------------------------------------------------------------------
-node "<u>Data Storage</u>" as Storage {
-  rectangle "<img:icons/files.png>\n<b>Local Audio Cache</b>\n<size:10>./data/audio\nKhmer MP3 (v5)</size>" as AudioFS <<icon>>
-
-  node "<u>Container</u>  <img:icons/docker.png{scale=0.55}>" as PGContainer <<container>> {
-    rectangle "<img:icons/postgresql.png>\n<b>PostgreSQL 16</b>\n<size:10>pgdata volume\n1,661 Communes & Patrols</size>" as Postgres <<icon>>
-  }
+node "<u>Managed Storage (asia-southeast1)</u>" as Storage {
+  rectangle "<img:icons/googlecloud.png{scale=0.55}>\n<b>Cloud Storage (GCS)</b>\nmekongpulse-audio-385039572446\nKhmer MP3 (v6) · Public + CORS" as GCS <<icon>>
+  rectangle "<img:icons/firebase.png{scale=0.55}>\n<b>Cloud Firestore Native</b>\n1,661 Communes · 4 Indexes\n30s Write-Invalidated Cache" as Firestore <<icon>>
 }
 
 ' ----------------------------------------------------------------------------
 ' 3. Notification & Messaging
 ' ----------------------------------------------------------------------------
 node "<u>Notification & Messaging</u>" as Notify {
-  rectangle "<img:icons/telegram.png>\n<b>Telegram Bot API</b>\n<size:10>@MekongPulseBot &\nBroadcast Channel</size>" as Telegram <<icon>>
+  rectangle "<img:icons/telegram.png{scale=0.55}>\n<b>Telegram Bot API</b>\n@mekongpulse_bot (Webhook)\n@mekongpulse Broadcast Channel" as Telegram <<icon>>
 }
 
 ' ----------------------------------------------------------------------------
-' 4. Infrastructure (labyrinth.ts Self-Hosted Server)
+' 4. Orchestration & Security (GCP asia-southeast1)
 ' ----------------------------------------------------------------------------
-node "<u>Infrastructure</u>  <img:icons/linux.png{scale=0.5}>" as Infra {
-  rectangle "<img:icons/cloudflare.png>\n<b>Cloudflare Tunnel</b>\n<size:10>mekongpulse-api\n.labyrinth.buzz</size>" as Cloudflare <<icon>>
-  rectangle "<img:icons/gnubash.png>\n<b>Host Cron</b>\n<size:10>*/15m Patrol Sync\n07:00 Daily Digest</size>" as Cron <<icon>>
-  rectangle "<img:icons/docker.png>\n<b>Docker Compose</b>\n<size:10>labyrinth.ts Host\nENVIRONMENT=staging</size>" as DockerHost <<icon>>
+node "<u>GCP Orchestration & Secrets</u>" as Infra {
+  rectangle "<img:icons/googlecloud.png{scale=0.55}>\n<b>Cloud Scheduler (OIDC)</b>\n15m Patrol · 07:00 Digest\nMon 08:00 Stage Advance" as Scheduler <<icon>>
+  rectangle "<img:icons/googlecloud.png{scale=0.55}>\n<b>Cloud Tasks</b>\nmekongpulse-watch &\nTelegram Fan-Out Queues" as Tasks <<icon>>
+  rectangle "<img:icons/googlecloud.png{scale=0.55}>\n<b>Secret Manager</b>\n6 Runtime Secrets\nWorkload Identity (Zero Keys)" as Secrets <<icon>>
 }
 
 ' ----------------------------------------------------------------------------
-' 5. Core Backend & Google Cloud AI Services
+' 5. Core Backend (Cloud Run) & Google Cloud AI Services
 ' ----------------------------------------------------------------------------
-node "<u>Core Backend</u>" as Core {
-  node "<u>Container</u>  <img:icons/docker.png{scale=0.55}>" as AppContainer <<container>> {
-    rectangle "<img:icons/fastapi.png>\n<b>FastAPI</b>\n<size:10>mekong-backend :8080\nREST · Watch Inbox · /audio</size>" as FastAPI <<icon>>
-    rectangle "<img:icons/python.png>\n<b>Shared Engine & Bot</b>\n<size:10>mekong-shared (Risk/QC)\nmekong-bot (Polling)</size>" as SharedBot <<icon>>
+node "<u>Google Cloud Compute & AI</u>\n<size:10><color:#526079>ai-builder-cup-mekong-pulse (asia-southeast1)</color></size>" as Core {
+  node "<u>Cloud Run</u>  <img:icons/googlecloud.png{scale=0.45}>" as RunContainer <<container>> {
+    rectangle "<img:icons/fastapi.png{scale=0.55}>\n<b>FastAPI Gateway</b>\n1 GiB / 2 vCPU · min=1\nREST · CAP 1.2 · Webhook" as FastAPI <<icon>>
+    rectangle "<img:icons/python.png{scale=0.55}>\n<b>Shared Engine & Bot</b>\nmekong-shared (Risk/QC/Audit)\nmekong-bot (Webhook Handler)" as SharedBot <<icon>>
   }
 
-  node "<u>Google Cloud & AI Services</u>" as CloudAI <<ai>> {
-    rectangle "<img:icons/googlegemini.png>\n<b>Vertex AI / Gemini</b>\n<size:10>3.8-Flash Agent & SAR Opinion\nFlash-Lite Khmer TTS & STT</size>" as Gemini <<icon>>
-    rectangle "<img:icons/googleearthengine.png>\n<b>Earth Engine</b>\n<size:10>Sentinel-1 SAR · Sentinel-2\nDynamic World 10m</size>" as GEE <<icon>>
-    rectangle "<img:icons/googlecloud.png>\n<b>Google Flood Hub</b>\n<size:10>7–14d River Forecasts\n(vertex-sa.json)</size>" as FloodHub <<icon>>
+  node "<u>Vertex AI & Geospatial APIs</u>" as CloudAI <<ai>> {
+    rectangle "<img:icons/googlegemini.png{scale=0.55}>\n<b>Vertex AI / Gemini (global)</b>\n3.8-Flash Agent & SAR Opinion\nFlash-Lite Khmer TTS & STT" as Gemini <<icon>>
+    rectangle "<img:icons/googleearthengine.png{scale=0.55}>\n<b>Earth Engine</b>\nSentinel-1 SAR · Sentinel-2\nDynamic World 10m" as GEE <<icon>>
+    rectangle "<img:icons/googlecloud.png{scale=0.55}>\n<b>Google Flood Hub</b>\n7–14d River Forecasts\n(Optional API Key)" as FloodHub <<icon>>
   }
 }
 
@@ -109,31 +110,31 @@ node "<u>Core Backend</u>" as Core {
 ' 6. External Hydro-Met Data Feeds (Free / Non-Google)
 ' ----------------------------------------------------------------------------
 node "<u>External Data Feeds</u>" as Feeds {
-  rectangle "<img:icons/mrc-river.png>\n<b>MRC Telemetry</b>\n<size:10>11 Cambodian Gauges\n(15-min Poll)</size>" as MRC <<icon>>
-  rectangle "<img:icons/open-meteo.png>\n<b>Open-Meteo</b>\n<size:10>Rain · Soil · WeatherNext\nECMWF / GFS · GloFAS v4</size>" as OpenMeteo <<icon>>
+  rectangle "<img:icons/mrc-river.png{scale=0.55}>\n<b>MRC Telemetry</b>\n11 Cambodian Gauges\n(15-min Poll)" as MRC <<icon>>
+  rectangle "<img:icons/open-meteo.png{scale=0.55}>\n<b>Open-Meteo</b>\nRain · Soil · WeatherNext\nECMWF / GFS · GloFAS v4" as OpenMeteo <<icon>>
 }
 
 ' ----------------------------------------------------------------------------
-' Connections (matching reference diagram flow & clean labels)
+' Connections
 ' ----------------------------------------------------------------------------
-NextJS -right-> Cloudflare : HTTPS REST + CORS
+NextJS -right-> FastAPI : HTTPS + CORS
+NextJS -right-> GCS : MP3 (CORS)
 Firebase -[hidden]down- GMaps
-Cloudflare -right-> FastAPI : Forward to 127.0.0.1:8080
-Cron -right-> FastAPI : 15m Patrol / 07:00 Digest
+
+Scheduler -left-> FastAPI : OIDC /patrol/run & /digest/send
+FastAPI -right-> Tasks : Enqueue Watch / Fan-Out
+Secrets -left-> FastAPI : Mounted Runtime Secrets
 
 FastAPI -down-> SharedBot : Domain Engine
-FastAPI -up-> AudioFS : Serve / Store MP3
-SharedBot -up-> Postgres : Store / Retrieve Data
-SharedBot -up-> Telegram : Voice Notes & Broadcasts
+FastAPI -up-> GCS : Upload / Cache v6 MP3
+SharedBot -up-> Firestore : Native gRPC Read/Write
+SharedBot -right-> Telegram : Webhook Reply & Broadcasts
 
-SharedBot -right-> Gemini : Agent · TTS · STT · SAR Opinion
-FastAPI -right-> GEE : On-Demand Flood Clip
-SharedBot -right-> FloodHub : 7–14d Forecasts
+SharedBot -left-> Gemini : Workload Identity · ADK · TTS/STT
+FastAPI -left-> GEE : Workload Identity · SAR Clip
+SharedBot -left-> FloodHub : 7–14d Forecasts
 
 SharedBot -down-> MRC : 15-min Gauge Poll
 SharedBot -down-> OpenMeteo : Hourly Weather & GloFAS
-
-PGContainer -down-> DockerHost : Hosted on labyrinth.ts
-AppContainer -left-> DockerHost : Hosted on labyrinth.ts
 
 @enduml

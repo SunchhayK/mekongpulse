@@ -1,10 +1,10 @@
 @startuml MekongPulse_System_Architecture_16x9
 
 ' ============================================================================
-' MekongPulse — 16:9 Landscape System Architecture (Pitch Appendix / Slide 07)
+' MekongPulse — 16:9 Landscape System Architecture (Live GCP Production)
 ' Balanced 3-column layout:
 '   Col 1: Data Sources (4 cards)
-'   Col 2: Self-Hosted Server (Host Cron -> FastAPI -> PostgreSQL -> Bot Poller)
+'   Col 2: Google Cloud Serverless Core (asia-southeast1 · Workload Identity)
 '   Col 3: Google Cloud Vertex AI (top) + Clients (Firebase PWA + Telegram)
 ' Render: docker run --rm -v "$PWD/docs/diagrams:/work" -w /work \
 '         plantuml/plantuml:latest -tpng architecture-v2.puml
@@ -13,7 +13,7 @@
 left to right direction
 hide stereotype
 
-title <size:19><color:#17293F><b>MekongPulse — Live Hybrid System Architecture</b></color></size>\n<size:14><color:#526079>Deterministic Risk Engine · Advisory-Only Gemini · Self-Hosted Docker + Firebase Hosting</color></size>
+title <size:19><color:#17293F><b>MekongPulse — Live Google Cloud Architecture (asia-southeast1)</b></color></size>\n<size:14><color:#526079>Deterministic Risk Engine · Advisory-Only Gemini · Cloud Run + Firestore + GCS + Firebase Hosting</color></size>
 
 skinparam backgroundColor #FFFFFF
 skinparam shadowing false
@@ -54,12 +54,12 @@ skinparam rectangle<<gcp_group>> {
 }
 
 skinparam rectangle<<server_group>> {
-  BackgroundColor #EEF2F7
-  BorderColor #213A63
-  BorderThickness 1.6
+  BackgroundColor #EEF5FF
+  BorderColor #1A73E8
+  BorderThickness 1.8
   FontStyle bold
   FontSize 14
-  FontColor #17293F
+  FontColor #1557B0
 }
 
 ' Uniform-width inner product cards
@@ -80,9 +80,9 @@ skinparam card<<gcp>> {
 
 skinparam card<<core>> {
   BackgroundColor #FFFFFF
-  BorderColor #213A63
-  BorderThickness 1.5
-  MinimumWidth 395
+  BorderColor #1A73E8
+  BorderThickness 1.6
+  MinimumWidth 410
 }
 
 skinparam card<<right>> {
@@ -106,31 +106,31 @@ skinparam card<<right_gcp>> {
 rectangle "Data Sources" <<group>> {
   card "<img:icons/open-meteo.png{scale=0.42}>\n<b>Open-Meteo (Free API)</b>\nRain · Soil · GloFAS v4\n<color:#1A73E8>Google WeatherNext 3</color> (opt.)" as OM
   card "<img:icons/mrc-river.png{scale=0.42}>\n<b>MRC Telemetry</b>\n11 River Gauges · QC & Failover" as MRC
-  card "<img:icons/googleearthengine.png{scale=0.42}>\n<b>Google Earth Engine & Flood Hub</b>\nSentinel-1/2 · Dynamic World 10m\n<i>+ Google Flood Hub (opt., API key)</i>" as GEE <<gcp>>
+  card "<img:icons/googleearthengine.png{scale=0.42}>\n<b>Google Earth Engine & Flood Hub</b>\nSentinel-1/2 · Dynamic World 10m\n<i>Workload Identity · + Flood Hub (opt.)</i>" as GEE <<gcp>>
   card "<img:icons/files.png{scale=0.40}>\n<b>MEF & DEM (Bundled GIS)</b>\n1,661 Communes · 90m Copernicus" as MEF
 }
 
 ' ----------------------------------------------------------------------------
-' COLUMN 2: SELF-HOSTED SERVER (HOST CRON + DOCKER, NOT CLOUD RUN)
+' COLUMN 2: GOOGLE CLOUD SERVERLESS CORE (asia-southeast1 · WORKLOAD IDENTITY)
 ' ----------------------------------------------------------------------------
-rectangle "Self-Hosted Server (Docker · Not Cloud Run)" <<server_group>> {
-  card "<img:icons/gnubash.png{scale=0.38}>\n<b>Host Cron (Autonomous Loop)</b>\nEvery 15m Patrol · 07:00 ICT Digest\nPatrol → Draft → <b>Officer Approves → Publish</b>" as Cron <<core>>
-  card "<img:icons/fastapi.png{scale=0.42}> <img:icons/docker.png{scale=0.40}>\n<b>FastAPI · Deterministic Risk Engine</b>\nDeterministic Draft + Gemini Rationale\nPublishes to Web & Telegram" as Backend <<core>>
-  card "<img:icons/postgresql-filled.png{scale=0.38}> <img:icons/files.png{scale=0.40}>\n<b>PostgreSQL 16 + Audio Volume</b>\nPostgres: Risks · Watch Runs\nDisk: Khmer MP3 (v5)" as DB <<core>>
-  card "<img:icons/docker.png{scale=0.38}> <img:icons/telegram.png{scale=0.38}>\n<b>Telegram Bot Poller</b> <i>(opt. · --profile bot)</i>\nIf no webhook · Shared Engine (STT/TTS)" as Bot <<core>>
+rectangle "Google Cloud · asia-southeast1 (Workload Identity · Zero SA Keys)" <<server_group>> {
+  card "<img:icons/googlecloud.png{scale=0.40}>\n<b>Cloud Scheduler (OIDC) & Cloud Tasks</b>\nEvery 15m Patrol · 07:00 ICT Digest · Stage Advance\nQueues: <i>mekongpulse-watch</i> · <i>telegram-fanout</i>" as Sched <<core>>
+  card "<img:icons/googlecloud.png{scale=0.40}> <img:icons/fastapi.png{scale=0.42}>\n<b>Cloud Run · FastAPI & Telegram Webhook</b>\n1 GiB / 2 vCPU · min=1 · max=3 · Cloud Trace\nDeterministic Risk Engine · CAP 1.2 · SHA-256 Audit" as Backend <<core>>
+  card "<img:icons/firebase.png{scale=0.38}> <img:icons/googlecloud.png{scale=0.40}>\n<b>Cloud Firestore Native + Cloud Storage</b>\nFirestore: 4 Indexes · 30s Write-Invalidated Cache\nGCS Bucket: Public Verbatim Khmer MP3 (v6 · CORS)" as DB <<core>>
+  card "<img:icons/googlecloud.png{scale=0.38}>\n<b>Secret Manager & Artifact Registry</b>\n6 Managed Secrets (Bot, Channel, Admin, Officer)\nCloud Build Docker Image · Zero Keys on Disk" as Sec <<core>>
 }
 
 ' ----------------------------------------------------------------------------
 ' COLUMN 3: GOOGLE CLOUD VERTEX AI (TOP) + CLIENTS (BOTTOM)
 ' ----------------------------------------------------------------------------
 together {
-  rectangle "Google Cloud · Vertex AI (SA Key)" <<gcp_group>> {
-    card "<img:icons/googlegemini.png{scale=0.42}>\n<b>Officer Assistant · SAR 2nd Opinion · Khmer Voice</b>\ngemini-3.8-flash · lite-tts (with fallbacks)\n<i>Advisory only — never sets the risk tier</i>" as Gemini <<right_gcp>>
+  rectangle "Google Cloud · Vertex AI (global · Workload Identity)" <<gcp_group>> {
+    card "<img:icons/googlegemini.png{scale=0.42}> <img:icons/google-adk.png{scale=0.38}>\n<b>Officer Agent · SAR 2nd Opinion · Khmer Voice</b>\ngemini-3.8-flash · 3.5-flash-lite · 3.8-flash-lite-tts\n<i>Runtime grounding guard — never sets the risk tier</i>" as Gemini <<right_gcp>>
   }
 
-  rectangle "Clients" <<group>> {
-    card "<img:icons/firebase.png{scale=0.42}> <img:icons/googlemaps.png{scale=0.42}> <img:icons/nextdotjs.png{scale=0.42}>\n<b>Firebase Hosting PWA & Google Maps</b>\nNext.js 14 · Bilingual Map · Offline Cache (SW v3)\nOfficer Console (HMAC / Firebase Auth) · <b>Watch Inbox</b>" as Web <<right_gcp>>
-    card "<img:icons/telegram.png{scale=0.42}>\n<b>Telegram (Farmers & Officers)</b>\nBot · Broadcast Channel · 07:00 Digest\nKhmer Voice Alerts · /report · <b>Approve via /watch</b>" as TG <<right>>
+  rectangle "Clients & Distribution" <<group>> {
+    card "<img:icons/firebase.png{scale=0.42}> <img:icons/googlemaps.png{scale=0.42}> <img:icons/nextdotjs.png{scale=0.42}>\n<b>Firebase Hosting PWA & Google Maps</b>\nNext.js 14 · 2026 Replay · What-If · Offline SW v3\nOfficer Console (HMAC / Firebase Auth) · <b>Watch Inbox</b>" as Web <<right_gcp>>
+    card "<img:icons/telegram.png{scale=0.42}>\n<b>Telegram (@mekongpulse_bot & @mekongpulse)</b>\nGPS Pin → Khmer Voice · Voice Q&A · /report\n<b>Officer Approve (/watch)</b> → Broadcast + CAP 1.2 (EWS1294)" as TG <<right>>
   }
 }
 
@@ -142,14 +142,14 @@ MRC --> Backend : 15m poll
 GEE --> Backend : On-demand\nSAR · Optical
 MEF --> Backend : GIS load
 
-Backend <- Cron : "                    POST /patrol/run · /digest/send"
-DB <-> Backend : "       SQL"
-Bot <-> DB : "       SQL"
+Backend <- Sched : "           OIDC POST /patrol/run · /digest/send"
+DB <-> Backend : "     Firestore gRPC & GCS"
+Sec <-> DB : "     Workload Identity · 6 Secrets"
 
-Backend <--> Gemini : Vertex AI SDK\nReAct · Vision · Voice
-Backend <--> Web : \n<img:icons/cloudflare.png{scale=0.32}> HTTPS · Cloudflare Tunnel\nPWA & Telegram Webhook
-Bot <--> TG : Telegram Bot API\nAlerts · Polling · /watch
+Backend <--> Gemini : Vertex AI SDK\nADK/ReAct · Vision · TTS/STT
+Backend <--> Web : HTTPS · CORS\n~220–343 ms (warm)
+Backend <--> TG : HTTPS Webhook\nSecret Token · Voice & CAP
 
-footer <color:#1A73E8><b>■ Google</b></color> (Vertex AI · Gemini · Earth Engine · Flood Hub · WeatherNext · Firebase · Maps)   <color:#213A63><b>■ Self-Hosted Server (Docker)</b></color>   <color:#64748B><b>■ Open Data & Telegram</b></color>
+footer <color:#1A73E8><b>■ Google Cloud & Firebase</b></color> (Cloud Run · Firestore · GCS · Scheduler · Tasks · Secret Manager · Vertex AI · Earth Engine · Firebase · Maps)   <color:#64748B><b>■ Open Data & Telegram</b></color>
 
 @enduml
