@@ -33,7 +33,7 @@ import json
 import sys
 import urllib.request
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from mekong_shared.backtest import (
@@ -46,6 +46,7 @@ from mekong_shared.backtest import (
 )
 from mekong_shared.config import PROJECTS_ROOT
 from mekong_shared.models import RiskTier
+from mekong_shared.risk import ELEVATION_ESCALATION_ALARM_MARGIN_M, SpatialRiskClassifier
 from mekong_shared.spatial import Gazetteer
 from mekong_shared.stations import load_stations
 from mekong_shared.verification import compute_verification_summary
@@ -200,6 +201,133 @@ def cmd_run(args: argparse.Namespace) -> None:
         Path(args.json).write_text(text + "\n", encoding="utf-8")
 
 
+_TIER_TO_INT: dict[RiskTier, int] = {
+    RiskTier.NORMAL: 0,
+    RiskTier.ADVISORY: 1,
+    RiskTier.WARNING: 2,
+    RiskTier.DANGER: 3,
+}
+
+
+def cmd_export_replay(args: argparse.Namespace) -> None:
+    start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
+    levels = _read_levels(Path(args.levels))
+    stations = load_stations(str(DATA_DIR))
+    communes = Gazetteer(DATA_DIR).all_communes()
+    classifier = SpatialRiskClassifier()
+    daily = replay_daily_levels(
+        communes, stations, levels, start=start, end=end, classifier=classifier
+    )
+
+    dates: list[str] = []
+    date_to_idx: dict[date, int] = {}
+    cur = start
+    while cur <= end:
+        date_to_idx[cur] = len(dates)
+        dates.append(cur.isoformat())
+        cur += timedelta(days=1)
+
+    sar_flood_idx_by_code: dict[str, int] = {}
+    if args.truth:
+        for t in _read_truth(Path(args.truth)):
+            if start <= t.flood_date <= end:
+                idx = date_to_idx[t.flood_date]
+                prev = sar_flood_idx_by_code.get(t.commune_code)
+                if prev is None or idx < prev:
+                    sar_flood_idx_by_code[t.commune_code] = idx
+
+    by_commune: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for row in daily:
+        by_commune[row.commune_code].append((date_to_idx[row.day], _TIER_TO_INT[row.tier]))
+
+    commune_by_code = {c.code: c for c in communes}
+    commune_entries: list[dict] = []
+    for code in sorted(by_commune):
+        c = commune_by_code[code]
+        if c.lat is None or c.lng is None or c.nearest_station_id is None:
+            continue
+        pairs = sorted(by_commune[code])
+        changes: list[list[int]] = []
+        last_tier = 0
+        for day_idx, tier_int in pairs:
+            if tier_int != last_tier:
+                changes.append([day_idx, tier_int])
+                last_tier = tier_int
+        commune_entries.append(
+            {
+                "code": c.code,
+                "name_en": c.name_en,
+                "name_kh": c.name_kh,
+                "province": c.province_en or "",
+                "lat": round(c.lat, 5),
+                "lng": round(c.lng, 5),
+                "station_id": c.nearest_station_id,
+                "sar_flood_idx": sar_flood_idx_by_code.get(c.code),
+                "changes": changes,
+            }
+        )
+
+    # Derived daily station metrics ONLY (never raw MRC level_m values).
+    station_entries: list[dict] = []
+    for sid in sorted(levels):
+        cfg = stations.get(sid)
+        if cfg is None:
+            continue
+        series = levels[sid]
+        pct_of_alarm: list[float | None] = []
+        status_list: list[str | None] = []
+        cur = start
+        while cur <= end:
+            lvl = series.get(cur)
+            if lvl is None:
+                pct_of_alarm.append(None)
+                status_list.append(None)
+            else:
+                pct_of_alarm.append(round(lvl / cfg.alarm_stage_m * 100.0, 1))
+                if lvl >= cfg.alarm_stage_m:
+                    status_list.append("above_alarm")
+                elif lvl >= cfg.alarm_stage_m - ELEVATION_ESCALATION_ALARM_MARGIN_M:
+                    status_list.append("near_alarm")
+                else:
+                    status_list.append("below_alarm")
+            cur += timedelta(days=1)
+        station_entries.append(
+            {
+                "id": cfg.id,
+                "name_en": cfg.name_en,
+                "name_kh": cfg.name_kh or cfg.name_en,
+                "lat": round(cfg.lat, 5),
+                "lng": round(cfg.lng, 5),
+                "pct_of_alarm": pct_of_alarm,
+                "status": status_list,
+            }
+        )
+
+    payload = {
+        "meta": {
+            "window": [start.isoformat(), end.isoformat()],
+            "max_lead_days": args.max_lead_days,
+            "replayed_communes": len(commune_entries),
+            "sar_flooded_communes": sum(
+                1 for c in commune_entries if c["sar_flood_idx"] is not None
+            ),
+        },
+        "dates": dates,
+        "stations": station_entries,
+        "communes": commune_entries,
+    }
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    out_path.write_text(serialized + "\n", encoding="utf-8")
+    print(
+        f"exported replay -> {out_path} "
+        f"({len(dates)} days, {len(commune_entries)} communes, "
+        f"{len(station_entries)} stations, {len(serialized.encode('utf-8'))} bytes)"
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -221,6 +349,15 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--max-lead-days", type=int, default=14)
     p.add_argument("--json")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("export-replay", help="export compact static replay JSON for the web dashboard")
+    p.add_argument("--levels", default="/tmp/ffw_levels.csv")
+    p.add_argument("--start", default="2026-06-01")
+    p.add_argument("--end", default="2026-10-31")
+    p.add_argument("--truth")
+    p.add_argument("--max-lead-days", type=int, default=14)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_export_replay)
 
     args = parser.parse_args(argv)
     args.func(args)

@@ -3,7 +3,7 @@
     "2026-11-01",
     "2026-12-01"
   ],
-  "levels_file": "mrc_recent telemetry, fetch-recent on 2026-12-01",
+  "levels_file": "/tmp/recent_levels.csv",
   "stations_with_data": [
     "014501",
     "014901",
@@ -20,9 +20,9 @@
   "communes_replayed": 1423,
   "commune_days": 44113,
   "commune_days_by_tier": {
-    "NORMAL": 43428,
-    "DANGER": 480,
-    "WARNING": 205
+    "NORMAL": 43432,
+    "ADVISORY": 649,
+    "WARNING": 32
   },
   "station_peak": {
     "014501": {
@@ -117,8 +117,7 @@
     }
   },
   "communes_ever_at_or_above": {
-    "WARNING": 57,
-    "DANGER": 25
+    "WARNING": 32
   },
   "scores": null,
   "note": "No ground truth given: tier counts only, no hit/false-alarm rates."

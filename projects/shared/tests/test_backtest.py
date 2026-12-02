@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -15,7 +15,7 @@ from mekong_shared.backtest import (
     score_backtest,
     to_verification_inputs,
 )
-from mekong_shared.models import Commune, RiskTier
+from mekong_shared.models import Commune, DailyWeatherPoint, RiskTier, WeatherSnapshot
 from mekong_shared.stations import StationConfig
 from mekong_shared.verification import compute_verification_summary
 
@@ -185,3 +185,87 @@ def test_replay_skips_communes_without_gauge_data():
         start=date(2026, 9, 1), end=date(2026, 9, 1),
     )
     assert daily == []
+
+
+def _weather(
+    day: date,
+    *,
+    province_code: str = "08",
+    rain48: float = 0.0,
+    rain7d: float = 0.0,
+    max24: float = 0.0,
+    max24_7d: float | None = None,
+    soil_pct: float = 25.0,
+    deep_soil_pct: float | None = 25.0,
+) -> WeatherSnapshot:
+    return WeatherSnapshot(
+        province_code=province_code,
+        latitude=11.5,
+        longitude=105.0,
+        precipitation_48h_mm=rain48,
+        precipitation_7d_mm=rain7d,
+        max_rain_24h_mm=max24,
+        max_rain_24h_7d_mm=max24 if max24_7d is None else max24_7d,
+        soil_moisture_pct=soil_pct,
+        deep_soil_moisture_pct=deep_soil_pct,
+        fetched_at=datetime(day.year, day.month, day.day, 0, 0, tzinfo=timezone.utc),
+        forecast_days=7,
+        daily_forecast=[DailyWeatherPoint(forecast_date=day, precipitation_mm=max24)],
+    )
+
+
+def test_replay_with_weather_activates_production_rain_rules():
+    station = StationConfig(
+        id="TEST01", name_en="Test", river="Bassac", lat=11.5, lng=105.0,
+        alarm_stage_m=10.0, flood_stage_m=11.0,
+    )
+    commune = _commune("000001", elevation=20.0)
+    levels = {
+        "TEST01": {
+            date(2026, 9, 1): 6.0,  # calm river (>2m below alarm)
+            date(2026, 9, 2): 6.0,  # calm river + 45mm/48h -> ADVISORY
+            date(2026, 9, 3): 6.0,  # calm river + 220mm/7d saturated (>= 212.5) -> WARNING
+            # 4 Sep missing so 5 Sep has rate=0.0 (no RIVER_PULSE)
+            date(2026, 9, 5): 9.2,  # within 1m of alarm (ADVISORY river-only) + 65mm/48h -> WARNING
+        }
+    }
+
+    river_only = replay_daily_levels(
+        [commune],
+        {"TEST01": station},
+        levels,
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 5),
+    )
+    assert [(d.day.day, d.tier) for d in river_only] == [(1, N), (2, N), (3, N), (5, A)]
+
+    weather_by_province_day = {
+        "08": {
+            # 1 Sep omitted intentionally: falls back to None (NORMAL)
+            date(2026, 9, 2): _weather(date(2026, 9, 2), rain48=45.0, rain7d=50.0, max24=30.0),
+            date(2026, 9, 3): _weather(
+                date(2026, 9, 3), rain48=20.0, rain7d=220.0, max24=20.0, deep_soil_pct=40.0
+            ),
+            date(2026, 9, 5): _weather(date(2026, 9, 5), rain48=65.0, rain7d=80.0, max24=40.0),
+        }
+    }
+    with_rain = replay_daily_levels(
+        [commune],
+        {"TEST01": station},
+        levels,
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 5),
+        weather_by_province_day=weather_by_province_day,
+    )
+    assert [(d.day.day, d.tier) for d in with_rain] == [(1, N), (2, A), (3, W), (5, W)]
+
+    # Explicitly passing weather_by_province_day=None is identical to river-only
+    explicit_none = replay_daily_levels(
+        [commune],
+        {"TEST01": station},
+        levels,
+        start=date(2026, 9, 1),
+        end=date(2026, 9, 5),
+        weather_by_province_day=None,
+    )
+    assert explicit_none == river_only

@@ -277,6 +277,12 @@ _TIER_EN_TITLE = {
     RiskTier.DANGER: "Danger",
 }
 
+_SOURCE_KH = {
+    "live": "ផ្ទាល់",
+    "fallback": "ប៉ាន់ស្មានជំនួស",
+    "cache": "ទិន្នន័យរក្សាទុក",
+}
+
 
 def _status_line_kh(
     risk: CommuneRisk,
@@ -324,6 +330,13 @@ class AdvisorTools:
     def __init__(self, context: AdvisorToolContext) -> None:
         self._ctx = context
 
+    def _station_name_kh(self, station_id: str | None) -> str | None:
+        if not station_id:
+            return None
+        stations = load_stations(str(self._ctx.pipeline.settings.data_dir))
+        cfg = stations.get(station_id)
+        return cfg.name_kh if cfg is not None else None
+
     async def get_station_telemetry(self, station_id: str) -> dict:
         """Latest water level and stages for an MRC station (grounded, INV-01)."""
         stations = load_stations(str(self._ctx.pipeline.settings.data_dir))
@@ -347,6 +360,7 @@ class AdvisorTools:
         return {
             "station_id": snapshot.station_id,
             "name": snapshot.name,
+            "station_name_kh": cfg.name_kh,
             "river": snapshot.river,
             "water_level_m": snapshot.level_m,
             "alarm_stage_m": snapshot.alarm_stage_m,
@@ -355,6 +369,7 @@ class AdvisorTools:
             "recorded_at": snapshot.recorded_at.isoformat(),
             "estimated": snapshot.is_stale_fallback or snapshot.source == "cache",
             "source": snapshot.source,
+            "source_kh": _SOURCE_KH.get(snapshot.source),
             "staleness_minutes": snapshot.staleness_minutes,
         }
 
@@ -423,18 +438,28 @@ class AdvisorTools:
         except (CommuneNotFound, AssessmentUnavailable) as exc:
             return {"error": str(exc)}
         primary = primary_directive(assessment.directives)
+        commune = self._ctx.gazetteer.get(assessment.commune_code)
+        station_name_kh = (
+            self._station_name_kh(commune.nearest_station_id) if commune is not None else None
+        )
         return {
             "commune_code": assessment.commune_code,
             "commune_name_kh": assessment.commune_name_kh,
             "commune_name_en": assessment.commune_name_en,
+            "station_name_kh": station_name_kh,
             "crop_type": ctype.value,
+            "crop_type_kh": ctype.label_kh,
             "risk_tier": assessment.risk_tier.value,
+            "risk_tier_kh": assessment.risk_tier.label_kh,
             "risk_score": assessment.score,
             "estimated": assessment.estimated,
             "lead_time_hours": assessment.lead_time_hours,
             "confidence_score": assessment.confidence_score,
             "confidence_level": assessment.confidence_level,
             "forecast_tier": assessment.forecast_tier.value if assessment.forecast_tier else None,
+            "forecast_tier_kh": (
+                assessment.forecast_tier.label_kh if assessment.forecast_tier else None
+            ),
             "forecast_lead_days": assessment.forecast_lead_days,
             "forecast_horizon_days": assessment.forecast_horizon_days,
             "primary_directive": primary.action_code,
@@ -462,15 +487,18 @@ class AdvisorTools:
             "commune_name_en": risk.commune_name_en,
             "province": risk.province,
             "tier": risk.tier.value,
+            "tier_kh": risk.tier.label_kh,
             "score": risk.score,
             "reason": risk.reason.value,
             "lead_time_hours": risk.lead_time_hours,
             "station_id": risk.station_id,
+            "station_name_kh": self._station_name_kh(risk.station_id),
             "station_level_m": risk.station_level_m,
             "estimated": risk.estimated,
             "confidence_score": risk.confidence_score,
             "confidence_level": risk.confidence_level,
             "forecast_tier": risk.forecast_tier.value if risk.forecast_tier else None,
+            "forecast_tier_kh": risk.forecast_tier.label_kh if risk.forecast_tier else None,
             "forecast_lead_days": risk.forecast_lead_days,
             "forecast_horizon_days": risk.forecast_horizon_days,
             "forecast_sources": list(risk.forecast_sources),
@@ -490,11 +518,13 @@ class AdvisorTools:
                 "audio_url": assessment.audio.url,
                 "duration_seconds": assessment.audio.duration_seconds,
                 "risk_tier": assessment.risk_tier.value,
+                "risk_tier_kh": assessment.risk_tier.label_kh,
             }
         return {
             "audio_url": None,
             "reason": "voice synthesis unavailable; reply with the Khmer text bulletin",
             "risk_tier": assessment.risk_tier.value,
+            "risk_tier_kh": assessment.risk_tier.label_kh,
             "khmer_bulletin": assessment.khmer_bulletin,
         }
 
@@ -543,6 +573,27 @@ class AdvisorTools:
             "forecast_horizon_days",
             stored_risk.forecast_horizon_days if stored_risk is not None else 7,
         )
+        valid_tiers = {t.value for t in RiskTier}
+        risk_tier_raw = payload.get("risk_tier") or (
+            stored_risk.tier.value if stored_risk is not None else None
+        )
+        payload.setdefault(
+            "tier_kh",
+            RiskTier(risk_tier_raw).label_kh if risk_tier_raw in valid_tiers else None,
+        )
+        forecast_tier_raw = payload.get("forecast_tier")
+        payload.setdefault(
+            "forecast_tier_kh",
+            RiskTier(forecast_tier_raw).label_kh if forecast_tier_raw in valid_tiers else None,
+        )
+        station_block = payload.get("station")
+        station_id = (
+            station_block.get("station_id") if isinstance(station_block, dict) else None
+        ) or (stored_risk.station_id if stored_risk is not None else None)
+        if station_id is None:
+            commune = self._ctx.gazetteer.get(commune_id)
+            station_id = commune.nearest_station_id if commune is not None else None
+        payload.setdefault("station_name_kh", self._station_name_kh(station_id))
         return payload
 
     async def inspect_satellite(self, commune_code: str) -> dict:
@@ -641,7 +692,11 @@ class AdvisorTools:
         or error with a detail.
         """
         if not self._ctx.authorized:
-            return {"status": "denied", "detail": "Officer authorization required"}
+            return {
+                "status": "denied",
+                "detail": "Officer authorization required",
+                "detail_kh": "ទាមទារការអនុញ្ញាតពីមន្ត្រីមានសមត្ថកិច្ច",
+            }
         if self._ctx.publisher is None:
             return {"status": "unavailable"}
         requested = list(dict.fromkeys(str(code) for code in commune_ids or []))

@@ -1,0 +1,153 @@
+{
+  "window": [
+    "2026-06-01",
+    "2026-10-31"
+  ],
+  "levels_file": "/tmp/ffw_levels.csv",
+  "stations_with_data": [
+    "014501",
+    "014901",
+    "019802",
+    "019806",
+    "020102",
+    "033401",
+    "033402"
+  ],
+  "communes_in_gazetteer": 1661,
+  "communes_replayed": 1157,
+  "commune_days": 173550,
+  "commune_days_by_tier": {
+    "NORMAL": 138629,
+    "ADVISORY": 30786,
+    "DANGER": 3635,
+    "WARNING": 500
+  },
+  "station_peak": {
+    "014501": {
+      "name": "Stung Treng",
+      "days": 150,
+      "peak_m": 10.86,
+      "peak_day": "2026-08-22",
+      "alarm_m": 10.7,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 3
+    },
+    "014901": {
+      "name": "Kratie",
+      "days": 150,
+      "peak_m": 21.88,
+      "peak_day": "2026-08-23",
+      "alarm_m": 22.0,
+      "flood_m": 23.0,
+      "days_at_or_above_alarm": 0
+    },
+    "019802": {
+      "name": "Kompong Cham",
+      "days": 150,
+      "peak_m": 14.89,
+      "peak_day": "2026-09-13",
+      "alarm_m": 15.2,
+      "flood_m": 16.2,
+      "days_at_or_above_alarm": 0
+    },
+    "019806": {
+      "name": "Neak Luong",
+      "days": 150,
+      "peak_m": 6.26,
+      "peak_day": "2026-09-14",
+      "alarm_m": 7.5,
+      "flood_m": 8.0,
+      "days_at_or_above_alarm": 0
+    },
+    "020102": {
+      "name": "Prek Kdam",
+      "days": 150,
+      "peak_m": 7.63,
+      "peak_day": "2026-09-24",
+      "alarm_m": 9.5,
+      "flood_m": 10.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033401": {
+      "name": "Chaktomuk",
+      "days": 150,
+      "peak_m": 8.85,
+      "peak_day": "2026-09-13",
+      "alarm_m": 10.5,
+      "flood_m": 12.0,
+      "days_at_or_above_alarm": 0
+    },
+    "033402": {
+      "name": "Koh Khel",
+      "days": 150,
+      "peak_m": 7.55,
+      "peak_day": "2026-08-25",
+      "alarm_m": 7.9,
+      "flood_m": 8.4,
+      "days_at_or_above_alarm": 0
+    }
+  },
+  "communes_ever_at_or_above": {
+    "WARNING": 159,
+    "DANGER": 100
+  },
+  "truth_file": "../../docs/evidence/backtest-runs/truth-sentinel1-2026.csv",
+  "truth_communes_in_window": 369,
+  "scores": {
+    "ADVISORY": {
+      "min_tier": "ADVISORY",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 369,
+      "hits": 271,
+      "misses": 98,
+      "warned_communes": 928,
+      "false_alarms": 584,
+      "non_flooded_replayed": 788,
+      "hit_rate": 0.7344,
+      "false_alarm_ratio": 0.6293,
+      "false_alarm_rate": 0.7411,
+      "median_lead_days": 12.0,
+      "truth_not_replayed": 0
+    },
+    "WARNING": {
+      "min_tier": "WARNING",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 369,
+      "hits": 45,
+      "misses": 324,
+      "warned_communes": 159,
+      "false_alarms": 58,
+      "non_flooded_replayed": 788,
+      "hit_rate": 0.122,
+      "false_alarm_ratio": 0.3648,
+      "false_alarm_rate": 0.0736,
+      "median_lead_days": 10.0,
+      "truth_not_replayed": 0
+    },
+    "DANGER": {
+      "min_tier": "DANGER",
+      "max_lead_days": 14,
+      "replayed_communes": 1157,
+      "flooded_replayed": 369,
+      "hits": 45,
+      "misses": 324,
+      "warned_communes": 100,
+      "false_alarms": 6,
+      "non_flooded_replayed": 788,
+      "hit_rate": 0.122,
+      "false_alarm_ratio": 0.06,
+      "false_alarm_rate": 0.0076,
+      "median_lead_days": 10.0,
+      "truth_not_replayed": 0
+    }
+  },
+  "verification_py": {
+    "precision": 1.0,
+    "recall": 0.103,
+    "true_positives": 38,
+    "false_positives_from_no_water_reports": 0,
+    "false_negatives": 331
+  }
+}

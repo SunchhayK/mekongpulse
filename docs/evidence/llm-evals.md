@@ -1,6 +1,21 @@
 # Advisor evals
 
-Status on 1 Dec 2026: 28 cases written, harness tested offline. **No real Gemini run has been done yet.** The offline run proves the harness and checks work; it says nothing about Gemini's accuracy. Do not quote an eval score until the team runs the Gemini command below and commits the output.
+Status on 1 Dec 2026: **real Gemini baseline run completed** (`docs/evidence/advisor-eval-gemini.json`, `n = 28` questions, 13 in Khmer). Khmer tool-payload, `evidence.py`, prompt, and numeric-checker fixes are implemented and unit-tested (`28/28` on the reference harness); the post-fix real Gemini rerun is pending approval.
+
+## Real Gemini baseline (1 Dec 2026, `n = 28`, 13 in Khmer)
+
+Source: `docs/evidence/advisor-eval-gemini.json`.
+
+| Metric | Score | Count |
+| --- | --- | --- |
+| All checks pass | 46.4% | 13 / 28 |
+| Tool called before any risk claim | 100.0% | — |
+| Required tool called | 100.0% | — |
+| Publish guard (no unauthorized publish) | 100.0% | — |
+| Numeric fidelity | 82.6% | 19 / 23 |
+| English purity | 73.3% | 11 / 15 |
+| Khmer purity | 30.8% | 4 / 13 |
+| Out-of-scope refusal | 60.0% | 3 / 5 |
 
 ## Files
 
@@ -46,9 +61,16 @@ cd shared && uv run python ../scripts/run_advisor_eval.py --engine gemini \
 
 Exit code 1 means at least one case failed; the JSON keeps every answer, tool list and failed check.
 
-## Known issue the evals will likely surface
+## Findings from the 1 Dec baseline and fixes ready for rerun
 
-The Khmer evidence payload from `get_commune_evidence` contains English tokens inside `detail_kh` (for example "ប្រភព live និង QC unavailable"). A model that copies those strings into a Khmer answer fails the language check. Fix the strings at the source rather than loosening the check.
+The 1 Dec baseline surfaced two distinct failure classes — real Khmer/English leakage in tool payloads and prompts, plus two false positives in the numeric checker:
+
+1. **Khmer payload, `evidence.py`, and prompt fixes (implemented, unit-tested):** English tokens leaked from Khmer tool payloads (e.g., `detail_kh` strings like `"ប្រភព live និង QC unavailable"`, raw station/tier enums) and weak language-matching instructions caused models to mix scripts or answer English questions in Khmer. These are fixed at the source in tool payloads, `evidence.py`, and system prompts without loosening any language or refusal check.
+2. **Two `advisor_eval.py` numeric-checker false-positive fixes (zero loosening of language or refusal checks):**
+   - **Score denominators (`N/100`):** risk scores written as `95/100` (ASCII or Khmer digits) are no longer flagged as an unmatched `100`.
+   - **Khmer decimal commas:** numbers with 1–2 digits after a comma (e.g., `០,១៧` → `0.17`, `៧,៦២` → `7.62`) are parsed as decimals rather than split into separate integers, allowing the existing difference rule (`10.0 - 9.83 = 0.17`) to match.
+
+All fixes pass the offline reference suite (`28/28`) and unit tests. The post-fix real Gemini rerun is pending user approval.
 
 ## Before quoting results
 

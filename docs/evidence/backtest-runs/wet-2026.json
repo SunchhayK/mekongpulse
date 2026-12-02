@@ -3,7 +3,7 @@
     "2026-06-01",
     "2026-10-31"
   ],
-  "levels_file": "mrc_ffw levels, fetch-ffw on 2026-12-01",
+  "levels_file": "/tmp/ffw_levels.csv",
   "stations_with_data": [
     "014501",
     "014901",
@@ -18,9 +18,9 @@
   "commune_days": 173550,
   "commune_days_by_tier": {
     "NORMAL": 138629,
-    "WARNING": 1584,
-    "DANGER": 8621,
-    "ADVISORY": 24716
+    "ADVISORY": 30786,
+    "DANGER": 3635,
+    "WARNING": 500
   },
   "station_peak": {
     "014501": {
@@ -88,8 +88,8 @@
     }
   },
   "communes_ever_at_or_above": {
-    "WARNING": 231,
-    "DANGER": 136
+    "WARNING": 159,
+    "DANGER": 100
   },
   "scores": null,
   "note": "No ground truth given: tier counts only, no hit/false-alarm rates."

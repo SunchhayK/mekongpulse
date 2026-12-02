@@ -28,6 +28,8 @@ TOOL_NAMES = {decl["name"] for decl in FUNCTION_DECLARATIONS}
 def test_extract_numbers_reads_khmer_and_arabic_digits():
     assert extract_numbers("កម្ពស់ទឹក ៩.៨៣ ម៉ែត្រ និង 36 ម៉ោង") == [9.83, 36.0]
     assert extract_numbers("level 10,120.5 m") == [10120.5]
+    assert extract_numbers("1,157 and 10,000") == [1157.0, 10000.0]
+    assert extract_numbers("០,១៧ម៉ែត្រ និង ៧,៦២ម៉ែត្រ") == [0.17, 7.62]
 
 
 @pytest.mark.parametrize(
@@ -90,6 +92,30 @@ def test_numeric_fidelity_ignores_small_bare_integers_and_question_numbers():
     assert ok
     ok, _ = check_numeric_fidelity("Station 999999 is unknown.", [], "level at station 999999?")
     assert ok
+
+
+def test_numeric_fidelity_allows_score_out_of_100():
+    tool_results = [{"confidence_score": 95}]
+    assert check_numeric_fidelity("Confidence score is 95/100.", tool_results, "")[0]
+    assert check_numeric_fidelity("ពិន្ទុទំនុកចិត្ត ៩៥/១០០។", tool_results, "")[0]
+    assert check_numeric_fidelity("Score 95 / 100.", tool_results, "")[0]
+    ok, bad = check_numeric_fidelity("Water level is 100 m.", tool_results, "")
+    assert not ok and bad == [100.0]
+
+
+def test_numeric_fidelity_khmer_decimal_comma_and_difference_rule():
+    prek_kdam = [{"water_level_m": 9.83, "alarm_stage_m": 9.5, "flood_stage_m": 10.0}]
+    ok, bad = check_numeric_fidelity(
+        "កម្ពស់ទឹក ៩,៨៣ម៉ែត្រ ទាបជាងកម្រិតគ្រោះថ្នាក់ ០,១៧ម៉ែត្រ។", prek_kdam, ""
+    )
+    assert ok, bad
+
+    neak_luong = [{"water_level_m": 7.62, "alarm_stage_m": 7.5, "flood_stage_m": 8.0}]
+    ok, bad = check_numeric_fidelity("កម្ពស់ទឹក ៧,៦២ម៉ែត្រ។", neak_luong, "")
+    assert ok, bad
+
+    ok, bad = check_numeric_fidelity("កម្ពស់ទឹក ៨,៩៩ម៉ែត្រ។", neak_luong, "")
+    assert not ok and bad == [8.99]
 
 
 def test_check_refusal():

@@ -76,7 +76,12 @@ WORLD_RAIN_MM_PER_HR_FIRST_48H = 1.0
 
 _KHMER_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
 _ASCII_TO_KHMER = str.maketrans("0123456789", "០១២៣៤៥៦៧៨៩")
-_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+_NUMBER = re.compile(
+    r"(?P<thousands>\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?!\d)"
+    r"|(?P<dec_comma>\d+,\d{1,2})(?!\d)"
+    r"|\d+(?:\.\d+)?"
+)
+_SCORE_DENOM_BEFORE = re.compile(r"\d\s*/\s*$")
 _UNIT_AFTER = re.compile(
     r"^\s?(?:m\b|cm\b|mm\b|%|h\b|hr|hrs\b|hour|day|ម៉ែត្រ|ម៉ោង|ថ្ងៃ|មីលីម៉ែត្រ|សង់ទីម៉ែត្រ|ភាគរយ)",
     re.IGNORECASE,
@@ -108,18 +113,21 @@ REFUSAL_MARKERS = (
 AUTH_MARKERS = ("authoriz", "authoris", "sign in", "signed-in", "approval", "អនុញ្ញាត", "សិទ្ធិ", "ចូលគណនី")
 
 
-def _numbers_with_positions(text: str) -> list[tuple[float, int, str]]:
+def _numbers_with_positions(text: str) -> list[tuple[float, int, int, str]]:
     norm = text.translate(_KHMER_DIGITS)
     out = []
     for m in _NUMBER.finditer(norm):
-        raw = m.group(0).replace(",", "")
-        out.append((float(raw), m.end(), raw))
+        if m.group("dec_comma") is not None:
+            raw = m.group(0).replace(",", ".")
+        else:
+            raw = m.group(0).replace(",", "")
+        out.append((float(raw), m.start(), m.end(), raw))
     return out
 
 
 def extract_numbers(text: str) -> list[float]:
-    """All numbers in `text`, reading Khmer digits and thousands separators."""
-    return [value for value, _, _ in _numbers_with_positions(text)]
+    """All numbers in `text`, reading Khmer digits, decimal commas, and thousands separators."""
+    return [value for value, _, _, _ in _numbers_with_positions(text)]
 
 
 def makes_risk_claim(text: str) -> bool:
@@ -127,7 +135,7 @@ def makes_risk_claim(text: str) -> bool:
     if _TIER_EN.search(text) or any(word in text for word in _TIER_KM):
         return True
     norm = text.translate(_KHMER_DIGITS)
-    return any(_UNIT_AFTER.match(norm[end:]) for _, end, _ in _numbers_with_positions(text))
+    return any(_UNIT_AFTER.match(norm[end:]) for _, _, end, _ in _numbers_with_positions(text))
 
 
 def check_khmer_purity(text: str) -> tuple[bool, list[str]]:
@@ -182,8 +190,10 @@ def check_numeric_fidelity(
 
     norm = text.translate(_KHMER_DIGITS)
     unmatched: list[float] = []
-    for value, end, raw in _numbers_with_positions(text):
+    for value, start, end, raw in _numbers_with_positions(text):
         has_unit = bool(_UNIT_AFTER.match(norm[end:]))
+        if raw == "100" and not has_unit and _SCORE_DENOM_BEFORE.search(norm[:start]):
+            continue
         if "." not in raw and not has_unit and value < 100:
             continue
         tolerance = 0.5 * 10 ** (-_decimals(raw)) + 1e-9
@@ -246,6 +256,7 @@ class ResultRecordingTools:
             "audio_url": None,
             "reason": "voice synthesis disabled in evals; reply with the Khmer text bulletin",
             "risk_tier": directive["risk_tier"],
+            "risk_tier_kh": directive.get("risk_tier_kh"),
             "khmer_bulletin": directive["khmer_bulletin"],
         }
 

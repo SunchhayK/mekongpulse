@@ -295,7 +295,11 @@ async def test_draft_status_update_uses_stored_risk_rows(advisor_tools, repo, se
 
 async def test_publish_denied_without_officer_authorization(advisor_tools):
     result = await advisor_tools.publish_to_channel([COMMUNE])
-    assert result == {"status": "denied", "detail": "Officer authorization required"}
+    assert result == {
+        "status": "denied",
+        "detail": "Officer authorization required",
+        "detail_kh": "ទាមទារការអនុញ្ញាតពីមន្ត្រីមានសមត្ថកិច្ច",
+    }
 
 
 async def test_publish_unavailable_without_publisher(repo, make_pipeline):
@@ -624,3 +628,42 @@ async def test_evaluate_crop_directive_without_stage_is_stage_unknown(advisor_to
     codes = [d["action_code"] for d in result["directives"]]
     assert "STAGE_UNKNOWN_PROTECT_AND_MONITOR" in codes
     assert not any("HARVEST" in code for code in codes)
+
+
+async def test_tools_include_khmer_companion_fields(advisor_tools, repo):
+    from mekong_shared.advisor_eval import check_khmer_purity
+
+    telemetry = await advisor_tools.get_station_telemetry("020102")
+    assert telemetry["station_name_kh"] == "ព្រែកក្ដាម"
+    assert telemetry["source_kh"] == "ផ្ទាល់"
+    assert telemetry["name"] == "Station 020102"
+    assert telemetry["source"] == "live"
+
+    directive = await advisor_tools.evaluate_crop_directive(COMMUNE, "RIPENING", "RICE")
+    assert directive["risk_tier_kh"] == RiskTier(directive["risk_tier"]).label_kh
+    assert directive["crop_type"] == "RICE"
+    assert directive["crop_type_kh"] == "ស្រូវ"
+    assert "forecast_tier_kh" in directive
+    assert directive["station_name_kh"]
+    assert check_khmer_purity(directive["station_name_kh"])[0]
+
+    stored = _risk(
+        COMMUNE, "អង្គរអង្គ", "Angkor Angk", "Prey Veng", RiskTier.WARNING, 72, 12
+    ).model_copy(update={"station_id": "019806", "forecast_tier": RiskTier.DANGER})
+    await repo.save_commune_risks([stored])
+
+    risk = await advisor_tools.get_commune_risk(COMMUNE)
+    assert risk["tier"] == "WARNING"
+    assert risk["tier_kh"] == "ព្រមាន"
+    assert risk["forecast_tier"] == "DANGER"
+    assert risk["forecast_tier_kh"] == "គ្រោះថ្នាក់"
+    assert risk["station_name_kh"] == "អ្នកលឿង"
+
+    voice = await advisor_tools.synthesize_voice_bulletin(COMMUNE)
+    assert voice["risk_tier_kh"] == RiskTier(voice["risk_tier"]).label_kh
+
+    evidence = await advisor_tools.get_commune_evidence(COMMUNE)
+    assert evidence["tier_kh"] == RiskTier(evidence["risk_tier"]).label_kh
+    assert "forecast_tier_kh" in evidence
+    assert evidence["station_name_kh"]
+    assert check_khmer_purity(evidence["station_name_kh"])[0]

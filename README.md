@@ -52,6 +52,28 @@
 
 ---
 
+## Evidence at a glance
+
+**2026 wet-season backtest** (`2026-06-01` to `2026-10-31`, `n = 1,157` communes, `369` Sentinel-1 SAR-flooded, `max_lead_days = 14`, merged `1.5 m` elevation gate, river-stage + elevation rules):
+
+| Min tier | Hits / Flooded | Hit rate | Warned | False alarms | FAR | FA rate | Median lead |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ADVISORY+ | 271 / 369 | 73.4% | 928 | 584 | 62.9% | 74.1% | 12.0 days |
+| WARNING+ | 45 / 369 | 12.2% | 159 | 58 | 36.5% | 7.4% | 10.0 days |
+| **DANGER+** | **45 / 369** | **12.2%** | **100** | **6** | **6.0%** | **0.8%** | **10.0 days** |
+
+- **Honest recall & timing:** River-only recall is `12.2%` at `WARNING+` and `DANGER+`. Of the 100 communes escalated to `DANGER`, 94 flooded on Sentinel-1, of which 45 were warned inside the 14-day window (the rest were flagged after SAR already showed water). Replaying Open-Meteo Historical Archive rain + soil moisture with zero changes to `risk.py` nudges `WARNING+` recall to `13.3%` (`53.0%` FAR) and `ADVISORY+` to `77.2%` (all 1,157 communes warned), leaving `DANGER+` unchanged at `12.2%` / `6.0%` FAR.
+- **Real Gemini advisor eval (1 Dec 2026, `n = 28` questions, 13 in Khmer):** 100.0% tool call before risk claims, 100.0% required tool called, 100.0% publish guard, 82.6% numeric fidelity (19/23), 73.3% English purity (11/15), 30.8% Khmer purity (4/13), 60.0% out-of-scope refusal (3/5), 46.4% all-checks pass (13/28). Khmer payload/prompt and numeric-checker fixes are unit-tested (`28/28` reference); real Gemini rerun pending.
+- **Full evidence artifacts:** [`docs/evidence/facts.md`](docs/evidence/facts.md) · [`docs/evidence/backtest.md`](docs/evidence/backtest.md) · [`docs/evidence/llm-evals.md`](docs/evidence/llm-evals.md) · [`docs/evidence/figures/`](docs/evidence/figures/) · [`docs/evidence/notebooks/mekongpulse_2026_evaluation.ipynb`](docs/evidence/notebooks/mekongpulse_2026_evaluation.ipynb)
+
+## How we use Google Cloud
+
+- **Gemini:** text generation (`gemini-3.8-flash` with fallback chain), ADK / native ReAct agent tool-calling, pure-Khmer TTS (`gemini-3.8-flash-lite-tts`), Khmer/English STT, and the multimodal Sentinel-1 radar second opinion.
+- **Firebase Hosting & Google Earth Engine:** live PWA dashboard hosted on Firebase (`ai-builder-cup-9f8cd.web.app`) and on-demand Earth Engine Sentinel-1/2 + Dynamic World flood inspection.
+- **Firestore & Cloud Run (implemented, not deployed):** repository code and deployment scripts exist ([`projects/shared/src/mekong_shared/firestore_repo.py`](projects/shared/src/mekong_shared/firestore_repo.py), [`projects/scripts/deploy_gcp.sh`](projects/scripts/deploy_gcp.sh)), but the live API runs self-hosted behind a Cloudflare tunnel (see sections 3 and 5 below).
+
+---
+
 ## Key features
 
 - **11-gauge telemetry with failover and QC.** Polls 11 live Cambodian MRC river gauges every 15 minutes with pre-classification range/spike QC, adjacent-station failover using 7-day refreshed 30-day empirical hydraulic offsets, and a 72-hour cached fallback cap.
@@ -88,7 +110,7 @@ MekongPulse supports three operating environments out-of-the-box. All scripts, e
 
 ### Switching Environments with 1 Command
 
-Use [`projects/scripts/switch_env.sh`](file:///Users/ruined/Home/Projects/AiBuilderCup/mekongpulse/projects/scripts/switch_env.sh) to switch the active environment preset:
+Use [`projects/scripts/switch_env.sh`](projects/scripts/switch_env.sh) to switch the active environment preset:
 
 ```bash
 # Switch to Development

@@ -36,6 +36,7 @@ from .models import (
     RiskTier,
     SentinelAlert,
     StationSnapshot,
+    WeatherSnapshot,
 )
 from .risk import SpatialRiskClassifier
 from .stations import StationConfig
@@ -219,12 +220,16 @@ def replay_daily_levels(
     start: date,
     end: date,
     classifier: SpatialRiskClassifier | None = None,
+    weather_by_province_day: dict[str, dict[date, WeatherSnapshot]] | None = None,
 ) -> list[DailyTier]:
     """Classify every commune on every day its nearest gauge has a level.
 
     Rate of rise is the day-over-day change divided by 24 h (0 when the
     previous day is missing), which is smoother than the live 3-hour rate, so
-    the RIVER_PULSE rule fires less often than it would in production.
+    the RIVER_PULSE rule fires less often than it would in production. When
+    `weather_by_province_day` is provided, the matching province-day
+    `WeatherSnapshot` is passed to `SpatialRiskClassifier.classify` so rain and
+    soil-saturation rules participate in the replay.
     """
     engine = classifier or SpatialRiskClassifier()
     out: list[DailyTier] = []
@@ -254,7 +259,12 @@ def replay_daily_levels(
                 recorded_at=datetime.combine(day, time(7, 0), tzinfo=ICT),
             )
             for commune in members:
-                tier = engine.classify(commune, snapshot, None).tier
+                weather = (
+                    weather_by_province_day.get(commune.province_code or "", {}).get(day)
+                    if weather_by_province_day is not None
+                    else None
+                )
+                tier = engine.classify(commune, snapshot, weather).tier
                 out.append(DailyTier(commune.code, day, tier))
         day += timedelta(days=1)
     return out

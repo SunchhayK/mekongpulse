@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertLog } from "@/components/AlertLog";
 import { AssessmentDialog } from "@/components/AssessmentDialog";
-import { BasinMap } from "@/components/BasinMap";
+import { BasinMap, type ReplayOverlayMeta } from "@/components/BasinMap";
 import { BottomNav } from "@/components/BottomNav";
 import { CommuneSearch } from "@/components/CommuneSearch";
 import { HydrographChart, type HydroObservation } from "@/components/HydrographChart";
@@ -26,14 +26,25 @@ import {
   formatDateTime,
   formatNumber,
   TIER_META,
-  TIER_ORDER,
 } from "@/lib/design";
+import {
+  buildReplayCommuneRows,
+  buildReplayStations,
+  defaultReplayDayIndex,
+  formatReplayDate,
+  formatReplayShortDate,
+  REPLAY_QUICK_JUMPS,
+  summarizeReplayDay,
+  type ReplayDataset,
+} from "@/lib/replay-utils";
 
 const REFRESH_MS = 15 * 60 * 1000;
 const MANUAL_REFRESH_MIN_MS = 350;
+const REPLAY_STEP_MS = 220;
 const HERO_TIER_ORDER: FloodRiskTier[] = ["DANGER", "WARNING", "ADVISORY", "NORMAL"];
 
 type RefreshStatus = "idle" | "refreshing" | "done" | "error";
+type MapMode = "live" | "replay";
 
 export default function DashboardPage() {
   const t = useTranslations();
@@ -50,6 +61,13 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatus>("idle");
   const [refreshTick, setRefreshTick] = useState(0);
+  const [mapMode, setMapMode] = useState<MapMode>("live");
+  const [replayData, setReplayData] = useState<ReplayDataset | null>(null);
+  const [replayLoading, setReplayLoading] = useState(false);
+  const [replayError, setReplayError] = useState<string | null>(null);
+  const [replayDayIdx, setReplayDayIdx] = useState(0);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const replaySliderId = useId();
   const refreshingRef = useRef(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -140,6 +158,81 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [selectedStationId, refreshTick]);
+
+  useEffect(() => {
+    if (mapMode !== "replay" || replayData) return;
+    let cancelled = false;
+    setReplayLoading(true);
+    setReplayError(null);
+    fetch("/replay/wet-2026.json")
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<ReplayDataset>;
+      })
+      .then((dataset) => {
+        if (cancelled) return;
+        setReplayData(dataset);
+        setReplayDayIdx(defaultReplayDayIndex(dataset));
+      })
+      .catch(() => {
+        if (!cancelled) setReplayError(t("Replay.loadError"));
+      })
+      .finally(() => {
+        if (!cancelled) setReplayLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapMode, replayData, t]);
+
+  useEffect(() => {
+    if (mapMode !== "replay" || !replayPlaying || !replayData) return;
+    const lastIdx = replayData.dates.length - 1;
+    const timer = setInterval(() => {
+      setReplayDayIdx((prev) => {
+        if (prev >= lastIdx) {
+          setReplayPlaying(false);
+          return lastIdx;
+        }
+        return prev + 1;
+      });
+    }, REPLAY_STEP_MS);
+    return () => clearInterval(timer);
+  }, [mapMode, replayPlaying, replayData]);
+
+  const replayFrame = useMemo(() => {
+    if (mapMode !== "replay" || !replayData) return null;
+    const maxIdx = Math.max(0, replayData.dates.length - 1);
+    const clampedIdx = Math.min(Math.max(replayDayIdx, 0), maxIdx);
+    const { rows, sarFloodedCodes, outcomes } = buildReplayCommuneRows(replayData, clampedIdx);
+    const counts = summarizeReplayDay(replayData, clampedIdx);
+    const replayStations = buildReplayStations(replayData, clampedIdx, locale);
+    const dateIso = replayData.dates[clampedIdx] ?? replayData.meta.window[0];
+    const overlay: ReplayOverlayMeta = {
+      sarFloodedCodes,
+      outcomes,
+      counts,
+      stations: replayStations,
+    };
+    return {
+      dayIdx: clampedIdx,
+      maxIdx,
+      dateIso,
+      dateLabel: formatReplayDate(dateIso, locale),
+      rows,
+      overlay,
+    };
+  }, [mapMode, replayData, replayDayIdx, locale]);
+
+  const handleToggleReplayPlay = useCallback(() => {
+    if (!replayData) return;
+    setReplayPlaying((playing) => {
+      if (playing) return false;
+      const lastIdx = replayData.dates.length - 1;
+      setReplayDayIdx((current) => (current >= lastIdx ? 0 : current));
+      return true;
+    });
+  }, [replayData]);
 
   const selectedStation =
     stations.find((station) => station.station_id === selectedStationId) ?? null;
@@ -333,20 +426,169 @@ export default function DashboardPage() {
         <section className="workspace-grid" id="map" aria-label={t("Map.sectionAria")}>
           <div className="surface map-panel">
             <div className="map-panel-head">
-              <h2 className="title-medium" style={{ margin: 0 }}>
-                {t("Map.title")}
-              </h2>
-              <span className="body-small muted">
-                {t("Map.hint", { count: riskRows.length })}
-              </span>
+              <div className="map-panel-title-group">
+                <h2 className="title-medium" style={{ margin: 0 }}>
+                  {t("Map.title")}
+                </h2>
+                <span className="body-small muted">
+                  {mapMode === "replay" && replayFrame
+                    ? t("Map.replayHint", {
+                        count: replayFrame.rows.length,
+                        date: replayFrame.dateLabel,
+                      })
+                    : t("Map.hint", { count: riskRows.length })}
+                </span>
+              </div>
+              <div className="map-mode-switch" role="group" aria-label={t("Map.modeAria")}>
+                <button
+                  type="button"
+                  className="map-mode-btn label-small"
+                  aria-pressed={mapMode === "live"}
+                  onClick={() => {
+                    setReplayPlaying(false);
+                    setMapMode("live");
+                  }}
+                >
+                  {t("Map.modeLive")}
+                </button>
+                <button
+                  type="button"
+                  className="map-mode-btn label-small"
+                  aria-pressed={mapMode === "replay"}
+                  onClick={() => setMapMode("replay")}
+                >
+                  {t("Map.modeReplay")}
+                </button>
+              </div>
             </div>
+
+            {mapMode === "replay" && (
+              <div className="replay-toolbar" role="region" aria-label={t("Replay.controlsAria")}>
+                {replayLoading ? (
+                  <p className="replay-status-msg body-small" role="status">
+                    {t("Replay.loading")}
+                  </p>
+                ) : replayError ? (
+                  <p className="replay-status-msg body-small" role="alert">
+                    {replayError}
+                  </p>
+                ) : replayFrame && replayData ? (
+                  <>
+                    <div className="replay-toolbar-top">
+                      <div className="replay-play-group">
+                        <button
+                          type="button"
+                          className="replay-play-btn label-small"
+                          aria-pressed={replayPlaying}
+                          aria-label={
+                            replayPlaying ? t("Replay.pauseAria") : t("Replay.playAria")
+                          }
+                          onClick={handleToggleReplayPlay}
+                        >
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 12 12"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            {replayPlaying ? (
+                              <>
+                                <rect x="2" y="1.5" width="3" height="9" rx="0.75" />
+                                <rect x="7" y="1.5" width="3" height="9" rx="0.75" />
+                              </>
+                            ) : (
+                              <path d="M2.5 1.5L10.5 6L2.5 10.5V1.5Z" />
+                            )}
+                          </svg>
+                          <span>{replayPlaying ? t("Replay.pause") : t("Replay.play")}</span>
+                        </button>
+                        <div className="replay-date-readout">
+                          <span className="replay-date-value body-medium">
+                            {replayFrame.dateLabel}
+                          </span>
+                          <span className="replay-day-counter label-small">
+                            {t("Replay.dayCounter", {
+                              current: replayFrame.dayIdx + 1,
+                              total: replayData.dates.length,
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                      <div
+                        className="replay-quick-jumps"
+                        role="group"
+                        aria-label={t("Replay.quickJumpsAria")}
+                      >
+                        {REPLAY_QUICK_JUMPS.map((jumpDate) => {
+                          const jumpIdx = replayData.dates.indexOf(jumpDate);
+                          if (jumpIdx < 0) return null;
+                          return (
+                            <button
+                              key={jumpDate}
+                              type="button"
+                              className="replay-jump-btn label-small"
+                              aria-pressed={replayFrame.dateIso === jumpDate}
+                              onClick={() => {
+                                setReplayPlaying(false);
+                                setReplayDayIdx(jumpIdx);
+                              }}
+                            >
+                              {formatReplayShortDate(jumpDate, locale)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="replay-slider-row">
+                      <label htmlFor={replaySliderId} className="sr-only">
+                        {t("Replay.sliderLabel")}
+                      </label>
+                      <span className="replay-slider-bound label-small" aria-hidden="true">
+                        {formatReplayShortDate(replayData.dates[0], locale)}
+                      </span>
+                      <input
+                        id={replaySliderId}
+                        type="range"
+                        className="replay-slider"
+                        min={0}
+                        max={replayFrame.maxIdx}
+                        step={1}
+                        value={replayFrame.dayIdx}
+                        aria-valuetext={replayFrame.dateLabel}
+                        style={
+                          {
+                            "--attr-min": 0,
+                            "--attr-max": replayFrame.maxIdx,
+                            "--control-value": replayFrame.dayIdx,
+                          } as CSSProperties
+                        }
+                        onChange={(event) => {
+                          setReplayPlaying(false);
+                          setReplayDayIdx(Number(event.target.value));
+                        }}
+                      />
+                      <span className="replay-slider-bound label-small" aria-hidden="true">
+                        {formatReplayShortDate(
+                          replayData.dates[replayFrame.maxIdx],
+                          locale,
+                        )}
+                      </span>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            )}
+
             <BasinMap
-              communes={riskRows}
+              communes={mapMode === "replay" && replayFrame ? replayFrame.rows : riskRows}
               stations={stations}
               tierFilter={tierFilter}
-              selectedStationId={selectedStationId ?? undefined}
+              selectedStationId={mapMode === "live" ? (selectedStationId ?? undefined) : undefined}
               onSelectCommune={setSelectedCommuneCode}
-              onSelectStation={setSelectedStationId}
+              onSelectStation={mapMode === "live" ? setSelectedStationId : undefined}
+              replay={mapMode === "replay" && replayFrame ? replayFrame.overlay : null}
             />
           </div>
 

@@ -12,7 +12,14 @@ import {
   type ProjectedPoint,
 } from "@/lib/basin-map-utils";
 import cambodiaOutline from "@/lib/cambodia-outline.json";
-import { formatMeters, KH_BBOX, TIER_META, TIER_ORDER, tierSeverity } from "@/lib/design";
+import {
+  formatMeters,
+  formatNumber,
+  KH_BBOX,
+  TIER_META,
+  TIER_ORDER,
+  tierSeverity,
+} from "@/lib/design";
 import { pointInRings, ringsBBox, type LngLatRing } from "@/lib/geo";
 import {
   getGoogleMapsApiKey,
@@ -20,7 +27,20 @@ import {
   loadGoogleMaps,
   subscribeGoogleMapsAuthFailure,
 } from "@/lib/google-maps";
+import {
+  REPLAY_EVIDENCE_URL,
+  type ReplayStationPoint,
+  type ReplayVerificationCounts,
+  type ReplayVerificationOutcome,
+} from "@/lib/replay-utils";
 import "./basin-map.css";
+
+export interface ReplayOverlayMeta {
+  sarFloodedCodes: Set<string>;
+  outcomes: Map<string, ReplayVerificationOutcome>;
+  counts: ReplayVerificationCounts;
+  stations: ReplayStationPoint[];
+}
 
 export interface BasinMapProps {
   communes: CommuneRiskRow[];
@@ -29,6 +49,7 @@ export interface BasinMapProps {
   selectedStationId?: string;
   onSelectCommune: (communeCode: string) => void;
   onSelectStation?: (stationId: string) => void;
+  replay?: ReplayOverlayMeta | null;
 }
 
 type BasemapStyle = "light" | "streets" | "terrain";
@@ -47,10 +68,11 @@ interface CommuneEntry {
   color: string;
   severity: number;
   tooltip: string;
+  sarFlooded: boolean;
 }
 
 interface StationEntry {
-  station: StationTelemetry;
+  stationId: string;
   latLng: google.maps.LatLng;
   selected: boolean;
   label: string;
@@ -76,6 +98,7 @@ interface OverlayData {
   normalColor: string;
   outlineColor: string;
   paperColor: string;
+  sarRingColor: string;
   formatClusterTooltip: (count: number) => string;
 }
 
@@ -172,6 +195,7 @@ function createBasinOverlay(
       normalColor: "#64748b",
       outlineColor: "#213a63",
       paperColor: "#ffffff",
+      sarRingColor: "#0369a1",
       formatClusterTooltip: (count) => `${count}`,
     };
 
@@ -287,7 +311,7 @@ function createBasinOverlay(
         button.addEventListener("focus", showTooltip);
         button.addEventListener("mouseleave", callbacks.onLeaveStation);
         button.addEventListener("blur", callbacks.onLeaveStation);
-        button.addEventListener("click", () => callbacks.onSelectStation(entry.station.station_id));
+        button.addEventListener("click", () => callbacks.onSelectStation(entry.stationId));
 
         layer.appendChild(button);
         this.stationButtons.push({ latLng: entry.latLng, button });
@@ -334,6 +358,7 @@ function createBasinOverlay(
       // 1. NORMAL communes (tappable dots)
       if (this.data.normal.length > 0) {
         const radius = this.data.emphasizeNormal ? 4.2 : 3;
+        const sarNormalPts: Array<{ x: number; y: number }> = [];
         ctx.save();
         ctx.globalAlpha = this.data.emphasizeNormal ? 0.85 : 0.42;
         ctx.fillStyle = this.data.normalColor;
@@ -353,8 +378,23 @@ function createBasinOverlay(
           if (x < -8 || x > canvasW + 8 || y < -8 || y > canvasH + 8) continue;
           ctx.moveTo(x + radius, y);
           ctx.arc(x, y, radius, 0, Math.PI * 2);
+          if (entry.sarFlooded) {
+            sarNormalPts.push({ x, y });
+          }
         }
         ctx.fill();
+        if (sarNormalPts.length > 0) {
+          const ringRadius = radius + 2.4;
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = this.data.sarRingColor;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (const pt of sarNormalPts) {
+            ctx.moveTo(pt.x + ringRadius, pt.y);
+            ctx.arc(pt.x, pt.y, ringRadius, 0, Math.PI * 2);
+          }
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
@@ -425,12 +465,20 @@ function createBasinOverlay(
             ctx.lineWidth = 1.5;
             ctx.strokeStyle = this.data.paperColor;
             ctx.stroke();
+            if (entry.sarFlooded) {
+              ctx.beginPath();
+              ctx.arc(x, y, 8.2, 0, Math.PI * 2);
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = this.data.sarRingColor;
+              ctx.stroke();
+            }
           } else {
             const avgLat =
               cluster.items.reduce((sum, item) => sum + item.row.lat, 0) / cluster.items.length;
             const avgLng =
               cluster.items.reduce((sum, item) => sum + item.row.lng, 0) / cluster.items.length;
             const clusterLatLng = new google.maps.LatLng(avgLat, avgLng);
+            const hasSar = cluster.items.some((item) => item.sarFlooded);
             candidates.push({
               kind: "cluster",
               x: cluster.x,
@@ -445,6 +493,13 @@ function createBasinOverlay(
             });
             if (!onCanvas) continue;
             const badgeRadius = cluster.count >= 100 ? 15 : cluster.count >= 10 ? 13 : 11;
+            if (hasSar) {
+              ctx.beginPath();
+              ctx.arc(x, y, badgeRadius + 3.2, 0, Math.PI * 2);
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = this.data.sarRingColor;
+              ctx.stroke();
+            }
             ctx.beginPath();
             ctx.arc(x, y, badgeRadius, 0, Math.PI * 2);
             ctx.fillStyle = cluster.representative.color;
@@ -485,9 +540,11 @@ export function BasinMap({
   selectedStationId,
   onSelectCommune,
   onSelectStation,
+  replay = null,
 }: BasinMapProps) {
   const t = useTranslations("Map");
   const tierT = useTranslations("Tier");
+  const replayT = useTranslations("Replay");
   const locale = useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
@@ -692,13 +749,30 @@ export function BasinMap({
                 : tierT("forecast", { tier: tierT(row.forecast_tier) })
             }`
           : "";
+      const sarFlooded = Boolean(replay?.sarFloodedCodes.has(row.commune_code));
+      const outcome = replay?.outcomes.get(row.commune_code);
+      const replaySuffix = replay
+        ? [
+            sarFlooded ? t("sarTooltipFlag") : null,
+            outcome === "hit"
+              ? replayT("outcomeHit")
+              : outcome === "missed"
+                ? replayT("outcomeMissed")
+                : outcome === "false_alarm"
+                  ? replayT("outcomeFalseAlarm")
+                  : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "";
 
       const entry: CommuneEntry = {
         row,
         latLng,
         color: colorOf(meta.color),
         severity: tierSeverity(row.tier),
-        tooltip: `${row.commune_name_kh} (${row.commune_name_en}) — ${tierT(row.tier)}${lead}${forecast}`,
+        tooltip: `${row.commune_name_kh} (${row.commune_name_en}) — ${tierT(row.tier)}${lead}${forecast}${replaySuffix ? ` · ${replaySuffix}` : ""}`,
+        sarFlooded,
       };
 
       if (row.tier === "NORMAL") {
@@ -709,20 +783,45 @@ export function BasinMap({
     });
 
     const stationEntries: StationEntry[] = [];
-    stations.forEach((station) => {
-      const position =
-        station.lat != null && station.lng != null
-          ? { lat: station.lat, lng: station.lng }
-          : STATION_POSITIONS[station.station_id];
-      if (!position) return;
-      const level = formatMeters(station.level_m);
-      stationEntries.push({
-        station,
-        latLng: new google.maps.LatLng(position.lat, position.lng),
-        selected: station.station_id === selectedStationId,
-        label: t("stationTooltip", { name: station.name, level }),
+    if (replay) {
+      replay.stations.forEach((station) => {
+        const statusLabel =
+          station.status === "above_alarm"
+            ? t("stationStatusAbove")
+            : station.status === "near_alarm"
+              ? t("stationStatusNear")
+              : t("stationStatusBelow");
+        const label =
+          station.pct_of_alarm != null
+            ? t("stationReplayTooltip", {
+                name: station.name,
+                pct: station.pct_of_alarm.toFixed(1),
+                status: statusLabel,
+              })
+            : t("stationReplayNoData", { name: station.name });
+        stationEntries.push({
+          stationId: station.station_id,
+          latLng: new google.maps.LatLng(station.lat, station.lng),
+          selected: station.status === "above_alarm",
+          label,
+        });
       });
-    });
+    } else {
+      stations.forEach((station) => {
+        const position =
+          station.lat != null && station.lng != null
+            ? { lat: station.lat, lng: station.lng }
+            : STATION_POSITIONS[station.station_id];
+        if (!position) return;
+        const level = formatMeters(station.level_m);
+        stationEntries.push({
+          stationId: station.station_id,
+          latLng: new google.maps.LatLng(position.lat, position.lng),
+          selected: station.station_id === selectedStationId,
+          label: t("stationTooltip", { name: station.name, level }),
+        });
+      });
+    }
 
     overlay.updateData({
       normal,
@@ -732,9 +831,10 @@ export function BasinMap({
       normalColor: colorOf(TIER_META.NORMAL.color),
       outlineColor: colorOf("var(--navy)"),
       paperColor: colorOf("var(--paper)"),
+      sarRingColor: colorOf("var(--sky-deep)"),
       formatClusterTooltip: (count) => t("clusterTooltip", { count }),
     });
-  }, [mapEpoch, positioned, stations, selectedStationId, tierFilter, t, tierT]);
+  }, [mapEpoch, positioned, stations, selectedStationId, tierFilter, replay, t, tierT, replayT]);
 
   const clampedTooltipStyle = useMemo(() => {
     if (!tooltip) return undefined;
@@ -798,7 +898,60 @@ export function BasinMap({
         <span className="item">
           <span className="station-mark" aria-hidden="true" /> {t("stationLegend")}
         </span>
+        {replay && (
+          <span className="item">
+            <span className="sar-ring-swatch" aria-hidden="true" /> {t("sarFloodedLegend")}
+          </span>
+        )}
       </div>
+      {replay && (
+        <div
+          className="replay-verification-bar"
+          aria-label={replayT("verificationAria")}
+        >
+          <div className="replay-verification-metrics label-small">
+            <span className="replay-metric replay-metric--hit">
+              <span className="replay-metric-dot" aria-hidden="true" />
+              <span>{replayT("outcomeHit")}</span>
+              <strong className="replay-metric-count">
+                {formatNumber(replay.counts.hits, locale)}
+              </strong>
+            </span>
+            <span className="replay-metric replay-metric--missed">
+              <span className="replay-metric-dot" aria-hidden="true" />
+              <span>{replayT("outcomeMissed")}</span>
+              <strong className="replay-metric-count">
+                {formatNumber(replay.counts.missed, locale)}
+              </strong>
+            </span>
+            <span className="replay-metric replay-metric--false">
+              <span className="replay-metric-dot" aria-hidden="true" />
+              <span>{replayT("outcomeFalseAlarm")}</span>
+              <strong className="replay-metric-count">
+                {formatNumber(replay.counts.falseAlarms, locale)}
+              </strong>
+            </span>
+            <span className="replay-metric replay-metric--sar">
+              <span className="sar-ring-swatch" aria-hidden="true" />
+              <span>{replayT("sarFloodedCount")}</span>
+              <strong className="replay-metric-count">
+                {formatNumber(replay.counts.sarFloodedByDay, locale)}
+              </strong>
+            </span>
+          </div>
+          <p className="replay-scope-caption body-small">
+            {replayT("scopeCaption")}
+            <a
+              href={REPLAY_EVIDENCE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="replay-evidence-link"
+            >
+              {replayT("evidenceLink")}
+            </a>
+          </p>
+        </div>
+      )}
     </div>
   );
 }

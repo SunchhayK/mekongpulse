@@ -3,7 +3,7 @@
     "2022-06-01",
     "2022-10-31"
   ],
-  "levels_file": "mrc_ffw levels, fetch-ffw on 2026-12-01",
+  "levels_file": "/tmp/ffw_levels.csv",
   "stations_with_data": [
     "014501",
     "014901",
@@ -18,9 +18,9 @@
   "commune_days": 177021,
   "commune_days_by_tier": {
     "NORMAL": 140154,
-    "DANGER": 10875,
-    "WARNING": 1828,
-    "ADVISORY": 24164
+    "ADVISORY": 30463,
+    "DANGER": 6018,
+    "WARNING": 386
   },
   "station_peak": {
     "014501": {

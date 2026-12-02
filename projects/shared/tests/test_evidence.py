@@ -471,3 +471,78 @@ async def test_evidence_parity_with_fused_forecast_ensemble_and_calibration(
     assert "glofas_integrated" in payload.confidence_reasons
     assert "flood_hub_verified" in payload.confidence_reasons
     assert "calibrated_station" in payload.confidence_reasons
+
+
+async def test_evidence_khmer_strings_are_100_percent_pure_khmer(
+    repo, gazetteer, make_pipeline
+):
+    from mekong_shared.advisor_eval import check_khmer_purity
+    from mekong_shared.models import FloodForecast
+
+    pipeline = make_pipeline(repo, healthy_handlers())
+    # Series with stuck run + spike so both failing QC detail_kh paths run.
+    levels = [12.0 + 0.01 * i for i in range(25)]
+    for i in range(4, 12):
+        levels[i] = 12.50
+    levels[18] = 14.20
+    await _save_series(
+        repo, STATION, [(60 * (24 - i), lvl) for i, lvl in enumerate(levels)], rate=0.05
+    )
+    # Peer station so upstream_coherence detail_kh runs.
+    await _save_series(repo, "033401", _hourly(24, 25, lambda h: 7.2 + 0.02 * h))
+
+    commune = gazetteer.get(COMMUNE)
+    await repo.save_weather(
+        WeatherSnapshot(
+            province_code=commune.province_code or "03",
+            latitude=commune.lat or 12.0,
+            longitude=commune.lng or 105.46,
+            precipitation_48h_mm=50.0,
+            precipitation_7d_mm=140.0,
+            max_rain_24h_mm=30.0,
+            soil_moisture_pct=80.0,
+            fetched_at=datetime.now(timezone.utc),
+            ensemble_spread_mm=22.0,
+            ensemble_agreement=0.84,
+        )
+    )
+    now = datetime.now(timezone.utc)
+    fused = FloodForecast(
+        station_id=STATION,
+        issued_at=now,
+        forecast_days=10,
+        peak_severity=RiskTier.DANGER,
+        peak_time=now + timedelta(days=3),
+        confidence=0.84,
+        source="fused",
+        quality_verified=True,
+        forecast_trend="FALL",
+        sources=["glofas_v4", "google_flood_hub"],
+    )
+    await pipeline.state_store.set_json(
+        f"flood_forecast:station:{STATION}",
+        fused.model_dump(mode="json"),
+        ttl_seconds=3600,
+    )
+
+    payload = await build_evidence(pipeline, COMMUNE)
+    khmer_fields: list[tuple[str, str]] = [
+        *((f"qc.{c.id}", c.detail_kh) for c in payload.qc.checks),
+        *((f"cross.{c.id}", c.detail_kh) for c in payload.cross_checks),
+        *((f"chain.{s.id}", s.text_kh) for s in payload.evidence_chain),
+        ("limitations", payload.limitations.text_kh),
+    ]
+    for label, text in khmer_fields:
+        ok, offenders = check_khmer_purity(text)
+        assert ok, f"{label} leaked Latin tokens {offenders}: {text!r}"
+
+    # Also verify unavailable branches of GloFAS and Flood Hub are pure Khmer.
+    await pipeline.state_store.set_json(
+        f"flood_forecast:station:{STATION}",
+        fused.model_copy(update={"source": "none", "sources": []}).model_dump(mode="json"),
+        ttl_seconds=3600,
+    )
+    payload_unavail = await build_evidence(pipeline, COMMUNE)
+    for c in payload_unavail.cross_checks:
+        ok, offenders = check_khmer_purity(c.detail_kh)
+        assert ok, f"unavailable cross.{c.id} leaked Latin tokens {offenders}: {c.detail_kh!r}"

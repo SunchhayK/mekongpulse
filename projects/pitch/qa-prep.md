@@ -8,7 +8,7 @@ Yes, that was a real false alarm, and we found it ourselves. One rule compared t
 
 ### 2. "What is your hit rate? Did you backtest it?"
 
-We have not measured a hit rate yet, and we will not quote one we don't have. We built the backtest and replayed four real seasons of MRC river data through the engine. What we lack is a list of which communes flooded and when. We are requesting NCDM's affected-commune lists, and the fallback is Sentinel-1 flood maps. **[update if the request has been answered.]** One finding already: across three wet seasons the seven mainstream gauges crossed alarm on only 3 days, so rain and tributary rules matter more than the main river.
+Yes, against Sentinel-1 SAR flood ground truth for the 2026 wet season (`1,157` replayed communes, `369` SAR-flooded, `14`-day lead window, merged `1.5 m` elevation gate). At **DANGER+**, **94 of 100** escalated communes actually flooded on Sentinel-1 (**6.0% false-alarm ratio**, **0.8% false-alarm rate**, **10.0-day median lead**), with **45 of 369 (12.2%)** warned inside the 14-day pre-flood window (the remaining 49 were flagged after SAR already showed water). We will not claim rain closes that recall gap: replaying Open-Meteo Historical Archive rain and soil moisture with zero rule changes only nudges `WARNING+` recall from `12.2%` to `13.3%` (raising `WARNING+` FAR from `36.5%` to `53.0%`) and leaves `DANGER+` unchanged at `12.2%` / `6.0%` FAR. Most missed floods sit on western tributaries outside the 7 MRC mainstream gauges or start as early paddy ponding before the mainstream rises; we still want NCDM's affected-commune list as a human-impact cross-check.
 
 ### 3. "Why not just use EWS1294?"
 

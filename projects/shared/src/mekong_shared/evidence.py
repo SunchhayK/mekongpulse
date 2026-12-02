@@ -225,7 +225,7 @@ def _check_stuck(points: list[tuple[datetime, float]]) -> QCCheck:
         )
         detail_kh = (
             f"កម្រិតទឹកនៅដូចគ្នា {longest_value:.2f} ម៉ែត្រ អស់រយៈពេល {longest:.1f} ម៉ោង "
-            f"ចាប់ពីម៉ោង {longest_start:%H:%M} UTC ថ្ងៃទី {longest_start:%d/%m/%Y}។"
+            f"ចាប់ពីម៉ោង {longest_start:%H:%M} ម៉ោងសកល ថ្ងៃទី {longest_start:%d/%m/%Y}។"
         )
     return QCCheck(id="stuck", status=status, detail=detail, detail_kh=detail_kh)
 
@@ -264,7 +264,7 @@ def _check_spike(points: list[tuple[datetime, float]]) -> QCCheck:
     else:
         t1, t2 = worst_pair
         detail = f"Implausible step of {worst:.2f} m between {t1:%H:%M} and {t2:%H:%M} UTC."
-        detail_kh = f"ការលោតខុសប្រក្រតី {worst:.2f} ម៉ែត្រ រវាងម៉ោង {t1:%H:%M} និង {t2:%H:%M} UTC។"
+        detail_kh = f"ការលោតខុសប្រក្រតី {worst:.2f} ម៉ែត្រ រវាងម៉ោង {t1:%H:%M} និង {t2:%H:%M} ម៉ោងសកល។"
     return QCCheck(id="spike", status=status, detail=detail, detail_kh=detail_kh)
 
 
@@ -415,6 +415,7 @@ async def _upstream_coherence(
             continue  # nearest station with data, not merely the nearest station
         distance_km = _haversine_km(cfg.lat, cfg.lng, other.lat, other.lng)
         own_word, peer_word = _DIRECTION_EN[own[0]], _DIRECTION_EN[peer[0]]
+        other_name_kh = other.name_kh or other.id
         disagree = own[0] * peer[0] == -1  # flat is compatible with either direction
         if disagree:
             detail = (
@@ -423,7 +424,7 @@ async def _upstream_coherence(
             )
             detail_kh = (
                 f"ការផ្ទៀងផ្ទាត់បែបប៉ាន់ស្មាន៖ ទិសដៅទឹក 24 ម៉ោងមិនស្របគ្នា — {_DIRECTION_KH[own[0]]} "
-                f"នៅទីនេះ តែ {_DIRECTION_KH[peer[0]]} នៅស្ថានីយ៍ {other.name_en} "
+                f"នៅទីនេះ តែ {_DIRECTION_KH[peer[0]]} នៅស្ថានីយ៍ {other_name_kh} "
                 f"(ចម្ងាយ {distance_km:.0f} គ.ម)។"
             )
         else:
@@ -433,7 +434,7 @@ async def _upstream_coherence(
             )
             detail_kh = (
                 f"ការផ្ទៀងផ្ទាត់បែបប៉ាន់ស្មាន៖ ទិសដៅទឹក 24 ម៉ោង {_DIRECTION_KH[own[0]]} នៅទីនេះ "
-                f"ស្របនឹងស្ថានីយ៍ {other.name_en} (ចម្ងាយ {distance_km:.0f} គ.ម) "
+                f"ស្របនឹងស្ថានីយ៍ {other_name_kh} (ចម្ងាយ {distance_km:.0f} គ.ម) "
                 f"ដែល{_DIRECTION_KH[peer[0]]}ផងដែរ។"
             )
         return CrossCheck(
@@ -460,7 +461,7 @@ def _glofas_coherence(
             id="glofas_coherence",
             status="unavailable",
             detail="No GloFAS v4 discharge forecast available for this station.",
-            detail_kh="មិនមានព្យាករណ៍លំហូរទឹក GloFAS v4 សម្រាប់ស្ថានីយ៍នេះទេ។",
+            detail_kh="មិនមានព្យាករណ៍លំហូរទឹកពីប្រព័ន្ធព្យាករណ៍លំហូរទឹកសកលសម្រាប់ស្ថានីយ៍នេះទេ។",
         )
 
     rate = station.rate_of_rise_m_per_hr
@@ -476,7 +477,7 @@ def _glofas_coherence(
             f"observed gauge direction ({obs_en}, {rate:+.2f} m/hr)."
         )
         detail_kh = (
-            f"ទិសដៅ GloFAS v4 រយៈពេល {flood_forecast.forecast_days} ថ្ងៃ ({fc_kh}) "
+            f"ទិសដៅប្រព័ន្ធព្យាករណ៍លំហូរទឹកសកល រយៈពេល {flood_forecast.forecast_days} ថ្ងៃ ({fc_kh}) "
             f"ផ្ទុយពីការវាស់ជាក់ស្តែងនៅស្ថានីយ៍ ({obs_kh}, {rate:+.2f} ម៉ែត្រ/ម៉ោង)។"
         )
     else:
@@ -485,7 +486,7 @@ def _glofas_coherence(
             f"observed gauge behavior ({obs_en}, peak {flood_forecast.peak_severity.value})."
         )
         detail_kh = (
-            f"ទិសដៅ GloFAS v4 រយៈពេល {flood_forecast.forecast_days} ថ្ងៃ ({fc_kh}) "
+            f"ទិសដៅប្រព័ន្ធព្យាករណ៍លំហូរទឹកសកល រយៈពេល {flood_forecast.forecast_days} ថ្ងៃ ({fc_kh}) "
             f"ស្របនឹងស្ថានភាពជាក់ស្តែង ({obs_kh}, កម្រិតខ្ពស់បំផុត {flood_forecast.peak_severity.label_kh})។"
         )
     return CrossCheck(
@@ -507,7 +508,7 @@ def _ensemble_agreement(weather: WeatherSnapshot | None) -> CrossCheck:
     agree_pct = int(round(weather.ensemble_agreement * 100))
     spread = weather.ensemble_spread_mm
     spread_en = f" (7 d P10-P90 spread {spread:.0f} mm)" if spread is not None else ""
-    spread_kh = f" (គម្លាត 7 ថ្ងៃ P10-P90 {spread:.0f} ម.ម)" if spread is not None else ""
+    spread_kh = f" (គម្លាតព្យាករណ៍ 7 ថ្ងៃ {spread:.0f} ម.ម)" if spread is not None else ""
     agree = weather.ensemble_agreement >= 0.55
     if agree:
         detail = f"Weather ensemble models agree at {agree_pct}%{spread_en}."
@@ -536,7 +537,7 @@ def _flood_hub_agreement(
             id="flood_hub_agreement",
             status="unavailable",
             detail="Google Flood Hub status not active for this station.",
-            detail_kh="មិនមានទិន្នន័យ Google Flood Hub សម្រាប់ស្ថានីយ៍នេះទេ។",
+            detail_kh="មិនមានទិន្នន័យពីប្រព័ន្ធព្យាករណ៍ទឹកជំនន់សកលសម្រាប់ស្ថានីយ៍នេះទេ។",
         )
     tier_gap = abs(flood_forecast.peak_severity.severity - risk.tier.severity)
     agree = tier_gap <= 1
@@ -548,7 +549,7 @@ def _flood_hub_agreement(
             f"classified tier ({risk.tier.value}){verified_en}."
         )
         detail_kh = (
-            f"កម្រិតខ្ពស់បំផុតពី Google Flood Hub ({flood_forecast.peak_severity.label_kh}) "
+            f"កម្រិតខ្ពស់បំផុតពីប្រព័ន្ធព្យាករណ៍ទឹកជំនន់សកល ({flood_forecast.peak_severity.label_kh}) "
             f"ស្របនឹងកម្រិតហានិភ័យ ({risk.tier.label_kh}){verified_kh}។"
         )
     else:
@@ -557,7 +558,7 @@ def _flood_hub_agreement(
             f"classified tier ({risk.tier.value}){verified_en}."
         )
         detail_kh = (
-            f"កម្រិតខ្ពស់បំផុតពី Google Flood Hub ({flood_forecast.peak_severity.label_kh}) "
+            f"កម្រិតខ្ពស់បំផុតពីប្រព័ន្ធព្យាករណ៍ទឹកជំនន់សកល ({flood_forecast.peak_severity.label_kh}) "
             f"ខុសគ្នាពីកម្រិតហានិភ័យ ({risk.tier.label_kh}){verified_kh}។"
         )
     return CrossCheck(
@@ -604,6 +605,11 @@ def _confidence(
 # --- evidence chain --------------------------------------------------------------
 
 _FRESHNESS_KH: dict[Freshness, str] = {"fresh": "ថ្មី", "recent": "មធ្យម", "stale": "ចាស់"}
+_SOURCE_KH: dict[str, str] = {
+    "live": "ផ្ទាល់",
+    "fallback": "ប៉ាន់ស្មានជំនួស",
+    "cache": "ទិន្នន័យរក្សាទុក",
+}
 
 _LIMITATIONS = Limitations(
     text_en=(
@@ -625,9 +631,12 @@ def _chain(
     freshness: Freshness,
     risk: CommuneRisk,
     primary: Directive,
+    station_name_kh: str | None = None,
 ) -> list[ChainStep]:
     rate = station.rate_of_rise_m_per_hr
     level, alarm, flood = station.level_m, station.alarm_stage_m, station.flood_stage_m
+    station_label_kh = station_name_kh or station.station_id
+    source_kh = _SOURCE_KH.get(station.source, "មិនស្គាល់")
 
     reading = ChainStep(
         id="reading",
@@ -637,9 +646,9 @@ def _chain(
             f"({freshness}, source: {station.source})."
         ),
         text_kh=(
-            f"ស្ថានីយ៍ {station.name} ({station.station_id})៖ កម្រិតទឹក {level:.2f} ម៉ែត្រ "
-            f"កត់ត្រានៅម៉ោង {station.recorded_at:%H:%M} UTC ថ្ងៃទី {station.recorded_at:%d/%m/%Y} "
-            f"អាយុ {age_minutes} នាទី ({_FRESHNESS_KH[freshness]}, ប្រភព៖ {station.source})។"
+            f"ស្ថានីយ៍ {station_label_kh} ({station.station_id})៖ កម្រិតទឹក {level:.2f} ម៉ែត្រ "
+            f"កត់ត្រានៅម៉ោង {station.recorded_at:%H:%M} ម៉ោងសកល ថ្ងៃទី {station.recorded_at:%d/%m/%Y} "
+            f"អាយុ {age_minutes} នាទី ({_FRESHNESS_KH[freshness]}, ប្រភព៖ {source_kh})។"
         ),
     )
 
@@ -706,7 +715,7 @@ def _chain(
     tier = ChainStep(
         id="tier",
         text_en=f"Risk tier: {risk.tier.value} (score {risk.score}/100).{lead_en}",
-        text_kh=f"កម្រិតហានិភ័យ៖ {risk.tier.label_kh} ({risk.tier.value}) ពិន្ទុ {risk.score}/100។{lead_kh}",
+        text_kh=f"កម្រិតហានិភ័យ៖ {risk.tier.label_kh} ពិន្ទុ {risk.score}/100។{lead_kh}",
     )
 
     directive = ChainStep(
@@ -716,7 +725,7 @@ def _chain(
             f"for the default {DIRECTIVE_STAGE.value.lower()} stage."
         ),
         text_kh=(
-            f"សកម្មភាពចម្បង៖ {primary.title_kh} ({primary.action_code}) "
+            f"សកម្មភាពចម្បង៖ {primary.title_kh} "
             f"សម្រាប់ដំណាក់កាលលំនាំដើម {DIRECTIVE_STAGE.label_kh}។"
         ),
     )
@@ -815,6 +824,10 @@ async def build_evidence(pipeline: Pipeline, commune_code: str) -> EvidencePaylo
         forecast_lead_days=risk.forecast_lead_days,
     )
 
+    stations = load_stations(str(pipeline.settings.data_dir))
+    station_cfg = stations.get(station.station_id)
+    station_name_kh = station_cfg.name_kh if station_cfg is not None else None
+
     return EvidencePayload(
         commune_code=commune.code,
         commune_name_kh=commune.name_kh,
@@ -845,6 +858,13 @@ async def build_evidence(pipeline: Pipeline, commune_code: str) -> EvidencePaylo
         ),
         qc=qc,
         cross_checks=cross_checks,
-        evidence_chain=_chain(station, age_minutes, freshness, risk, primary_directive(directives)),
+        evidence_chain=_chain(
+            station,
+            age_minutes,
+            freshness,
+            risk,
+            primary_directive(directives),
+            station_name_kh=station_name_kh,
+        ),
         limitations=_LIMITATIONS,
     )
