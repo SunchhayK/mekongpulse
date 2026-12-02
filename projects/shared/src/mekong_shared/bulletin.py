@@ -478,6 +478,7 @@ class GeminiTextClient:
 # ---- Gemini polish guards (pure, deterministic) ---------------------------
 POLISH_CACHE_VERSION = "v1"
 POLISH_CACHE_TTL_SECONDS = 6 * 3600
+_USE_TEMPLATE = "use_template"  # negative-cache marker returned by _cached_polish
 _POLISH_MIN_CHARS = 30
 _POLISH_MAX_RATIO = 2.5
 _NUMERIC_TOLERANCE = 0.051
@@ -851,7 +852,7 @@ class BulletinBuilder:
         lines.append("សូមបងប្អូនរក្សាសុវត្ថិភាព និងតាមដានសារបន្ទាប់។")
         return sanitize_khmer_tts("\n".join(lines))
 
-    polish_timeout_seconds: float = 8.0
+    polish_timeout_seconds: float = 4.0
 
     async def build(
         self,
@@ -894,8 +895,12 @@ class BulletinBuilder:
 
         polished: tuple[str, str] | None = None
         if not force_polish:
-            polished = await self._cached_polish(cache_key)
+            cached = await self._cached_polish(cache_key)
+            if cached == _USE_TEMPLATE:
+                return template_kh, template_en
+            polished = cached
         if polished is None:
+            reason: str | None = None
             try:
                 raw = await asyncio.wait_for(
                     self._text.generate(_polish_prompt(body_kh, body_en, risk.tier)),
@@ -903,23 +908,27 @@ class BulletinBuilder:
                 )
                 polished = _parse_polish_json(raw)
             except TimeoutError:
-                return self._fallback(commune, risk, "timeout", template_kh, template_en)
+                reason = "timeout"
             except Exception as exc:  # noqa: BLE001 - polishing must never break bulletins
                 reason = f"{type(exc).__name__}: {exc}"[:200]
-                return self._fallback(commune, risk, reason, template_kh, template_en)
-            rejection = validate_polished_bulletin(
-                polished[0], polished[1], body_kh, body_en, risk.tier
-            )
-            if rejection is not None:
-                return self._fallback(
-                    commune, risk, f"guard:{rejection}", template_kh, template_en
+            if polished is not None:
+                rejection = validate_polished_bulletin(
+                    polished[0], polished[1], body_kh, body_en, risk.tier
                 )
-            await self._store_polish(cache_key, polished)
+                if rejection is not None:
+                    reason = f"guard:{rejection}"
+            if reason is not None:
+                await self._store_cache(cache_key, {"use_template": True, "reason": reason})
+                return self._fallback(commune, risk, reason, template_kh, template_en)
+            await self._store_cache(
+                cache_key, {"khmer": polished[0], "english": polished[1]}
+            )
 
         kh, en = polished
         return _join_footer(kh, footer_kh), _join_footer(en, footer_en)
 
-    async def _cached_polish(self, key: str) -> tuple[str, str] | None:
+    async def _cached_polish(self, key: str) -> tuple[str, str] | str | None:
+        """Return cached polish, ``_USE_TEMPLATE`` for a negative entry, or None."""
         if self._state_store is None:
             return None
         try:
@@ -927,23 +936,19 @@ class BulletinBuilder:
         except Exception:  # noqa: BLE001 - cache miss on store failure
             log.warning("Bulletin polish cache read failed for %s", key)
             return None
-        if (
-            isinstance(cached, dict)
-            and isinstance(cached.get("khmer"), str)
-            and isinstance(cached.get("english"), str)
-        ):
+        if not isinstance(cached, dict):
+            return None
+        if cached.get("use_template") is True:
+            return _USE_TEMPLATE
+        if isinstance(cached.get("khmer"), str) and isinstance(cached.get("english"), str):
             return cached["khmer"], cached["english"]
         return None
 
-    async def _store_polish(self, key: str, polished: tuple[str, str]) -> None:
+    async def _store_cache(self, key: str, value: dict) -> None:
         if self._state_store is None:
             return
         try:
-            await self._state_store.set_json(
-                key,
-                {"khmer": polished[0], "english": polished[1]},
-                ttl_seconds=POLISH_CACHE_TTL_SECONDS,
-            )
+            await self._state_store.set_json(key, value, ttl_seconds=POLISH_CACHE_TTL_SECONDS)
         except Exception:  # noqa: BLE001 - caching is best-effort
             log.warning("Bulletin polish cache write failed for %s", key)
 

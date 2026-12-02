@@ -13,6 +13,7 @@ from mekong_shared.bulletin import (
     BILINGUAL_SEPARATOR,
     BRAND_SPOKEN_KH,
     BRAND_WRITTEN,
+    POLISH_CACHE_TTL_SECONDS,
     BulletinBuilder,
     GeminiTextClient,
     format_bilingual_broadcast,
@@ -427,12 +428,59 @@ async def test_polish_cache_avoids_duplicate_calls_unless_forced():
     await _build(fake, state_store=store, force_polish=True)
     assert len(fake.prompts) == 2
 
-    # Rejected rewrites are never cached.
-    other_store = InMemoryStateStore()
+
+
+async def test_polish_guard_rejection_is_negatively_cached():
+    store = InMemoryStateStore()
+    pkh, pen = _good_polish()
     bad = _FakeText(_json(pkh + " Flood", pen))
-    await _build(bad, state_store=other_store)
-    await _build(bad, state_store=other_store)
+
+    assert await _build(bad, state_store=store) == _templates()
+    assert len(bad.prompts) == 1
+    # Second build serves the template straight from the negative cache: 0 LLM calls.
+    assert await _build(bad, state_store=store) == _templates()
+    assert len(bad.prompts) == 1
+
+    # force_polish bypasses the negative cache.
+    await _build(bad, state_store=store, force_polish=True)
     assert len(bad.prompts) == 2
+
+
+async def test_polish_timeout_is_negatively_cached(caplog):
+    store = InMemoryStateStore()
+    pkh, pen = _good_polish()
+    slow = _FakeText(_json(pkh, pen), delay=1.0)
+    builder = BulletinBuilder(slow, state_store=store)
+    builder.polish_timeout_seconds = 0.01
+
+    with caplog.at_level(logging.WARNING, logger="mekongpulse.bulletin"):
+        first = await builder.build(*_inputs(), generated_at=_FIXED_AT)
+    assert first == _templates() and "reason=timeout" in caplog.text
+    assert len(slow.prompts) == 1
+
+    second = await builder.build(*_inputs(), generated_at=_FIXED_AT)
+    assert second == _templates()
+    assert len(slow.prompts) == 1
+
+
+async def test_polish_negative_cache_sentinel_shape_and_default_timeout():
+    store = InMemoryStateStore()
+    builder = BulletinBuilder(_FakeText(exc=RuntimeError("boom")), state_store=store)
+    assert builder.polish_timeout_seconds == 4.0
+    seen: list[tuple[str, dict, int | None]] = []
+    original = store.set_json
+
+    async def _spy(key, value, ttl_seconds=None):
+        seen.append((key, value, ttl_seconds))
+        return await original(key, value, ttl_seconds=ttl_seconds)
+
+    store.set_json = _spy  # type: ignore[method-assign]
+    await builder.build(*_inputs(), generated_at=_FIXED_AT)
+    assert len(seen) == 1
+    key, value, ttl = seen[0]
+    assert key.startswith("bulletin_polish:")
+    assert value == {"use_template": True, "reason": "RuntimeError: boom"}
+    assert ttl == POLISH_CACHE_TTL_SECONDS
 
 
 def test_validate_polished_bulletin_rules():
