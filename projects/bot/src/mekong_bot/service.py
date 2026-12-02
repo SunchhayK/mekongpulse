@@ -783,11 +783,15 @@ class BotService:
         """Best-effort Khmer voice note after a publish; never fails the approval."""
         if self.audio_publisher is None:
             return
-        try:
+
+        async def _deliver() -> bool:
             audio = await resolve_watch_audio(self.pipeline, run, timeout=2.0)
             if audio is None:
-                return
-            sent = await asyncio.wait_for(self.audio_publisher(run, audio), timeout=4.0)
+                return False
+            return bool(await self.audio_publisher(run, audio))  # type: ignore[misc]
+
+        try:
+            sent = await asyncio.wait_for(_deliver(), timeout=4.0)
             if sent:
                 await self.repo.mark_agent_run_audio_sent(run.id, datetime.now(timezone.utc))
         except Exception as exc:  # noqa: BLE001 - voice follow-up is optional
@@ -883,7 +887,7 @@ class BotService:
                     stage = sub.crop_stage
         try:
             result = await self.pipeline.assess_commune(
-                code, stage, with_audio=True, crop_type=crop_type
+                code, stage, with_audio=True, crop_type=crop_type, polish_mode="cache_only"
             )
         except (CommuneNotFound, AssessmentUnavailable):
             return BotReply(
