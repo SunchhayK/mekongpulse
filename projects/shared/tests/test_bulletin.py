@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from mekong_shared.agronomy import AgriDecisionEngine
 from mekong_shared.bulletin import (
@@ -15,7 +18,9 @@ from mekong_shared.bulletin import (
     format_bilingual_broadcast,
     markdown_to_telegram_html,
     sanitize_khmer_tts,
+    validate_polished_bulletin,
 )
+from mekong_shared.cache import InMemoryStateStore
 from mekong_shared.models import (
     Commune,
     CommuneRisk,
@@ -254,3 +259,210 @@ def test_templates_include_7day_rain_multiday_outlook_and_reliability():
     assert "5 ថ្ងៃ" in kh and "about 5 days" in en
     assert "គ្រោះថ្នាក់" in kh and "Danger" in en
     assert "DANGER" not in kh
+
+
+# ---- Gemini polish: grounding + purity guards -----------------------------
+
+_FIXED_AT = datetime(2026, 11, 29, 3, 15, tzinfo=UTC)
+_KH_EXTRA = "សូមបងប្អូនអានសារនេះដោយយកចិត្តទុកដាក់។"
+
+
+class _FakeText:
+    def __init__(self, response=None, *, exc: BaseException | None = None, delay: float = 0.0):
+        self.response = response
+        self.exc = exc
+        self.delay = delay
+        self.prompts: list[str] = []
+
+    async def generate(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if self.exc is not None:
+            raise self.exc
+        return self.response
+
+
+def _inputs(tier: RiskTier = RiskTier.WARNING):
+    directives = AgriDecisionEngine().evaluate(tier, CropStage.RIPENING, lead_time_hours=35)
+    return _commune(), _risk(tier), directives, _station(), _weather()
+
+
+def _templates(tier: RiskTier = RiskTier.WARNING) -> tuple[str, str]:
+    return BulletinBuilder().build_templates(*_inputs(tier), generated_at=_FIXED_AT)
+
+
+def _body(text: str) -> str:
+    return text[: text.rfind("\n🔗 ")].rstrip()
+
+
+def _footer(text: str) -> str:
+    return text[text.rfind("\n🔗 ") + 1 :]
+
+
+def _good_polish(tier: RiskTier = RiskTier.WARNING) -> tuple[str, str]:
+    kh, en = _templates(tier)
+    polished_kh = f"{_body(kh)}\n{_KH_EXTRA}"
+    polished_en = _body(en).replace("What to do now", "Please act now") + "\nStay safe."
+    return polished_kh, polished_en
+
+
+async def _build(text_client, *, tier=RiskTier.WARNING, state_store=None, force_polish=False):
+    builder = BulletinBuilder(text_client, state_store=state_store)
+    return await builder.build(
+        *_inputs(tier), force_polish=force_polish, generated_at=_FIXED_AT
+    )
+
+
+def _json(kh: str, en: str) -> str:
+    return json.dumps({"khmer": kh, "english": en}, ensure_ascii=False)
+
+
+async def test_polish_valid_gemini_json_returns_polished_with_official_footer():
+    pkh, pen = _good_polish()
+    fake = _FakeText(f"```json\n{_json(pkh, pen)}\n```")
+    kh, en = await _build(fake)
+    tkh, ten = _templates()
+
+    assert len(fake.prompts) == 1
+    assert '{"khmer"' in fake.prompts[0] and "WARNING" in fake.prompts[0]
+    assert _KH_EXTRA in kh and "Please act now" in en
+    # Deterministic link + brand footer are always re-attached intact, exactly once.
+    assert kh.endswith(_footer(tkh)) and en.endswith(_footer(ten))
+    assert kh.count("https://") == 1 and en.count("https://") == 1
+
+
+async def test_polish_echoed_footer_is_not_duplicated():
+    pkh, pen = _good_polish()
+    tkh, ten = _templates()
+    fake = _FakeText(_json(f"{pkh}\n\n{_footer(tkh)}", f"{pen}\n\n{_footer(ten)}"))
+    kh, en = await _build(fake)
+    assert _KH_EXTRA in kh
+    assert kh.count("https://") == 1 and en.count("https://") == 1
+
+
+async def test_polish_hallucinated_number_falls_back_to_template(caplog):
+    pkh, pen = _good_polish()
+    fake = _FakeText(_json(pkh, pen + "\nWater may rise 999 cm."))
+    with caplog.at_level(logging.WARNING, logger="mekongpulse.bulletin"):
+        result = await _build(fake)
+    assert result == _templates()
+    assert "BULLETIN_POLISH_FALLBACK" in caplog.text
+    assert "english_unknown_number:999" in caplog.text
+
+
+async def test_polish_khmer_digit_hallucination_falls_back():
+    pkh, pen = _good_polish()
+    fake = _FakeText(_json(pkh + "\nទឹកអាចឡើង ៩៩៩ សង់ទីម៉ែត្រ។", pen))
+    assert await _build(fake) == _templates()
+
+
+async def test_polish_escalated_tier_falls_back(caplog):
+    pkh, pen = _good_polish()
+    escalated_en = pen.replace("Flood Warning", "Flood Danger")
+    with caplog.at_level(logging.WARNING, logger="mekongpulse.bulletin"):
+        assert await _build(_FakeText(_json(pkh, escalated_en))) == _templates()
+    assert "english_tier_changed:DANGER" in caplog.text
+
+    escalated_kh = pkh.replace("ប្រកាសព្រមានទឹកជំនន់", "ប្រកាសអាសន្នទឹកជំនន់")
+    assert await _build(_FakeText(_json(escalated_kh, pen))) == _templates()
+
+
+async def test_polish_downgraded_tier_falls_back():
+    pkh, pen = _good_polish()
+    downgraded_en = pen.replace("Flood Warning", "Flood Advisory")
+    assert await _build(_FakeText(_json(pkh, downgraded_en))) == _templates()
+    downgraded_kh = pkh.replace("ប្រកាសព្រមានទឹកជំនន់", "សារប្រុងប្រយ័ត្នទឹកជំនន់")
+    assert await _build(_FakeText(_json(downgraded_kh, pen))) == _templates()
+
+
+async def test_polish_latin_leak_in_khmer_falls_back(caplog):
+    pkh, pen = _good_polish()
+    with caplog.at_level(logging.WARNING, logger="mekongpulse.bulletin"):
+        assert await _build(_FakeText(_json(pkh + " Flood alert", pen))) == _templates()
+    assert "khmer_latin_leak" in caplog.text
+
+
+async def test_polish_timeout_falls_back(caplog):
+    pkh, pen = _good_polish()
+    builder = BulletinBuilder(_FakeText(_json(pkh, pen), delay=1.0))
+    builder.polish_timeout_seconds = 0.01
+    with caplog.at_level(logging.WARNING, logger="mekongpulse.bulletin"):
+        result = await builder.build(*_inputs(), generated_at=_FIXED_AT)
+    assert result == _templates()
+    assert "reason=timeout" in caplog.text
+
+
+async def test_polish_provider_error_and_malformed_json_fall_back(caplog):
+    with caplog.at_level(logging.WARNING, logger="mekongpulse.bulletin"):
+        assert await _build(_FakeText(exc=RuntimeError("503 UNAVAILABLE"))) == _templates()
+        assert await _build(_FakeText("not json at all")) == _templates()
+        assert await _build(_FakeText('["khmer", "english"]')) == _templates()
+    assert "RuntimeError: 503 UNAVAILABLE" in caplog.text
+    assert "JSONDecodeError" in caplog.text
+
+
+async def test_polish_gating_skips_gemini_below_warning_unless_forced():
+    fake = _FakeText(exc=AssertionError("must not be called"))
+    assert await _build(fake, tier=RiskTier.ADVISORY) == _templates(RiskTier.ADVISORY)
+    assert fake.prompts == []
+    assert await _build(None) == _templates()  # no text client -> templates
+
+    pkh, pen = _good_polish(RiskTier.ADVISORY)
+    forced = _FakeText(_json(pkh, pen))
+    kh, _ = await _build(forced, tier=RiskTier.ADVISORY, force_polish=True)
+    assert len(forced.prompts) == 1 and _KH_EXTRA in kh
+
+
+async def test_polish_cache_avoids_duplicate_calls_unless_forced():
+    store = InMemoryStateStore()
+    pkh, pen = _good_polish()
+    fake = _FakeText(_json(pkh, pen))
+
+    first = await _build(fake, state_store=store)
+    second = await _build(fake, state_store=store)
+    assert first == second and _KH_EXTRA in first[0]
+    assert len(fake.prompts) == 1
+
+    await _build(fake, state_store=store, force_polish=True)
+    assert len(fake.prompts) == 2
+
+    # Rejected rewrites are never cached.
+    other_store = InMemoryStateStore()
+    bad = _FakeText(_json(pkh + " Flood", pen))
+    await _build(bad, state_store=other_store)
+    await _build(bad, state_store=other_store)
+    assert len(bad.prompts) == 2
+
+
+def test_validate_polished_bulletin_rules():
+    tkh, ten = (_body(t) for t in _templates())
+    pkh, pen = _good_polish()
+    tier = RiskTier.WARNING
+    assert validate_polished_bulletin(tkh, ten, tkh, ten, tier) is None
+    assert validate_polished_bulletin(pkh, pen, tkh, ten, tier) is None
+
+    # Khmer digits and decimal commas map onto template numbers.
+    assert validate_polished_bulletin(
+        pkh + "\nកម្ពស់ទឹក ១៥,៥០ ម៉ែត្រ។", pen + "\nLevel 15,50 m.", tkh, ten, tier
+    ) is None
+    # Rounding within tolerance and a difference of template numbers (15.50 - 15.20).
+    assert validate_polished_bulletin(pkh, pen + "\nAbout 15.5 m, 0.30 m over.", tkh, ten, tier) is None
+
+    assert validate_polished_bulletin("", pen, tkh, ten, tier) == "khmer_empty"
+    assert validate_polished_bulletin(pkh, "short", tkh, ten, tier) == "english_too_short"
+    assert validate_polished_bulletin(pkh * 3, pen, tkh, ten, tier) == "khmer_too_long"
+    assert validate_polished_bulletin("Flood warning " * 5, pen, tkh, ten, tier) == (
+        "khmer_missing_khmer_script"
+    )
+    assert validate_polished_bulletin(
+        pkh, pen + "\nSee https://evil.example/x", tkh, ten, tier
+    ) == "english_unknown_url"
+    # Brand name is allowed in Khmer; threshold phrases are not tier changes.
+    assert validate_polished_bulletin(pkh + " Mekong Pulse", pen, tkh, ten, tier) is None
+    assert validate_polished_bulletin(
+        pkh, pen + "\nThe river is above the warning level.", tkh, ten, tier
+    ) is None
+    assert validate_polished_bulletin(
+        pkh, pen.replace("Flood Warning", "Flood Notice"), tkh, ten, tier
+    ) == "english_tier_missing"

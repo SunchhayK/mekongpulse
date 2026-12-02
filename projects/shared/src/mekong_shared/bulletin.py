@@ -9,7 +9,9 @@ scripts are generated separately and deterministically in 100% pure Khmer script
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -473,6 +475,182 @@ class GeminiTextClient:
         raise RuntimeError("No Gemini model configured")
 
 
+# ---- Gemini polish guards (pure, deterministic) ---------------------------
+POLISH_CACHE_VERSION = "v1"
+POLISH_CACHE_TTL_SECONDS = 6 * 3600
+_POLISH_MIN_CHARS = 30
+_POLISH_MAX_RATIO = 2.5
+_NUMERIC_TOLERANCE = 0.051
+
+_KH_TO_ASCII_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
+_NUMBER_RE = re.compile(r"[0-9០-៩]+(?:[.,][0-9០-៩]+)?")
+_MD_LINK_TARGET_RE = re.compile(r"\]\(\s*https?://[^\s)]*\s*\)")
+_KHMER_SCRIPT_RE = re.compile(r"[ក-៿]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+_JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
+# Threshold phrases ("warning level 15.20 m", "below flood danger") name gauge
+# stages, not the commune's risk tier, so they are removed before tier checks.
+_EN_THRESHOLD_RE = re.compile(
+    r"\b(?:below|above|from|to|under|over)\s+(?:the\s+)?(?:flood\s+)?"
+    r"(?:danger|warning|alarm)(?:\s+(?:level|stage|line|mark)s?)?\b"
+    r"|\b(?:flood\s+)?(?:danger|warning|alarm|flood)\s+(?:level|stage|line|mark)s?\b",
+    re.IGNORECASE,
+)
+_EN_TIER_WORD_RE = re.compile(r"\b(normal|advisory|warning|danger)\b", re.IGNORECASE)
+_EN_TIER_BY_WORD = {t.value.lower(): t for t in RiskTier}
+
+
+def _strip_urls(text: str) -> str:
+    return _URL_RE.sub(" ", _MD_LINK_TARGET_RE.sub("]", text))
+
+
+def _numbers(text: str) -> list[float]:
+    out: list[float] = []
+    for raw in _NUMBER_RE.findall(_strip_urls(text)):
+        try:
+            out.append(float(raw.translate(_KH_TO_ASCII_DIGITS).replace(",", ".")))
+        except ValueError:  # pragma: no cover - regex guarantees digits
+            continue
+    return out
+
+
+def _en_tiers(text: str) -> set[RiskTier]:
+    stripped = _EN_THRESHOLD_RE.sub(" ", text)
+    return {_EN_TIER_BY_WORD[m.lower()] for m in _EN_TIER_WORD_RE.findall(stripped)}
+
+
+def _kh_tier_terms(tier: RiskTier) -> tuple[str, ...]:
+    terms = [_TIER_HEADING_KH[tier], f"កម្រិត{tier.label_kh}"]
+    if tier is RiskTier.DANGER:
+        terms.append("អាសន្ន")
+    return tuple(terms)
+
+
+def _kh_tiers(text: str) -> set[RiskTier]:
+    return {t for t in RiskTier if any(term in text for term in _kh_tier_terms(t))}
+
+
+def validate_polished_bulletin(
+    polished_kh: str,
+    polished_en: str,
+    template_kh: str,
+    template_en: str,
+    risk_tier: RiskTier,
+) -> str | None:
+    """Return None when an LLM rewrite is safe to publish, else a short reason.
+
+    The deterministic templates are the only source of facts: the rewrite may not
+    add numbers, change the risk tier, or leak Latin script into the Khmer text.
+    """
+    for lang, polished, template in (
+        ("khmer", polished_kh, template_kh),
+        ("english", polished_en, template_en),
+    ):
+        if not isinstance(polished, str) or not polished.strip():
+            return f"{lang}_empty"
+        length = len(polished.strip())
+        if length < _POLISH_MIN_CHARS:
+            return f"{lang}_too_short"
+        if length > _POLISH_MAX_RATIO * max(len(template), _POLISH_MIN_CHARS):
+            return f"{lang}_too_long"
+
+    template_urls = set(_URL_RE.findall(template_kh)) | set(_URL_RE.findall(template_en))
+    for lang, polished in (("khmer", polished_kh), ("english", polished_en)):
+        if any(url not in template_urls for url in _URL_RE.findall(polished)):
+            return f"{lang}_unknown_url"
+
+    if not _KHMER_SCRIPT_RE.search(polished_kh):
+        return "khmer_missing_khmer_script"
+    kh_latin_check = _strip_urls(polished_kh).replace("Mekong Pulse", " ")
+    leak = _LATIN_RE.search(kh_latin_check)
+    if leak:
+        return "khmer_latin_leak"
+
+    # Tier preservation: other tiers' headings are never allowed; other tier
+    # words only if the deterministic template already mentions them (e.g. a
+    # 7-day outlook "may reach Danger").
+    for t, heading in _TIER_HEADING_EN.items():
+        if t is not risk_tier and heading.lower() in _EN_THRESHOLD_RE.sub(" ", polished_en).lower():
+            return f"english_tier_changed:{t.value}"
+    for t, heading in _TIER_HEADING_KH.items():
+        if t is not risk_tier and heading in polished_kh:
+            return f"khmer_tier_changed:{t.value}"
+    extra_en = _en_tiers(polished_en) - _en_tiers(template_en) - {risk_tier}
+    if extra_en:
+        return f"english_tier_changed:{min(t.value for t in extra_en)}"
+    extra_kh = _kh_tiers(polished_kh) - _kh_tiers(template_kh) - {risk_tier}
+    if extra_kh:
+        return f"khmer_tier_changed:{min(t.value for t in extra_kh)}"
+    if risk_tier not in _en_tiers(polished_en):
+        return "english_tier_missing"
+    if _TIER_HEADING_KH[risk_tier] not in polished_kh and risk_tier.label_kh not in polished_kh:
+        return "khmer_tier_missing"
+
+    # Numeric fidelity: every number must come from the templates (rounded) or
+    # be a simple difference of two template numbers.
+    allowed = set(_numbers(template_kh)) | set(_numbers(template_en))
+    diffs = {round(abs(a - b), 6) for a in allowed for b in allowed if a != b}
+    candidates = allowed | diffs
+    for lang, polished in (("khmer", polished_kh), ("english", polished_en)):
+        for value in _numbers(polished):
+            if not any(abs(value - c) <= _NUMERIC_TOLERANCE for c in candidates):
+                return f"{lang}_unknown_number:{value:g}"
+    return None
+
+
+def _split_footer(text: str) -> tuple[str, str]:
+    """Split a template into (body, deterministic link + brand footer)."""
+    idx = text.rfind("\n🔗 ")
+    if idx < 0:
+        return text, ""
+    return text[:idx].rstrip(), text[idx:].lstrip("\n")
+
+
+def _drop_footer_lines(text: str) -> str:
+    """Remove link/brand footer lines an LLM may echo; the template footer is re-added."""
+    kept = [
+        line
+        for line in text.splitlines()
+        if not line.lstrip().startswith("🔗") and BRAND_WRITTEN not in line
+    ]
+    return "\n".join(kept).strip()
+
+
+def _parse_polish_json(raw: str) -> tuple[str, str]:
+    text = (raw or "").strip()
+    fenced = _JSON_FENCE_RE.match(text)
+    if fenced:
+        text = fenced.group(1)
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise TypeError("polish response is not a JSON object")
+    kh, en = data.get("khmer"), data.get("english")
+    if not isinstance(kh, str) or not isinstance(en, str):
+        raise TypeError("polish response missing khmer/english strings")
+    return _drop_footer_lines(kh), _drop_footer_lines(en)
+
+
+def _polish_prompt(body_kh: str, body_en: str, risk_tier: RiskTier) -> str:
+    return (
+        "You rewrite official flood bulletins for Cambodian rice farmers.\n"
+        "Rewrite the two bulletins below so they read naturally: warm, clear, "
+        "empathetic, farmer-ready Khmer and crisp plain English.\n"
+        "STRICT RULES:\n"
+        "1. Do NOT add, remove, round or change ANY number. Copy every number exactly.\n"
+        f"2. Keep the risk tier exactly {risk_tier.value} "
+        f"(Khmer heading '{_TIER_HEADING_KH[risk_tier]}', English heading "
+        f"'{_TIER_HEADING_EN[risk_tier]}'). Never escalate or downgrade it.\n"
+        "3. Keep every action and every fact; add no new facts, places or advice.\n"
+        "4. The Khmer text must be 100% Khmer script: no English or Latin letters at all.\n"
+        "5. Keep the Markdown structure (emoji, **bold** headings, • bullets). "
+        "Do not add links, dates or a footer.\n"
+        "6. Keep each text about the same length as the original.\n"
+        'Respond with ONLY this JSON object and nothing else: '
+        '{"khmer": "<rewritten Khmer bulletin>", "english": "<rewritten English bulletin>"}\n\n'
+        f"KHMER BULLETIN:\n{body_kh}\n\nENGLISH BULLETIN:\n{body_en}\n"
+    )
+
+
 class BulletinBuilder:
     def __init__(
         self,
@@ -673,6 +851,8 @@ class BulletinBuilder:
         lines.append("សូមបងប្អូនរក្សាសុវត្ថិភាព និងតាមដានសារបន្ទាប់។")
         return sanitize_khmer_tts("\n".join(lines))
 
+    polish_timeout_seconds: float = 8.0
+
     async def build(
         self,
         commune: Commune,
@@ -685,8 +865,13 @@ class BulletinBuilder:
         web_base_url: str | None = None,
         generated_at: datetime | None = None,
     ) -> tuple[str, str]:
-        """Return deterministic Markdown (khmer, english) written bulletins."""
-        return self.build_templates(
+        """Return Markdown (khmer, english) written bulletins.
+
+        The deterministic templates are always built first and returned unless a
+        Gemini rewrite passes every grounding/purity guard. Polishing only runs
+        with a text client, for WARNING+ tiers or when ``force_polish`` is set.
+        """
+        template_kh, template_en = self.build_templates(
             commune,
             risk,
             directives,
@@ -695,3 +880,89 @@ class BulletinBuilder:
             web_base_url=web_base_url,
             generated_at=generated_at,
         )
+        if self._text is None:
+            return template_kh, template_en
+        if not force_polish and risk.tier.severity < RiskTier.WARNING.severity:
+            return template_kh, template_en
+
+        body_kh, footer_kh = _split_footer(template_kh)
+        body_en, footer_en = _split_footer(template_en)
+        digest = hashlib.sha256(f"{body_kh}\x00{body_en}".encode()).hexdigest()[:20]
+        cache_key = (
+            f"bulletin_polish:{POLISH_CACHE_VERSION}:{commune.code}:{risk.tier.value}:{digest}"
+        )
+
+        polished: tuple[str, str] | None = None
+        if not force_polish:
+            polished = await self._cached_polish(cache_key)
+        if polished is None:
+            try:
+                raw = await asyncio.wait_for(
+                    self._text.generate(_polish_prompt(body_kh, body_en, risk.tier)),
+                    timeout=self.polish_timeout_seconds,
+                )
+                polished = _parse_polish_json(raw)
+            except TimeoutError:
+                return self._fallback(commune, risk, "timeout", template_kh, template_en)
+            except Exception as exc:  # noqa: BLE001 - polishing must never break bulletins
+                reason = f"{type(exc).__name__}: {exc}"[:200]
+                return self._fallback(commune, risk, reason, template_kh, template_en)
+            rejection = validate_polished_bulletin(
+                polished[0], polished[1], body_kh, body_en, risk.tier
+            )
+            if rejection is not None:
+                return self._fallback(
+                    commune, risk, f"guard:{rejection}", template_kh, template_en
+                )
+            await self._store_polish(cache_key, polished)
+
+        kh, en = polished
+        return _join_footer(kh, footer_kh), _join_footer(en, footer_en)
+
+    async def _cached_polish(self, key: str) -> tuple[str, str] | None:
+        if self._state_store is None:
+            return None
+        try:
+            cached = await self._state_store.get_json(key)
+        except Exception:  # noqa: BLE001 - cache miss on store failure
+            log.warning("Bulletin polish cache read failed for %s", key)
+            return None
+        if (
+            isinstance(cached, dict)
+            and isinstance(cached.get("khmer"), str)
+            and isinstance(cached.get("english"), str)
+        ):
+            return cached["khmer"], cached["english"]
+        return None
+
+    async def _store_polish(self, key: str, polished: tuple[str, str]) -> None:
+        if self._state_store is None:
+            return
+        try:
+            await self._state_store.set_json(
+                key,
+                {"khmer": polished[0], "english": polished[1]},
+                ttl_seconds=POLISH_CACHE_TTL_SECONDS,
+            )
+        except Exception:  # noqa: BLE001 - caching is best-effort
+            log.warning("Bulletin polish cache write failed for %s", key)
+
+    @staticmethod
+    def _fallback(
+        commune: Commune,
+        risk: CommuneRisk,
+        reason: str,
+        template_kh: str,
+        template_en: str,
+    ) -> tuple[str, str]:
+        log.warning(
+            "BULLETIN_POLISH_FALLBACK commune=%s tier=%s reason=%s",
+            commune.code,
+            risk.tier.value,
+            reason,
+        )
+        return template_kh, template_en
+
+
+def _join_footer(body: str, footer: str) -> str:
+    return f"{body.rstrip()}\n\n{footer}" if footer else body
