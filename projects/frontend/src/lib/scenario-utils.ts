@@ -1,6 +1,11 @@
 // Pure helpers for the what-if scenario toolbar.
 
-import type { FloodRiskTier, ScenarioRequest, ScenarioResult } from "@/lib/api";
+import type {
+  AdvisorScenarioPayload,
+  FloodRiskTier,
+  ScenarioRequest,
+  ScenarioResult,
+} from "@/lib/api";
 
 export interface ScenarioPreset {
   id: "stungTrengKandal" | "kratiePreyVeng";
@@ -77,4 +82,110 @@ export function tierDeltas(
     baseline: result.baseline_counts[tier] ?? 0,
     scenario: result.scenario_counts[tier] ?? 0,
   }));
+}
+
+/* --- Chat → What-If map handoff ------------------------------------------- */
+
+export const PENDING_SCENARIO_STORAGE_KEY = "mekongpulse.pending_scenario.v1";
+const PENDING_SCENARIO_MAX_AGE_MS = 10 * 60 * 1000;
+
+function sessionStore(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function savePendingScenario(payload: AdvisorScenarioPayload, now = Date.now()): void {
+  try {
+    sessionStore()?.setItem(
+      PENDING_SCENARIO_STORAGE_KEY,
+      JSON.stringify({ request: payload.request, result: payload.result, createdAt: now }),
+    );
+  } catch {
+    // Storage full or blocked: the map URL still carries the parameters.
+  }
+}
+
+/** Reads and removes the pending scenario; null when absent, malformed or older than 10 min. */
+export function consumePendingScenario(now = Date.now()): AdvisorScenarioPayload | null {
+  const store = sessionStore();
+  if (!store) return null;
+  try {
+    const raw = store.getItem(PENDING_SCENARIO_STORAGE_KEY);
+    store.removeItem(PENDING_SCENARIO_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AdvisorScenarioPayload & { createdAt: number }>;
+    const age = now - Number(parsed.createdAt);
+    if (!Number.isFinite(age) || age < 0 || age > PENDING_SCENARIO_MAX_AGE_MS) return null;
+    if (!parsed.request || typeof parsed.request !== "object") return null;
+    const result = parsed.result;
+    if (!result || typeof result !== "object" || !Array.isArray(result.scenario_risks)) return null;
+    if (result.scenario_risks.length === 0) return null;
+    return { request: parsed.request, result };
+  } catch {
+    return null;
+  }
+}
+
+const STATION_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+
+/** Map URL for a scenario; the query is the fallback when sessionStorage is not shared (new tab). */
+export function buildScenarioMapHref(req: ScenarioRequest): string {
+  const params = new URLSearchParams({ mode: "scenario" });
+  const [station] = Object.entries(req.station_deltas_m ?? {});
+  if (station) {
+    params.set("station", station[0]);
+    params.set("delta", String(station[1]));
+  }
+  const [province] = Object.entries(req.province_rain_deltas_mm ?? {});
+  if (province) {
+    params.set("province", province[0]);
+    params.set("rain", String(province[1]));
+  }
+  return `/?${params.toString()}`;
+}
+
+function isEmptyRequest(req: ScenarioRequest): boolean {
+  return (
+    Object.keys(req.station_deltas_m).length === 0 &&
+    Object.keys(req.province_rain_deltas_mm).length === 0
+  );
+}
+
+/** Parses `?mode=scenario&station=&delta=&province=&rain=`; unknown or invalid values are dropped. */
+export function parseScenarioQuery(search: string): {
+  modeScenario: boolean;
+  request: ScenarioRequest | null;
+} {
+  const params = new URLSearchParams(search);
+  const modeScenario = params.get("mode") === "scenario";
+  if (!modeScenario) return { modeScenario, request: null };
+  const station = params.get("station");
+  const province = params.get("province");
+  const request = buildScenarioRequest({
+    stationId: station && STATION_ID_PATTERN.test(station) ? station : null,
+    stationDeltaM: Number(params.get("delta") ?? 0),
+    province:
+      province && (SCENARIO_PROVINCES as readonly string[]).includes(province) ? province : null,
+    rainDeltaMm: Number(params.get("rain") ?? 0),
+  });
+  return { modeScenario, request: isEmptyRequest(request) ? null : request };
+}
+
+const AUDIO_TIMING_MAX_S = 60;
+
+/**
+ * Seconds between the text post and the voice note, formatted for a chip.
+ * Null when there is no plausible timing (missing, unparseable, <= 0 or > 60 s).
+ */
+export function formatAudioDeliverySeconds(
+  publishedAt?: string | null,
+  audioSentAt?: string | null,
+): string | null {
+  if (!publishedAt || !audioSentAt) return null;
+  const elapsed = (Date.parse(audioSentAt) - Date.parse(publishedAt)) / 1000;
+  if (!Number.isFinite(elapsed) || elapsed <= 0 || elapsed > AUDIO_TIMING_MAX_S) return null;
+  return elapsed < 1 ? elapsed.toFixed(2) : elapsed.toFixed(1);
 }

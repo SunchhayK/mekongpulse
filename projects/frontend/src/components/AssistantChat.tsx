@@ -4,7 +4,21 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { useLocale, useTranslations } from "next-intl";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, ApiError, type AdvisorAction, type AdvisorToolCall } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  type AdvisorAction,
+  type AdvisorScenarioPayload,
+  type AdvisorToolCall,
+} from "@/lib/api";
+import { useRouter } from "@/i18n/navigation";
+import { TIER_META } from "@/lib/design";
+import {
+  buildScenarioMapHref,
+  consumePendingScenario,
+  savePendingScenario,
+  tierDeltas,
+} from "@/lib/scenario-utils";
 import { MicIcon, SendIcon, StopIcon } from "./icons";
 
 export interface AssistantChatProps {
@@ -25,6 +39,7 @@ export interface ChatMessage {
   toolCalls?: AdvisorToolCall[];
   actions?: AdvisorAction[];
   guardFired?: boolean;
+  scenario?: AdvisorScenarioPayload | null;
 }
 
 const MARKDOWN_COMPONENTS: Components = {
@@ -49,6 +64,8 @@ const TOOL_NAME_KEYS = new Set([
   "get_commune_evidence",
   "draft_status_update",
   "publish_to_channel",
+  "simulate_basin_scenario",
+  "get_harvest_triage",
 ]);
 
 const ACTION_STATUS_KEYS = new Set(["posted", "denied", "unavailable", "error"]);
@@ -70,6 +87,8 @@ export function AssistantChat({
   setMessages,
 }: AssistantChatProps) {
   const t = useTranslations("Officer");
+  const tierT = useTranslations("Tier");
+  const router = useRouter();
   const locale = useLocale() === "en" ? "en" : "km";
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -325,6 +344,7 @@ export function AssistantChat({
           toolCalls: reply.tool_calls,
           actions: reply.actions,
           guardFired: reply.grounding_guard?.fired ?? false,
+          scenario: reply.scenario ?? null,
         },
       ]);
     } catch (err) {
@@ -354,6 +374,16 @@ export function AssistantChat({
       return t(`actions.telegram_post.${action.status}`);
     }
     return t("actions.unknown", { status: action.status });
+  }
+
+  function openScenarioMap(scenario: AdvisorScenarioPayload) {
+    // Restored threads drop the per-commune rows; the map then re-runs from the URL.
+    if (scenario.result.scenario_risks.length > 0) {
+      savePendingScenario(scenario);
+    } else {
+      consumePendingScenario();
+    }
+    router.push(buildScenarioMapHref(scenario.request));
   }
 
   const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
@@ -401,6 +431,54 @@ export function AssistantChat({
                 message.content
               )}
             </div>
+            {message.scenario && (
+              <section className="chat-scenario-card" aria-label={t("scenarioCard.title")}>
+                <div className="chat-scenario-head">
+                  <span className="label-small chat-scenario-title">{t("scenarioCard.title")}</span>
+                  <span className="body-small mono">
+                    {t("scenarioCard.summary", {
+                      count: message.scenario.result.escalated_count,
+                      ms: message.scenario.result.execution_ms.toFixed(0),
+                    })}
+                  </span>
+                </div>
+                <ul className="scenario-deltas" aria-label={t("scenarioCard.deltasAria")}>
+                  {tierDeltas(message.scenario.result).map(({ tier, baseline, scenario }) => (
+                    <li
+                      key={tier}
+                      className="scenario-delta label-small"
+                      data-changed={baseline !== scenario}
+                    >
+                      <span
+                        className="swatch"
+                        style={{ background: TIER_META[tier].color }}
+                        aria-hidden="true"
+                      />
+                      <span>{tierT(tier)}</span>
+                      <span className="mono">
+                        {baseline} → {scenario}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {message.scenario.result.provenance_tags.length > 0 && (
+                  <div className="provenance-chips" aria-label={t("scenarioCard.provenanceAria")}>
+                    {message.scenario.result.provenance_tags.map((tag) => (
+                      <span key={tag} className="provenance-chip label-small mono">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn btn--filled btn--compact label-small chat-scenario-cta"
+                  onClick={() => openScenarioMap(message.scenario!)}
+                >
+                  {t("scenarioCard.viewOnMap")}
+                </button>
+              </section>
+            )}
             {message.toolCalls && message.toolCalls.length > 0 && (
               <details className="officer-tools">
                 <summary className="label-small">{t("toolsUsed", { count: message.toolCalls.length })}</summary>

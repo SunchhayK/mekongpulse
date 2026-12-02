@@ -397,6 +397,16 @@ export interface AdvisorReply {
   actions: AdvisorAction[];
   /** Deterministic post-check: fired when an unverified risk claim was replaced. */
   grounding_guard?: { fired: boolean; reason: string | null };
+  /** Present when the advisor ran `simulate_basin_scenario`. */
+  scenario?: AdvisorScenarioPayload | null;
+}
+
+/** Contract name for the /advisor response body. */
+export type AdvisorResponse = AdvisorReply;
+
+export interface AdvisorScenarioPayload {
+  request: ScenarioRequest;
+  result: ScenarioResult;
 }
 
 export interface AdvisorRequest {
@@ -447,6 +457,8 @@ export interface AgentRun {
   prev_audit_hash?: string | null;
   audit_hash?: string | null;
   audio_url?: string | null;
+  audio_uri?: string | null;
+  audio_sent_at?: string | null;
 }
 
 /* --- What-if scenarios + harvest triage (POST /api/v1/scenarios/simulate) --- */
@@ -853,4 +865,6 @@ export const api = {
     };
   },
   watchChannelInfo: () => request<ChannelInfo>("/api/v1/watch/channel-info"),
+  /** Public CAP 1.2 Atom feed of published alerts (no auth). */
+  capFeedUrl: () => `${API_BASE}/api/v1/cap/feed.xml`,
 };

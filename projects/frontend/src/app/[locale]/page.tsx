@@ -22,6 +22,7 @@ import {
   type FloodRiskTier,
   type HydroForecastPoint,
   type HydroPoint,
+  type ScenarioRequest,
   type ScenarioResult,
   type StationTelemetry,
 } from "@/lib/api";
@@ -40,6 +41,7 @@ import {
   summarizeReplayDay,
   type ReplayDataset,
 } from "@/lib/replay-utils";
+import { consumePendingScenario, parseScenarioQuery } from "@/lib/scenario-utils";
 
 const REFRESH_MS = 15 * 60 * 1000;
 const MANUAL_REFRESH_MIN_MS = 350;
@@ -71,6 +73,9 @@ export default function DashboardPage() {
   const [replayDayIdx, setReplayDayIdx] = useState(0);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [scenarioResult, setScenarioResult] = useState<ScenarioResult | null>(null);
+  const [scenarioInitialRequest, setScenarioInitialRequest] = useState<ScenarioRequest | null>(
+    null,
+  );
   const replaySliderId = useId();
   const refreshingRef = useRef(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -79,6 +84,34 @@ export default function DashboardPage() {
     return () => {
       if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
     };
+  }, []);
+
+  // Chat → What-If handoff. Read in an effect (not useSearchParams) so the static export
+  // needs no Suspense boundary; sessionStorage carries the full result, the URL is the
+  // fallback for a new tab or shared link.
+  useEffect(() => {
+    const { modeScenario, request } = parseScenarioQuery(window.location.search);
+    const pending = consumePendingScenario();
+    if (!modeScenario) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.hash}`,
+    );
+    setMapMode("scenario");
+    if (pending) {
+      setScenarioResult(pending.result);
+      setScenarioInitialRequest(pending.request);
+      return;
+    }
+    if (!request) return;
+    setScenarioInitialRequest(request);
+    api
+      .simulateScenario(request)
+      .then(setScenarioResult)
+      .catch(() => {
+        // The toolbar is pre-filled, so the officer can re-run manually.
+      });
   }, []);
 
   const load = useCallback(
@@ -609,6 +642,7 @@ export default function DashboardPage() {
                 result={scenarioResult}
                 onResult={setScenarioResult}
                 onSelectCommune={setSelectedCommuneCode}
+                initialRequest={scenarioInitialRequest}
               />
             )}
 

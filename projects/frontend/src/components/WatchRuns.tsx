@@ -15,8 +15,10 @@ import {
   type OfficerSession,
 } from "@/lib/api";
 import { intlLocale } from "@/lib/design";
+import { formatAudioDeliverySeconds } from "@/lib/scenario-utils";
 
-// Fast poll so escalations land on stage near-instantly; paused while hidden.
+// Fast silent poll of runs only (the audit chain refreshes on mount, approve and
+// manual re-verify) so escalations land near-instantly; paused while hidden.
 const POLL_MS = 5_000;
 const HASH_PREVIEW = 12;
 
@@ -170,7 +172,15 @@ export function WatchRuns({
       return;
     }
     let cancelled = false;
-    const load = async () => {
+    const handleError = (err: unknown) => {
+      if (cancelled) return;
+      if (err instanceof ApiError && err.status === 401) {
+        onSessionInvalid();
+      } else {
+        setError(t("loadFailed"));
+      }
+    };
+    const initialLoad = async () => {
       setLoading(true);
       try {
         const [payload, chain] = await Promise.all([
@@ -181,19 +191,22 @@ export function WatchRuns({
         setRuns(payload.runs);
         if (chain) setAudit(chain);
       } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          onSessionInvalid();
-        } else {
-          setError(t("loadFailed"));
-        }
+        handleError(err);
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
-    void load();
+    const poll = async () => {
+      try {
+        const payload = await api.watchRuns(session.session);
+        if (!cancelled) setRuns(payload.runs);
+      } catch (err) {
+        handleError(err);
+      }
+    };
+    void initialLoad();
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible") void poll();
     }, POLL_MS);
     return () => {
       cancelled = true;
@@ -344,16 +357,28 @@ export function WatchRuns({
             {t("pendingCount", { count: pendingCount })}
           </span>
         )}
-        {audit && (
-          <span
+        {audit && session && (
+          <button
+            type="button"
             className={`audit-badge label-small ${audit.valid ? "audit-badge--ok" : "audit-badge--bad"}`}
-            title={audit.valid ? t("auditValidTitle") : audit.errors.join("\n")}
+            title={`${audit.valid ? t("auditValidTitle") : audit.errors.join("\n")}\n${t("auditReverify")}`}
+            aria-label={t("auditReverify")}
+            onClick={() => void refreshAudit(session.session)}
           >
             {audit.valid
               ? t("auditValid", { count: audit.count })
               : t("auditInvalid", { count: audit.errors.length })}
-          </span>
+          </button>
         )}
+        <a
+          className="cap-feed-link label-small mono"
+          href={api.capFeedUrl()}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t("capFeedTitle")}
+        >
+          {t("capFeed")}
+        </a>
       </div>
 
       <div className="watch-list" aria-live="polite">
@@ -364,6 +389,7 @@ export function WatchRuns({
               : run.commune_name_en || run.commune_name_kh || run.commune_code;
           const isEditing = editing?.id === run.id;
           const pending = run.status === "pending_approval";
+          const voiceSeconds = formatAudioDeliverySeconds(run.published_at, run.audio_sent_at);
           return (
             <article key={run.id} className={`watch-run watch-run--${run.status}`}>
               <div className="watch-run-head">
@@ -544,6 +570,16 @@ export function WatchRuns({
 
                   {run.status === "published" && (
                     <div className="watch-proof">
+                      {run.audio_sent_at && (
+                        <span
+                          className="voice-delivery-chip label-small"
+                          title={formatTime(run.audio_sent_at)}
+                        >
+                          {voiceSeconds
+                            ? t("voiceDeliveredIn", { seconds: voiceSeconds })
+                            : t("voiceDelivered")}
+                        </span>
+                      )}
                       {run.cap_valid != null && (
                         <span
                           className={`status-pill label-small ${run.cap_valid ? "watch-status--published" : "watch-status--failed"}`}

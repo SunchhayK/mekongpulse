@@ -466,7 +466,12 @@
     "evidenceHash": "ភស្តុតាង",
     "copy": "ចម្លង",
     "copied": "បានចម្លង",
-    "copyHashAria": "ចម្លង audit hash ពេញ"
+    "copyHashAria": "ចម្លង audit hash ពេញ",
+    "voiceDelivered": "🔊 បានផ្ញើសារសំឡេង",
+    "voiceDeliveredIn": "🔊 បានផ្ញើសារសំឡេង · {seconds} វិនាទី",
+    "capFeed": "ព័ត៌មាន CAP 1.2 Atom ↗",
+    "capFeedTitle": "បើកព័ត៌មាន CAP 1.2 Atom សាធារណៈនៃការព្រមានដែលបានផ្សព្វផ្សាយ",
+    "auditReverify": "ផ្ទៀងផ្ទាត់ខ្សែសវនកម្មម្តងទៀត"
   },
   "Officer": {
     "tabs": {
@@ -546,7 +551,9 @@
       "synthesize_voice_bulletin": "សារសំឡេងខ្មែរ",
       "get_commune_evidence": "ការផ្ទៀងផ្ទាត់ឃុំ",
       "draft_status_update": "សេចក្តីព្រាងព័ត៌មាន",
-      "publish_to_channel": "ផ្សព្វផ្សាយទៅតេឡេក្រាម"
+      "publish_to_channel": "ផ្សព្វផ្សាយទៅតេឡេក្រាម",
+      "simulate_basin_scenario": "សេណារីយ៉ូសាកល្បង",
+      "get_harvest_triage": "អាទិភាពប្រមូលផល"
     },
     "actions": {
       "telegram_post": {
@@ -570,6 +577,13 @@
       "server": "មានបញ្ហាបន្តិចបន្តួច។ សូមព្យាយាមម្តងទៀត។",
       "network": "ការតភ្ជាប់បរាជ័យ។ សូមពិនិត្យអ៊ីនធឺណិត ហើយព្យាយាមម្តងទៀត។",
       "sessionExpired": "ការចូលជាមន្ត្រីបានផុតកំណត់។ សូមចូលម្តងទៀតដើម្បីផ្សព្វផ្សាយ។"
+    },
+    "scenarioCard": {
+      "title": "សេណារីយ៉ូសាកល្បង",
+      "summary": "{count, plural, =0 {គ្មានឃុំណាឡើងកម្រិតហានិភ័យទេ} other {ឃុំចំនួន # ឡើងកម្រិតហានិភ័យ}} · {ms} មីលីវិនាទី",
+      "deltasAria": "ចំនួនតាមកម្រិត ពីមូលដ្ឋានទៅសេណារីយ៉ូ",
+      "provenanceAria": "ស្លាកប្រភពទិន្នន័យនៃសេណារីយ៉ូ",
+      "viewOnMap": "មើលលើផែនទីសាកល្បង →"
     }
   },
   "Footer": {

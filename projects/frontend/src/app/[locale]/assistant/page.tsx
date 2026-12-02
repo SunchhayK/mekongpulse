@@ -15,6 +15,7 @@ import {
   ApiError,
   isFirebaseAuthConfigured,
   type AdvisorAction,
+  type AdvisorScenarioPayload,
   type AdvisorToolCall,
   type OfficerSession,
 } from "@/lib/api";
@@ -77,6 +78,46 @@ function readAction(value: unknown): AdvisorAction | null {
   return { type: raw.type, status: raw.status, detail: typeof raw.detail === "string" ? raw.detail : null };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function readScenario(value: unknown): AdvisorScenarioPayload | null {
+  if (!isRecord(value) || !isRecord(value.request) || !isRecord(value.result)) return null;
+  const { request, result } = value;
+  if (!isRecord(request.station_deltas_m) || !isRecord(request.province_rain_deltas_mm)) return null;
+  if (
+    !isRecord(result.baseline_counts) ||
+    !isRecord(result.scenario_counts) ||
+    typeof result.escalated_count !== "number" ||
+    typeof result.execution_ms !== "number" ||
+    !Array.isArray(result.provenance_tags)
+  ) {
+    return null;
+  }
+  return {
+    request: request as unknown as AdvisorScenarioPayload["request"],
+    result: {
+      ...(result as unknown as AdvisorScenarioPayload["result"]),
+      top_escalations: Array.isArray(result.top_escalations) ? result.top_escalations : [],
+      harvest_triage: Array.isArray(result.harvest_triage) ? result.harvest_triage : [],
+      scenario_risks: Array.isArray(result.scenario_risks) ? result.scenario_risks : [],
+    },
+  };
+}
+
+/** Drops the per-commune rows (hundreds of KB); the map re-runs the scenario from its URL. */
+function compactMessage(message: ChatMessage): ChatMessage {
+  if (!message.scenario) return message;
+  return {
+    ...message,
+    scenario: {
+      request: message.scenario.request,
+      result: { ...message.scenario.result, scenario_risks: [] },
+    },
+  };
+}
+
 function readMessage(value: unknown): ChatMessage | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -92,6 +133,8 @@ function readMessage(value: unknown): ChatMessage | null {
     const actions = raw.actions.map(readAction).filter((action): action is AdvisorAction => action !== null);
     if (actions.length > 0) message.actions = actions;
   }
+  const scenario = readScenario(raw.scenario);
+  if (scenario) message.scenario = scenario;
   return message;
 }
 
@@ -115,7 +158,7 @@ function writeStoredConversation(messages: ChatMessage[]) {
     if (messages.length === 0) {
       window.localStorage.removeItem(CONVERSATION_KEY);
     } else {
-      window.localStorage.setItem(CONVERSATION_KEY, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES)));
+      window.localStorage.setItem(CONVERSATION_KEY, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES).map(compactMessage)));
     }
   } catch {
     // ignore storage errors

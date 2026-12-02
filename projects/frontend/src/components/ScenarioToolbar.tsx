@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   api,
@@ -26,9 +26,17 @@ export interface ScenarioToolbarProps {
   result: ScenarioResult | null;
   onResult: (result: ScenarioResult | null) => void;
   onSelectCommune: (communeCode: string) => void;
+  /** Pre-fills the inputs, e.g. from an assistant scenario or a shared map URL. */
+  initialRequest?: ScenarioRequest | null;
 }
 
-export function ScenarioToolbar({ stations, result, onResult, onSelectCommune }: ScenarioToolbarProps) {
+export function ScenarioToolbar({
+  stations,
+  result,
+  onResult,
+  onSelectCommune,
+  initialRequest,
+}: ScenarioToolbarProps) {
   const t = useTranslations("Scenario");
   const tierT = useTranslations("Tier");
   const locale = useLocale();
@@ -41,6 +49,16 @@ export function ScenarioToolbar({ stations, result, onResult, onSelectCommune }:
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTag, setActiveTag] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialRequest) return;
+    const [station] = Object.entries(initialRequest.station_deltas_m);
+    const [rain] = Object.entries(initialRequest.province_rain_deltas_mm);
+    if (station) setStationId(station[0]);
+    setStationDelta(station ? String(station[1]) : "0");
+    if (rain) setProvince(rain[0]);
+    setRainDelta(rain ? String(rain[1]) : "0");
+  }, [initialRequest]);
 
   async function run(key: string, body: ScenarioRequest) {
     if (running) return;

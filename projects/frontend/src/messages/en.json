@@ -466,7 +466,12 @@
     "evidenceHash": "evidence",
     "copy": "Copy",
     "copied": "Copied",
-    "copyHashAria": "Copy full audit hash"
+    "copyHashAria": "Copy full audit hash",
+    "voiceDelivered": "🔊 Voice delivered",
+    "voiceDeliveredIn": "🔊 Voice delivered · {seconds}s",
+    "capFeed": "CAP 1.2 Atom Feed ↗",
+    "capFeedTitle": "Open the public CAP 1.2 Atom feed of published alerts",
+    "auditReverify": "Re-verify the audit chain"
   },
   "Officer": {
     "tabs": {
@@ -546,7 +551,9 @@
       "synthesize_voice_bulletin": "Khmer audio bulletin",
       "get_commune_evidence": "Commune verification",
       "draft_status_update": "Draft update",
-      "publish_to_channel": "Publish to Telegram"
+      "publish_to_channel": "Publish to Telegram",
+      "simulate_basin_scenario": "What-if scenario",
+      "get_harvest_triage": "Harvest triage"
     },
     "actions": {
       "telegram_post": {
@@ -570,6 +577,13 @@
       "server": "Something went wrong. Please try again.",
       "network": "Connection failed. Check your internet and try again.",
       "sessionExpired": "Your officer sign-in expired. Sign in again to publish."
+    },
+    "scenarioCard": {
+      "title": "What-If Scenario",
+      "summary": "{count, plural, =0 {No communes escalated} one {# commune escalated} other {# communes escalated}} · {ms} ms",
+      "deltasAria": "Baseline to scenario tier counts",
+      "provenanceAria": "Scenario provenance tags",
+      "viewOnMap": "View on What-If Map →"
     }
   },
   "Footer": {
