@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { api, type SatelliteOpinion } from "@/lib/api";
-import { agreementTone, localizedSummaries } from "@/lib/satellite-opinion";
+import { agreementTone, localizedSummaries, visualReadout } from "@/lib/satellite-opinion";
 
 export interface SatelliteOpinionCardProps {
   communeCode: string;
@@ -35,6 +35,10 @@ export function SatelliteOpinionCard({ communeCode, sarSceneDate }: SatelliteOpi
   }, [communeCode]);
 
   const tone = opinion ? agreementTone(opinion.agreement) : "muted";
+  const readout = opinion ? visualReadout(opinion) : null;
+  // Server values are fixed enums; an unknown one falls back to the raw text.
+  const label = (group: "extent" | "directions", value: string) =>
+    t.has(`${group}.${value}`) ? t(`${group}.${value}`) : value;
 
   return (
     <div className="commune-sat-opinion" data-tone={tone} aria-live="polite">
@@ -57,6 +61,19 @@ export function SatelliteOpinionCard({ communeCode, sarSceneDate }: SatelliteOpi
             <span className="status-pill label-small">
               {t("confidence", { level: t(`confidenceLevels.${opinion.confidence}`) })}
             </span>
+            {opinion.blind_mode && (
+              <span className="commune-sat-opinion-badge label-small" title={t("blindModeTitle")}>
+                {t("blindMode")}
+              </span>
+            )}
+            {opinion.seasonal_recession && (
+              <span
+                className="commune-sat-opinion-badge label-small"
+                title={t("seasonalRecessionTitle")}
+              >
+                {t("seasonalRecession")}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -83,6 +100,22 @@ export function SatelliteOpinionCard({ communeCode, sarSceneDate }: SatelliteOpi
             {text}
           </p>
         ))}
+
+      {readout && (
+        <p className="body-small muted" style={{ margin: 0 }}>
+          {[
+            readout.extent ? t("visualExtent", { extent: label("extent", readout.extent) }) : null,
+            readout.newWaterBand ? t("visualNewWater", { band: readout.newWaterBand }) : null,
+            readout.quadrants.length > 0
+              ? t("visualQuadrants", {
+                  quadrants: readout.quadrants.map((q) => label("directions", q)).join(", "),
+                })
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
 
       {opinion && opinion.caveats.length > 0 && (
         <div className="body-small muted">

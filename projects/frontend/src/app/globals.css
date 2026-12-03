@@ -2491,6 +2491,19 @@ dialog.assessment-dialog::backdrop {
 .watch-status--published { color: var(--tier-normal-ink); background: var(--tier-normal-wash); border-color: var(--tier-normal-border); }
 .watch-status--rejected, .watch-status--failed { color: var(--error-ink); background: var(--error-soft); border-color: var(--error-line); }
 
+/* Muted informational pill: exercise (drill) runs and offline river gauges. */
+.status-pill--muted { color: var(--slate); background: var(--mist); border-color: var(--line-strong); }
+.watch-run-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.watch-hint { margin: 6px 0 0; }
+.hero-meta-row > .offline-gauge-pill {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ */
 /* Empty state, Shimmer, Footer, Mobile Bottom Nav                     */
 /* ------------------------------------------------------------------ */

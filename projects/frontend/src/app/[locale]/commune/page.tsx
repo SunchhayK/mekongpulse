@@ -26,6 +26,7 @@ import {
   type HydroPoint,
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/design";
+import { showForecastBadge } from "@/lib/risk-list-utils";
 
 const CROP_STAGES: CropStage[] = ["TILLERING", "VEGETATIVE", "FLOWERING", "RIPENING"];
 const OFFICER_SESSION_KEY = "mekongpulse.officer_session";
@@ -332,7 +333,7 @@ function CommuneView() {
                     size="large"
                   />
                 )}
-                {forecastTier && (
+                {showForecastBadge(forecastTier) && (
                   <span className="forecast-badge label-small" data-tier={forecastTier}>
                     {forecastLeadDays != null
                       ? tierT("forecastDays", { days: forecastLeadDays, tier: tierT(forecastTier) })

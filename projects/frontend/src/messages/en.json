@@ -18,14 +18,16 @@
     "danger": "{count, plural, one {# commune is} other {# communes are}} in flood danger",
     "warning": "{count, plural, one {# commune has} other {# communes have}} a flood warning",
     "advisory": "{count, plural, one {# commune is} other {# communes are}} on flood watch",
-    "allClear": "All areas safe today",
+    "allClear": "All areas below alarm today",
     "riskPanelAria": "Filter communes by flood risk level",
     "updatedFrom": "Updated {time} from {stations, plural, one {# river station} other {# river stations}}",
     "awaitingSync": "Waiting for the next river update",
     "replayMeta": "2026 flood replay · {date} · {stations, plural, one {# gauge} other {# gauges}}",
     "scenarioMeta": "What-if scenario · {communes, plural, one {# commune} other {# communes}} · {escalated} escalated",
     "backToLive": "Back to live",
-    "backToLiveAria": "Return to live river data"
+    "backToLiveAria": "Return to live river data",
+    "offlineGauges": "{stations} offline · {withheld, plural, one {# commune} other {# communes}} withheld",
+    "offlineGaugesTitle": "These river gauges have no live reading, so communes that depend on them are not scored."
   },
   "TelemetryErrors": {
     "unavailable": "Live river updates are temporarily unavailable. Try refreshing shortly."
@@ -195,8 +197,9 @@
     "aboveAlarm": "Above alarm",
     "belowAlarm": "Below alarm",
     "topTitle": "Highest risk communes (top {limit})",
-    "empty": "All communes are currently safe.",
-    "generated": "Report prepared at {time}"
+    "empty": "All communes are currently below alarm.",
+    "generated": "Report prepared at {time}",
+    "offlineGauges": "{stations} offline · {withheld, plural, one {# commune} other {# communes}} withheld"
   },
   "AlertLog": {
     "title": "Recent alerts sent",
@@ -399,7 +402,7 @@
     "updated": "updated {time}",
     "estimated": "Estimated reading",
     "statusSummary": {
-      "NORMAL": "Water levels near this commune are currently safe and below alarm stage.",
+      "NORMAL": "Water levels near this commune are currently below alarm stage.",
       "ADVISORY": "River water is rising nearby. Keep watch on low-lying rice fields and drainage.",
       "WARNING": "Flood risk is elevated for this commune. Listen to the Khmer update and prepare fields.",
       "DANGER": "High flood danger for this commune. Listen to the Khmer warning and take protective action now."
@@ -502,7 +505,12 @@
     "voiceDeliveredIn": "🔊 Voice delivered · {seconds}s",
     "capFeed": "CAP 1.2 Atom Feed ↗",
     "capFeedTitle": "Open the public CAP 1.2 Atom feed of published alerts",
-    "auditReverify": "Re-verify the audit chain"
+    "auditReverify": "Re-verify the audit chain",
+    "approveExercise": "Approve → Exercise",
+    "approveExerciseHint": "Publish to the exercise channel only. The public channel is not notified.",
+    "exerciseUnconfigured": "The exercise channel is not configured on this deployment.",
+    "exerciseBadge": "Exercise",
+    "exerciseBadgeTitle": "Drill published to the exercise channel, not the public broadcast."
   },
   "Officer": {
     "tabs": {
@@ -632,7 +640,7 @@
     "en": "EN"
   },
   "Tier": {
-    "NORMAL": "Safe",
+    "NORMAL": "Below alarm",
     "ADVISORY": "Watch",
     "WARNING": "Warning",
     "DANGER": "Danger",
@@ -708,7 +716,32 @@
       },
       "caveatsTitle": "Caveats",
       "flaggedForReview": "Flagged to the officer watch inbox for review.",
-      "notOfficial": "Advisory only. This second opinion does not change the official risk level."
+      "notOfficial": "Advisory only. This second opinion does not change the official risk level.",
+      "blindMode": "Blind SAR check",
+      "blindModeTitle": "Gemini inspected the radar images without seeing the official risk tier.",
+      "seasonalRecession": "Post-monsoon recession",
+      "seasonalRecessionTitle": "Standing floodplain water is still receding after the monsoon peak while the river gauge is not rising, so extra water vs. dry-season baseline is withheld from mismatch.",
+      "visualExtent": "Extent: {extent}",
+      "visualNewWater": "New water: {band}",
+      "visualQuadrants": "Where: {quadrants}",
+      "extent": {
+        "none": "none",
+        "localized": "localized",
+        "moderate": "moderate",
+        "widespread": "widespread",
+        "inconclusive": "inconclusive"
+      },
+      "directions": {
+        "north": "north",
+        "south": "south",
+        "east": "east",
+        "west": "west",
+        "northeast": "northeast",
+        "northwest": "northwest",
+        "southeast": "southeast",
+        "southwest": "southwest",
+        "center": "center"
+      }
     }
   },
   "Scenario": {

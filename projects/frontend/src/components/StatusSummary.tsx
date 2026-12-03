@@ -3,12 +3,15 @@
 import { useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { CommuneRiskRow, StationTelemetry } from "@/lib/api";
+import type { OfflineGaugeSummary } from "@/lib/coverage-utils";
 import { formatDateTime, formatMeters, formatNumber, TIER_META, TIER_ORDER, tierSeverity } from "@/lib/design";
 
 export interface StatusSummaryProps {
   riskRows: CommuneRiskRow[];
   stations: StationTelemetry[];
   lastSync: string | null;
+  /** Offline river gauges and the communes withheld because of them (live mode only). */
+  offlineGauges?: OfflineGaugeSummary | null;
 }
 
 const TOP_RISK_LIMIT = 10;
@@ -20,7 +23,7 @@ function stationStatusKey(station: StationTelemetry): "aboveFlood" | "aboveAlarm
 }
 
 /** Printable basin shift report (FR-10), tucked inside a native <details> disclosure. */
-export function StatusSummary({ riskRows, stations, lastSync }: StatusSummaryProps) {
+export function StatusSummary({ riskRows, stations, lastSync, offlineGauges }: StatusSummaryProps) {
   const t = useTranslations("Summary");
   const tableT = useTranslations("RiskTable");
   const tierT = useTranslations("Tier");
@@ -81,6 +84,16 @@ export function StatusSummary({ riskRows, stations, lastSync }: StatusSummaryPro
         <h3 className="title-small" style={{ margin: "16px 0 8px" }}>
           {t("stationSection")}
         </h3>
+        {offlineGauges && (
+          <p style={{ margin: "0 0 8px" }}>
+            <span className="status-pill status-pill--muted offline-gauge-pill label-small">
+              {t("offlineGauges", {
+                stations: offlineGauges.stationNames,
+                withheld: offlineGauges.withheldCommunes,
+              })}
+            </span>
+          </p>
+        )}
         {stations.length === 0 ? (
           <p className="body-small muted" data-empty="true" style={{ margin: 0 }}>
             {t("stationEmpty")}

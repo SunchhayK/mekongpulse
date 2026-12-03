@@ -11,11 +11,13 @@ import {
   type AgentRun,
   type AgentRunStatus,
   type AuditChainResponse,
+  type ApproveTarget,
   type ChannelInfo,
   type OfficerSession,
 } from "@/lib/api";
 import { intlLocale } from "@/lib/design";
 import { formatAudioDeliverySeconds } from "@/lib/scenario-utils";
+import { exerciseApproveEnabled } from "@/lib/watch-utils";
 
 // Fast silent poll of runs only (the audit chain refreshes on mount, approve and
 // manual re-verify) so escalations land near-instantly; paused while hidden.
@@ -80,6 +82,8 @@ export function WatchRuns({
   const mutationGenRef = useRef(0);
 
   const joinUrl = channel?.join_url ?? null;
+  const exerciseEnabled = exerciseApproveEnabled(channel);
+  const [busyTarget, setBusyTarget] = useState<ApproveTarget>("public");
 
   useEffect(() => {
     let cancelled = false;
@@ -89,7 +93,14 @@ export function WatchRuns({
         if (!cancelled) setChannel(info);
       })
       .catch(() => {
-        if (!cancelled) setChannel({ configured: false, channel_label: null, join_url: null });
+        if (!cancelled) {
+          setChannel({
+            configured: false,
+            channel_label: null,
+            join_url: null,
+            exercise_channel_configured: false,
+          });
+        }
       });
     return () => {
       cancelled = true;
@@ -240,10 +251,11 @@ export function WatchRuns({
     }
   }
 
-  async function approve(run: AgentRun) {
+  async function approve(run: AgentRun, target: ApproveTarget = "public") {
     if (!session || busy) return;
     const edits = editing?.id === run.id ? editing : null;
     setBusy(run.id);
+    setBusyTarget(target);
     setError(null);
     mutationGenRef.current += 1;
     try {
@@ -252,6 +264,7 @@ export function WatchRuns({
         run.id,
         edits?.khmer,
         edits?.english,
+        target === "exercise" ? { target } : undefined,
       );
       mutationGenRef.current += 1;
       setRuns((current) => current.map((item) => (item.id === updated.id ? updated : item)));
@@ -411,8 +424,18 @@ export function WatchRuns({
                   <span className="watch-run-title">{name}</span>{" "}
                   <span className="body-small muted">{run.commune_code}</span>
                 </div>
-                <span className={`status-pill watch-status ${STATUS_CLASS[run.status]}`}>
-                  {t(run.status)}
+                <span className="watch-run-pills">
+                  {run.exercise && (
+                    <span
+                      className="status-pill status-pill--muted label-small"
+                      title={t("exerciseBadgeTitle")}
+                    >
+                      {t("exerciseBadge")}
+                    </span>
+                  )}
+                  <span className={`status-pill watch-status ${STATUS_CLASS[run.status]}`}>
+                    {t(run.status)}
+                  </span>
                 </span>
               </div>
               <p className="body-small muted watch-meta">
@@ -533,38 +556,61 @@ export function WatchRuns({
                   </details>
 
                   {pending ? (
-                    <div className="watch-actions">
-                      <button
-                        type="button"
-                        className="btn btn--filled label-small"
-                        onClick={() => void approve(run)}
-                        disabled={busy !== null}
-                      >
-                        {busy === run.id ? t("approving") : t("approve")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--outline label-small"
-                        onClick={() =>
-                          setEditing({
-                            id: run.id,
-                            khmer: run.draft_khmer,
-                            english: run.draft_english || "",
-                          })
-                        }
-                        disabled={busy !== null}
-                      >
-                        {t("edit")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--outline label-small"
-                        onClick={() => void reject(run)}
-                        disabled={busy !== null}
-                      >
-                        {busy === run.id ? t("rejecting") : t("reject")}
-                      </button>
-                    </div>
+                    <>
+                      <div className="watch-actions">
+                        <button
+                          type="button"
+                          className="btn btn--filled label-small"
+                          onClick={() => void approve(run)}
+                          disabled={busy !== null}
+                        >
+                          {busy === run.id && busyTarget === "public"
+                            ? t("approving")
+                            : t("approve")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--outline label-small"
+                          onClick={() => void approve(run, "exercise")}
+                          disabled={busy !== null || !exerciseEnabled}
+                          title={
+                            exerciseEnabled ? t("approveExerciseHint") : t("exerciseUnconfigured")
+                          }
+                          aria-describedby={exerciseEnabled ? undefined : `watch-ex-hint-${run.id}`}
+                        >
+                          {busy === run.id && busyTarget === "exercise"
+                            ? t("approving")
+                            : t("approveExercise")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--outline label-small"
+                          onClick={() =>
+                            setEditing({
+                              id: run.id,
+                              khmer: run.draft_khmer,
+                              english: run.draft_english || "",
+                            })
+                          }
+                          disabled={busy !== null}
+                        >
+                          {t("edit")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--outline label-small"
+                          onClick={() => void reject(run)}
+                          disabled={busy !== null}
+                        >
+                          {busy === run.id ? t("rejecting") : t("reject")}
+                        </button>
+                      </div>
+                      {!exerciseEnabled && (
+                        <p className="body-small muted watch-hint" id={`watch-ex-hint-${run.id}`}>
+                          {t("exerciseUnconfigured")}
+                        </p>
+                      )}
+                    </>
                   ) : (
                     <p className="body-small muted watch-meta">
                       {run.status === "published" && run.published_at

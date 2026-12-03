@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { CommuneRiskRow, FloodRiskTier } from "@/lib/api";
 import { downloadCsv, riskRegisterCsv } from "@/lib/csv";
 import { formatNumber } from "@/lib/design";
-import { computeRiskListView } from "@/lib/risk-list-utils";
+import { computeRiskListView, showForecastBadge } from "@/lib/risk-list-utils";
 import { RiskBadge } from "./RiskBadge";
 
 export interface RiskListProps {
@@ -149,7 +149,7 @@ export function RiskList({
                     leadTimeHours={row.lead_time_hours ?? undefined}
                     size="small"
                   />
-                  {row.forecast_tier && (
+                  {showForecastBadge(row.forecast_tier) && (
                     <span className="forecast-badge label-small" data-tier={row.forecast_tier}>
                       {row.forecast_lead_days != null
                         ? tierT("forecastDays", {

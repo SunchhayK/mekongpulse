@@ -257,6 +257,38 @@ export interface SatelliteOpinion {
   model: string | null;
   cached: boolean;
   generated_at: string;
+  /** Gemini judged the radar images without seeing the official tier. */
+  blind_mode?: boolean;
+  /** Post-monsoon recession: lingering floodplain water is withheld from mismatch while the gauge is not rising. */
+  seasonal_recession?: boolean;
+  visual_flood_extent?: string | null;
+  estimated_new_water_band?: string | null;
+  visual_change_quadrants?: string[];
+}
+
+export interface SatelliteOpinionQuery {
+  sceneDate?: string;
+  replayTier?: FloodRiskTier;
+}
+
+/* --- Gauge coverage (GET /api/v1/telemetry/coverage) ----------------------- */
+
+export interface OfflineStation {
+  station_id: string;
+  name: string;
+  last_recorded_at: string | null;
+  source: string | null;
+  affected_communes?: number;
+  has_reading?: boolean;
+}
+
+export interface TelemetryCoverage {
+  total_communes: number;
+  scored_communes: number;
+  withheld_communes?: number;
+  stations_total: number;
+  stations_online: number;
+  offline_stations: OfflineStation[];
 }
 
 /* --- Evidence layer (GET /api/v1/communes/{code}/evidence) --------------- */
@@ -459,7 +491,11 @@ export interface AgentRun {
   audio_url?: string | null;
   audio_uri?: string | null;
   audio_sent_at?: string | null;
+  /** Published to the exercise (drill) channel instead of the public channel. */
+  exercise?: boolean;
 }
+
+export type ApproveTarget = "public" | "exercise";
 
 /* --- What-if scenarios + harvest triage (POST /api/v1/scenarios/simulate) --- */
 
@@ -571,6 +607,7 @@ export interface ChannelInfo {
   configured: boolean;
   channel_label: string | null;
   join_url: string | null;
+  exercise_channel_configured?: boolean;
 }
 
 export interface CapXmlResponse {
@@ -720,6 +757,7 @@ export async function request<T>(path: string, init?: ApiRequestInit): Promise<T
 export const api = {
   health: () => request<Health>("/api/v1/health"),
   stations: () => request<StationTelemetry[]>("/api/v1/telemetry/latest"),
+  telemetryCoverage: () => request<TelemetryCoverage>("/api/v1/telemetry/coverage"),
   hydrograph: (stationId: string, hours = 168) =>
     request<{
       station_id: string;
@@ -763,10 +801,16 @@ export const api = {
     request<CommuneSatelliteState>(`/api/v1/communes/${communeCode}/satellite`, {
       timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
     }),
-  satelliteOpinion: (communeCode: string) =>
-    request<SatelliteOpinion>(`/api/v1/communes/${communeCode}/satellite/opinion`, {
-      timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS),
-    }),
+  satelliteOpinion: (communeCode: string, query?: SatelliteOpinionQuery) => {
+    const params = new URLSearchParams();
+    if (query?.sceneDate) params.set("scene_date", query.sceneDate);
+    if (query?.replayTier) params.set("replay_tier", query.replayTier);
+    const qs = params.toString();
+    return request<SatelliteOpinion>(
+      `/api/v1/communes/${communeCode}/satellite/opinion${qs ? `?${qs}` : ""}`,
+      { timeoutMs: Math.max(defaultRequestTimeoutMs, LONG_REQUEST_TIMEOUT_MS) },
+    );
+  },
   reports: (communeCode: string, limit = 20) =>
     request<FieldReportList>(`/api/v1/communes/${communeCode}/reports?limit=${limit}`),
   advisor: (body: AdvisorRequest, session?: string) =>
@@ -837,12 +881,14 @@ export const api = {
     runId: string,
     khmerText?: string,
     englishText?: string,
+    options?: { target?: ApproveTarget },
   ) =>
     request<{ run: AgentRun }>(`/api/v1/watch/runs/${runId}/approve`, {
       method: "POST",
       body: JSON.stringify({
         ...(khmerText ? { khmer_text: khmerText } : {}),
         ...(englishText ? { english_text: englishText } : {}),
+        ...(options?.target ? { target: options.target } : {}),
       }),
       headers: { authorization: `Bearer ${session}` },
     }),

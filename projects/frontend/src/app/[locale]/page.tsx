@@ -25,7 +25,9 @@ import {
   type ScenarioRequest,
   type ScenarioResult,
   type StationTelemetry,
+  type TelemetryCoverage,
 } from "@/lib/api";
+import { offlineGaugeSummary } from "@/lib/coverage-utils";
 import {
   formatDateTime,
   formatNumber,
@@ -65,6 +67,7 @@ export default function DashboardPage() {
   const locale = useLocale();
   const [stations, setStations] = useState<StationTelemetry[]>([]);
   const [riskRows, setRiskRows] = useState<CommuneRiskRow[]>([]);
+  const [coverage, setCoverage] = useState<TelemetryCoverage | null>(null);
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
   const [points, setPoints] = useState<HydroPoint[]>([]);
   const [forecast, setForecast] = useState<HydroForecastPoint[]>([]);
@@ -135,6 +138,12 @@ export default function DashboardPage() {
       }
 
       try {
+        // Gauge coverage is informational: fetched beside the main load, never blocking it,
+        // and a failure keeps the last known value.
+        void api
+          .telemetryCoverage()
+          .then(setCoverage)
+          .catch(() => undefined);
         const minSpin = manual
           ? new Promise<void>((resolve) => setTimeout(resolve, MANUAL_REFRESH_MIN_MS))
           : Promise.resolve();
@@ -306,6 +315,11 @@ export default function DashboardPage() {
     }
     return stations;
   }, [mapMode, replayFrame, replayData, scenarioResult, stations, locale]);
+
+  const selectedProvince = selectedCommuneCode
+    ? (riskRows.find((r) => r.commune_code === selectedCommuneCode)?.province ?? null)
+    : null;
+  const offlineGauges = offlineGaugeSummary(coverage);
 
   // Replay / What-if commune dialog: render the replayed or simulated state instead of
   // the live assessment. Live mode passes undefined so the dialog is unchanged.
@@ -552,6 +566,17 @@ export default function DashboardPage() {
                   </svg>
                   <span>{t("Hero.backToLive")}</span>
                 </button>
+              )}
+              {mapMode === "live" && offlineGauges && (
+                <span
+                  className="status-pill status-pill--muted offline-gauge-pill label-small"
+                  title={t("Hero.offlineGaugesTitle")}
+                >
+                  {t("Hero.offlineGauges", {
+                    stations: offlineGauges.stationNames,
+                    withheld: offlineGauges.withheldCommunes,
+                  })}
+                </span>
               )}
               <span className="sr-only" role="status" aria-live="polite">
                 {refreshStatus === "refreshing" || refreshStatus === "done"
@@ -943,6 +968,7 @@ export default function DashboardPage() {
               riskRows={activeRows}
               stations={activeStations}
               lastSync={activeLastSync}
+              offlineGauges={mapMode === "live" ? offlineGauges : null}
             />
           </div>
         </section>
@@ -959,6 +985,7 @@ export default function DashboardPage() {
 
       <AssessmentDialog
         communeCode={selectedCommuneCode}
+        province={selectedProvince}
         onClose={() => setSelectedCommuneCode(null)}
         modeContext={dialogModeContext}
       />

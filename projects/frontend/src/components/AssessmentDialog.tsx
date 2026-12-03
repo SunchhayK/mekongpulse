@@ -7,6 +7,7 @@ import { FieldReportsList } from "@/components/FieldReportsList";
 import { Link } from "@/i18n/navigation";
 import { api, ApiError, type Assessment, type EvidencePayload } from "@/lib/api";
 import { formatDateTime } from "@/lib/design";
+import { showForecastBadge } from "@/lib/risk-list-utils";
 import {
   buildSyntheticCommuneDialog,
   type AssessmentDialogContext,
@@ -19,6 +20,8 @@ import { VoicePlayer } from "./VoicePlayer";
 export interface AssessmentDialogProps {
   /** Commune to assess; null closes the dialog */
   communeCode: string | null;
+  /** Province of the selected commune, shown with the code to tell homonyms apart */
+  province?: string | null;
   onClose: () => void;
   /** Notifies the page when a fresh assessment arrives */
   onAssessment?: (assessment: Assessment) => void;
@@ -31,8 +34,15 @@ export interface AssessmentDialogProps {
 
 export type { AssessmentDialogContext };
 
+/** "Name (080207) · Province": homonym communes stay distinguishable. */
+function communeLabel(nameEn: string, code: string | null, province?: string | null): string {
+  const withCode = code ? `${nameEn} (${code})` : nameEn;
+  return province ? `${withCode} · ${province}` : withCode;
+}
+
 export function AssessmentDialog({
   communeCode,
+  province,
   onClose,
   onAssessment,
   modeContext,
@@ -201,10 +211,16 @@ export function AssessmentDialog({
                   <p className="body-small muted" style={{ margin: "4px 0 0" }}>
                     {modeContext.mode === "replay"
                       ? t("replaySubtitle", {
-                          name: synthetic.communeNameEn,
+                          name: communeLabel(
+                            synthetic.communeNameEn,
+                            communeCode,
+                            synthetic.province,
+                          ),
                           date: modeContext.dateLabel,
                         })
-                      : t("scenarioSubtitle", { name: synthetic.communeNameEn })}
+                      : t("scenarioSubtitle", {
+                          name: communeLabel(synthetic.communeNameEn, communeCode, synthetic.province),
+                        })}
                   </p>
                 </>
               ) : assessment ? (
@@ -214,7 +230,11 @@ export function AssessmentDialog({
                   </h1>
                   <p className="body-small muted" style={{ margin: "4px 0 0" }}>
                     {t("updated", {
-                      name: assessment.commune_name_en,
+                      name: communeLabel(
+                        assessment.commune_name_en,
+                        assessment.commune_code,
+                        province,
+                      ),
                       time: formatDateTime(assessment.generated_at, locale),
                     })}
                   </p>
@@ -235,7 +255,7 @@ export function AssessmentDialog({
                   </h1>
                   {evidence?.commune_name_en && (
                     <p className="body-small muted" style={{ margin: "4px 0 0" }}>
-                      {evidence.commune_name_en}
+                      {communeLabel(evidence.commune_name_en, evidence.commune_code, province)}
                     </p>
                   )}
                 </>
@@ -285,7 +305,7 @@ export function AssessmentDialog({
                   leadTimeHours={assessment.lead_time_hours ?? undefined}
                   size="large"
                 />
-                {(assessment.forecast_tier ?? evidence?.forecast_tier) && (
+                {showForecastBadge(assessment.forecast_tier ?? evidence?.forecast_tier) && (
                   <span
                     className="forecast-badge label-small"
                     data-tier={assessment.forecast_tier ?? evidence?.forecast_tier ?? undefined}

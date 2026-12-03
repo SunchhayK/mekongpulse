@@ -73,3 +73,13 @@ export function computeRiskListView({
     remainingCount,
   };
 }
+
+/**
+ * Inline "Xd forecast: …" badge only for an elevated forecast, matching the
+ * bulletin (bulletin.py): a NORMAL forecast beside a WARNING row reads as a contradiction.
+ */
+export function showForecastBadge(
+  forecastTier: FloodRiskTier | null | undefined,
+): forecastTier is Exclude<FloodRiskTier, "NORMAL"> {
+  return forecastTier != null && forecastTier !== "NORMAL";
+}
