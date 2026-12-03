@@ -124,10 +124,15 @@ def _telegram_error_detail(exc: Exception) -> str:
     )
 
 
-def _channel_publisher(request: Request):
-    """Publisher closure for the public channel; None when Telegram is not wired."""
+def _channel_publisher(request: Request, channel: str | None = None):
+    """Publisher closure for a Telegram channel; None when Telegram is not wired.
+
+    `channel` defaults to the public broadcast channel; an explicit empty value
+    stays empty (no fallback to the public channel).
+    """
     settings = request.app.state.settings
-    channel = settings.telegram_broadcast_channel_id
+    if channel is None:
+        channel = settings.telegram_broadcast_channel_id
     telegram_app = getattr(request.app.state, "telegram_app", None)
     if telegram_app is None or not channel:
         return None

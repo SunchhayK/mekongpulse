@@ -419,6 +419,8 @@ class AgentRun(BaseModel):
     audio_url: str | None = None
     audio_uri: str | None = None
     audio_sent_at: datetime | None = None
+    # Officer rehearsal: CAP status="Exercise", demo channel only, never in the public feed.
+    exercise: bool = False
 
 
 class ConversationTurn(BaseModel):

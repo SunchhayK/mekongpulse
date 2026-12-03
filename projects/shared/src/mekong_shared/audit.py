@@ -32,6 +32,7 @@ class ApprovalAuditRecord(BaseModel):
     cap_hash: str | None = Field(default=None, pattern=_HEX64)
     draft_khmer_hash: str = Field(pattern=_HEX64)
     record_hash: str = Field(pattern=_HEX64)
+    exercise: bool = False
 
 
 def canonical_sha256(payload: Any) -> str:
@@ -82,7 +83,10 @@ def compute_evidence_hash(
 
 
 def _record_hash(fields: dict[str, Any]) -> str:
-    payload = {k: v for k, v in fields.items() if k != "record_hash"}
+    # `exercise` is hashed only when True so pre-existing (Actual) records keep their hashes.
+    payload = {k: v for k, v in fields.items() if k not in ("record_hash", "exercise")}
+    if fields.get("exercise") is True:
+        payload["exercise"] = True
     payload["approved_at"] = _utc(payload["approved_at"])
     return canonical_sha256(payload)
 
@@ -98,6 +102,7 @@ def build_approval_audit(
     evidence_hash: str,
     prev_hash: str = GENESIS_HASH,
     cap_xml: str | None = None,
+    exercise: bool = False,
 ) -> ApprovalAuditRecord:
     """Create the next audit record, chained to `prev_hash`."""
     fields: dict[str, Any] = {
@@ -110,6 +115,7 @@ def build_approval_audit(
         "evidence_hash": evidence_hash,
         "cap_hash": _sha256_text(cap_xml) if cap_xml is not None else None,
         "draft_khmer_hash": _sha256_text(draft_khmer),
+        "exercise": exercise,
     }
     return ApprovalAuditRecord(**fields, record_hash=_record_hash(fields))
 

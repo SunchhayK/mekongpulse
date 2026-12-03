@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from io import BytesIO
-
 from mekong_shared.bulletin import markdown_to_telegram_html
 from mekong_shared.config import Settings
 from mekong_shared.models import AgentRun
 from mekong_shared.pipeline import Pipeline
 from mekong_shared.repository import Repository
-from telegram import InputFile
 from telegram.ext import Application
 
+from .dispatcher import AUDIO_PERFORMER, audio_title, audio_upload
 from .handlers import register_handlers
 from .service import BotService
 
@@ -44,10 +42,11 @@ def build_application(
         channel = settings.telegram_broadcast_channel_id
         if not channel:
             return False
-        payload = audio if isinstance(audio, str) else InputFile(BytesIO(audio), filename="bulletin.mp3")
         await application.bot.send_audio(
             chat_id=channel,
-            audio=payload,
+            audio=audio_upload(audio, run.commune_code),
+            title=audio_title(run.commune_code, run.commune_name_kh, run.commune_name_en),
+            performer=AUDIO_PERFORMER,
             caption="🔊 សេចក្តីជូនដំណឹងជាសំឡេង / Voice bulletin",
         )
         return True

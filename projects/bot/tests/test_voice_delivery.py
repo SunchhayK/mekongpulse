@@ -143,6 +143,8 @@ async def test_channel_dispatch_pairs_cached_audio_with_bilingual_caption(pipeli
     assert len(bot.audios) == 1
     audio = bot.audios[0]
     assert audio["audio"] == b"MP3BYTES"
+    assert audio["title"] == f"MekongPulse · {pipeline.gazetteer.get('030502').name_kh}"
+    assert audio["performer"] == "MekongPulse (មេគង្គភលស៍)"
     assert "<b>ប្រកាសព្រមាន · ឃុំកំពង់ចាម</b>" in audio["caption"]
     assert "<b>Warning · Kampong Cham</b>" in audio["caption"]
 

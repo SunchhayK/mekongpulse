@@ -32,6 +32,9 @@ from .stations import load_stations
 # Thresholds (documented in README; AC-01 requires rate > 0.08 m/hr to reach WARNING+)
 RATE_PULSE_M_PER_HR = 0.08
 RATE_EMERGING_M_PER_HR = 0.04
+# A rapid rise far below alarm (dry-season pulse off a low base) is not yet a
+# WARNING: it must be within this many metres of alarm stage to escalate.
+PULSE_ESCALATION_ALARM_MARGIN_M = 2.0
 RAIN_HEAVY_48H_MM = 60.0
 RAIN_ADVISORY_48H_MM = 40.0
 RAIN_FLASH_24H_MM = 80.0
@@ -279,9 +282,14 @@ class SpatialRiskClassifier:
             elif level >= alarm:
                 tier, reason = RiskTier.WARNING, FloodReason.RIVER_OVERFLOW
                 drivers.append(f"level {level:.2f}m >= alarm stage {alarm:.2f}m")
-            elif rate >= RATE_PULSE_M_PER_HR:
+            elif rate >= RATE_PULSE_M_PER_HR and level >= alarm - PULSE_ESCALATION_ALARM_MARGIN_M:
                 tier, reason = RiskTier.WARNING, FloodReason.RIVER_PULSE
                 drivers.append(f"rapid rise {rate:.2f} m/hr (pulse threshold {RATE_PULSE_M_PER_HR})")
+            elif rate >= RATE_PULSE_M_PER_HR:
+                # Informational only: the emerging-rise rule below lifts it to ADVISORY.
+                drivers.append(
+                    f"rapid rise {rate:.2f} m/hr ({alarm - level:.2f}m below alarm; capped at advisory)"
+                )
             elif rain48 is not None and rain48 >= RAIN_HEAVY_48H_MM and level >= alarm - 1.0:
                 tier, reason = RiskTier.WARNING, FloodReason.RIVER_OVERFLOW
                 drivers.append(f"{rain48:.0f}mm rain (48h) with level within 1m of alarm stage")
@@ -438,6 +446,8 @@ class SpatialRiskClassifier:
             lead_time = max(1, min(168, int(round(lead_time * lead_time_multiplier))))
         if lead_time is None and forecast_lead_hours is not None:
             lead_time = forecast_lead_hours
+        if tier is RiskTier.NORMAL and forecast_lead_hours is None:
+            lead_time = None
 
         score = _TIER_SCORE[tier]
         if rain48 is not None and rain48 >= RAIN_HEAVY_48H_MM:

@@ -118,6 +118,7 @@ async def test_ac03_escalation_dispatches_with_debounce(
 
 async def test_escalation_personalizes_by_stored_stage(repo, settings, make_pipeline):
     """FR-09: push alerts use each subscriber's stored stage; one channel post total."""
+    settings = settings.model_copy(update={"sentinel_auto_channel_broadcast": True})
     stations = load_stations(str(settings.data_dir))
     await repo.seed_stations(list(stations.values()))
     await repo.upsert_subscription("12345", COMMUNE, "RIPENING")
@@ -149,6 +150,33 @@ async def test_escalation_personalizes_by_stored_stage(repo, settings, make_pipe
     for chat_id in ("12345", "67890"):
         assert repo.subscriptions[(chat_id, COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
     assert len([d for d in repo.dispatches if d["commune_id"] == COMMUNE]) == 3  # public + 2 stages
+
+
+async def test_sentinel_never_auto_posts_public_channel_by_default(
+    repo, settings, make_pipeline
+):
+    """T0: public channel posts are officer-gated; the patrol only DMs subscribers."""
+    assert settings.sentinel_auto_channel_broadcast is False
+    stations = load_stations(str(settings.data_dir))
+    await repo.seed_stations(list(stations.values()))
+    await repo.upsert_subscription("12345", COMMUNE, "RIPENING")
+    dispatcher = RecordingDispatcher()
+
+    await _patrol(
+        repo, settings, make_pipeline, healthy_handlers(levels={STATION: 12.5}), dispatcher
+    )
+    summary = await _patrol(
+        repo,
+        settings,
+        make_pipeline,
+        healthy_handlers(levels={STATION: 15.5}, rates={STATION: 0.02}),
+        dispatcher,
+    )
+
+    assert [a for a in summary.alerts if a.commune_id == COMMUNE]
+    assert dispatcher.calls
+    assert all(call[4] is False for call in dispatcher.calls)
+    assert repo.subscriptions[("12345", COMMUNE)].last_notified_risk_tier is RiskTier.WARNING
 
 
 async def test_patrol_without_subscribers_records_zero_recipients(
@@ -230,6 +258,7 @@ async def test_escalation_propagates_crop_type_vegetables_and_livestock(
     repo, settings, make_pipeline
 ):
     """FR-02: SentinelPatrol groups by (crop_type, crop_stage) and forwards crop_type."""
+    settings = settings.model_copy(update={"sentinel_auto_channel_broadcast": True})
     stations = load_stations(str(settings.data_dir))
     await repo.seed_stations(list(stations.values()))
     await repo.upsert_subscription("1001", COMMUNE, "RIPENING", crop_type="RICE")
@@ -266,6 +295,7 @@ async def test_patrol_assigns_real_run_id_before_dispatch_and_groups_by_crop_pro
     repo, settings, make_pipeline
 ):
     """FR-06: patrol_run_id is populated before dispatch and alerts carry (crop_type, crop_stage)."""
+    settings = settings.model_copy(update={"sentinel_auto_channel_broadcast": True})
     stations = load_stations(str(settings.data_dir))
     await repo.seed_stations(list(stations.values()))
     await repo.upsert_subscription("111", COMMUNE, "RIPENING", crop_type="RICE")
@@ -509,6 +539,7 @@ async def test_public_post_never_tells_everyone_to_emergency_harvest(repo, setti
     Rice subscribers with no stage (legacy rows) share that post's profile
     instead of a silent RIPENING default.
     """
+    settings = settings.model_copy(update={"sentinel_auto_channel_broadcast": True})
     stations = load_stations(str(settings.data_dir))
     await repo.seed_stations(list(stations.values()))
     await repo.upsert_subscription("111", COMMUNE, None, crop_type="RICE")

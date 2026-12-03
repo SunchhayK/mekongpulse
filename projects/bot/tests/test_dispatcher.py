@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from mekong_shared.models import RiskTier, SentinelAlert, Subscription
 
 from mekong_bot.dispatcher import DEFAULT_WEB_BASE_URL, make_telegram_dispatcher
+from telegram import InputFile
 
 
 class FakeBot:
@@ -90,7 +91,10 @@ async def test_dispatch_local_audio_reads_from_store(pipeline, settings):
 
     assert delivered == 1
     voice = bot.voices[0][1]
-    assert voice.read() == b"MP3DATA"
+    # Named .mp3 upload: raw bytes would reach Telegram as application.octet-stream.
+    assert isinstance(voice, InputFile)
+    assert voice.filename == "mekongpulse-030502.mp3"
+    assert voice.input_file_content == b"MP3DATA"
 
 
 async def test_dispatch_falls_back_to_text_when_audio_missing(pipeline):
@@ -525,7 +529,7 @@ async def test_dispatch_voice_bad_request_and_retry_after_preserves_audio_bytes(
 
         async def send_voice(self, chat_id, voice, caption=None, parse_mode=None, **kwargs) -> None:
             self.calls += 1
-            data = voice.read()
+            data = voice.input_file_content
             if self.calls == 1:
                 raise RetryAfter(0.01)
             if parse_mode == "HTML":

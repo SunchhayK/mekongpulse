@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     telegram_broadcast_channel_id: str | None = None
     # Public join link (t.me/+...) for a numeric -100... channel id; @handles derive it.
     telegram_channel_invite_url: str | None = None
+    # Officer-only rehearsal channel for CAP status="Exercise" approvals.
+    telegram_demo_channel_id: str | None = None
 
     # --- gemini -----------------------------------------------------------
     gemini_api_key: str | None = None
@@ -114,6 +116,9 @@ class Settings(BaseSettings):
     data_dir: Path = DATA_DIR_DEFAULT
     audio_dir: Path = DATA_DIR_DEFAULT / "audio"
     sentinel_debounce_hours: float = 6.0
+    # Public channel posts stay officer-gated unless explicitly opted in.
+    sentinel_auto_channel_broadcast: bool = False
+    satellite_mismatch_auto_watch: bool = False
     telemetry_stale_after_minutes: int = 120
 
     @property

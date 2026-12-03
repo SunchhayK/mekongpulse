@@ -4,7 +4,7 @@ evidence payloads, and ground-truth field reports."""
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
@@ -20,6 +20,7 @@ from mekong_shared.models import (
     CropType,
     FieldReport,
     FieldReportStatus,
+    RiskTier,
 )
 from mekong_shared.pipeline import CommuneNotFound
 from mekong_shared.satellite_inspector import SatelliteOpinion
@@ -363,9 +364,18 @@ async def _flag_satellite_mismatch(task_queue, opinion: SatelliteOpinion) -> Non
 
 @router.get("/{commune_code}/satellite/opinion")
 async def commune_satellite_opinion(
-    commune_code: str, request: Request, background_tasks: BackgroundTasks
+    commune_code: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    scene_date: date | None = None,
+    replay_tier: RiskTier | None = None,
 ) -> SatelliteOpinion:
-    """Gemini radar second opinion; advisory only, never changes the risk tier."""
+    """Blind Gemini radar second opinion; advisory only, never changes the risk tier.
+
+    `?scene_date=YYYY-MM-DD` replays the Sentinel-1 window ending that day and
+    `?replay_tier=DANGER` reconciles against that tier instead of the stored one.
+    Replays never queue a watch run.
+    """
     settings = request.app.state.settings
     trace_id = getattr(request.state, "trace_id", None)
     limiter = get_endpoint_limiter(request)
@@ -389,9 +399,25 @@ async def commune_satellite_opinion(
             trace_id=trace_id,
             headers={"Retry-After": "60"},
         )
-    opinion = await request.app.state.satellite_inspector.inspect(commune_code)
+    if scene_date is not None and scene_date > datetime.now(timezone.utc).date():
+        return problem(
+            422,
+            "Invalid scene date",
+            "scene_date cannot be in the future.",
+            type_suffix="invalid-scene-date",
+            trace_id=trace_id,
+        )
+    opinion = await request.app.state.satellite_inspector.inspect(
+        commune_code, scene_date=scene_date, replay_tier=replay_tier
+    )
     task_queue = get_task_queue(request)
-    if opinion.agreement == "more_water_than_predicted" and task_queue is not None:
+    replay = scene_date is not None or replay_tier is not None
+    if (
+        opinion.agreement == "more_water_than_predicted"
+        and settings.satellite_mismatch_auto_watch
+        and not replay
+        and task_queue is not None
+    ):
         background_tasks.add_task(_flag_satellite_mismatch, task_queue, opinion)
     log_event(
         log,
@@ -400,6 +426,7 @@ async def commune_satellite_opinion(
         commune=commune_code,
         agreement=opinion.agreement,
         cached=opinion.cached,
+        replay=replay,
     )
     return opinion
 

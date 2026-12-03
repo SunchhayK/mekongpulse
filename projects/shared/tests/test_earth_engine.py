@@ -219,3 +219,41 @@ async def test_flood_thumbnails_degrade_to_none(monkeypatch):
 
     with pytest.raises(CommuneNotFound):
         await unconfigured.get_flood_thumbnails(gaz, "999999")
+
+
+async def test_as_of_replay_passes_date_through_and_caches_separately(monkeypatch):
+    from datetime import datetime, timezone
+
+    gaz = _gazetteer()
+    store = InMemoryStateStore()
+    seen: list = []
+
+    def fake_compute(code, geojson, center, as_of=None):
+        seen.append(as_of)
+        return {
+            "stats": SatelliteStats(sar_scene_date=(as_of or datetime(2026, 12, 1)).date().isoformat()),
+            "layers": [SatelliteLayer(id="flood_extent", source="S1", available=True)],
+        }
+
+    def fake_thumbnails(code, geojson, center, as_of=None):
+        seen.append(("thumbs", as_of))
+        return None
+
+    service = EarthEngineService(
+        settings=_unconfigured_settings(monkeypatch),
+        state_store=store,
+        compute_fn=fake_compute,
+        thumbnail_fn=fake_thumbnails,
+    )
+    as_of = datetime(2024, 9, 20, tzinfo=timezone.utc)
+
+    live = await service.get_commune_satellite(gaz, POLYGON_COMMUNE)
+    replay = await service.get_commune_satellite(gaz, POLYGON_COMMUNE, as_of=as_of)
+    again = await service.get_commune_satellite(gaz, POLYGON_COMMUNE, as_of=as_of)
+    await service.get_flood_thumbnails(gaz, POLYGON_COMMUNE, as_of=as_of)
+
+    assert seen == [None, as_of, ("thumbs", as_of)]
+    assert live.stats.sar_scene_date == "2026-12-01"
+    assert replay.stats.sar_scene_date == "2024-09-20" and replay.cached is False
+    assert again.cached is True
+    assert await store.get_json(f"gee:commune:{POLYGON_COMMUNE}:2024-09-20")

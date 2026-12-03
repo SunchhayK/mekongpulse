@@ -41,8 +41,8 @@ _HIGH_VOLUME_URL = "https://earthengine-highvolume.googleapis.com"
 _GEE_TIMEOUT_SECONDS = 45.0
 _MAX_GEE_VERTICES = 400
 _THUMBNAIL_DIMENSIONS = 512
-# Same dB stretch for both thumbnails so dark (water) pixels are comparable.
-_SAR_THUMB_VIS = {"min": -25, "max": 0}
+# Same dB stretch for all thumbnails so water (<-16 dB) and land contrast cleanly.
+_SAR_THUMB_VIS = {"min": -22, "max": -4}
 
 SatelliteLayerId = Literal["flood_extent", "dynamic_world", "optical_true_color"]
 GeeStatus = Literal["ready", "unconfigured", "unavailable"]
@@ -75,6 +75,7 @@ class FloodThumbnails(BaseModel):
 
     baseline_png: bytes
     recent_png: bytes
+    change_composite_png: bytes | None = None
     baseline_label: str
     recent_date: str | None = None
 
@@ -266,7 +267,10 @@ class EarthEngineService:
         self,
         gazetteer: Gazetteer,
         commune_code: str,
+        *,
+        as_of: datetime | None = None,
     ) -> CommuneSatelliteState:
+        """Live snapshot, or a historical replay ending at `as_of` (UTC) when given."""
         commune, geom, boundary_geojson, gee_geojson, center = _commune_geometry(
             gazetteer, commune_code
         )
@@ -275,6 +279,8 @@ class EarthEngineService:
         area_sq_km = gazetteer.area_sq_km(commune_code)
 
         cache_key = f"gee:commune:{commune_code}"
+        if as_of is not None:
+            cache_key += f":{as_of.date().isoformat()}"
         if self._state_store is not None:
             cached_raw = await self._state_store.get_json(cache_key)
             if isinstance(cached_raw, dict):
@@ -316,9 +322,11 @@ class EarthEngineService:
             )
 
         runner = self._compute_fn or self._compute_gee_snapshot
+        # `as_of` is passed only for replays so live runners keep their 3-arg shape.
+        args = (commune.code, gee_geojson, center) + ((as_of,) if as_of is not None else ())
         try:
             computed = await asyncio.wait_for(
-                asyncio.to_thread(runner, commune.code, gee_geojson, center),
+                asyncio.to_thread(runner, *args),
                 timeout=_GEE_TIMEOUT_SECONDS,
             )
         except asyncio.TimeoutError:
@@ -377,8 +385,10 @@ class EarthEngineService:
         self,
         gazetteer: Gazetteer,
         commune_code: str,
+        *,
+        as_of: datetime | None = None,
     ) -> FloodThumbnails | None:
-        """Baseline + recent Sentinel-1 PNGs, or None when EE cannot provide them."""
+        """Baseline + recent (or `as_of` replay) Sentinel-1 PNGs; None when EE cannot provide them."""
         _, _, _, gee_geojson, center = _commune_geometry(gazetteer, commune_code)
         if gee_geojson is None and center is None:
             return None
@@ -387,9 +397,10 @@ class EarthEngineService:
             if not ok:
                 return None
         runner = self._thumbnail_fn or self._compute_flood_thumbnails
+        args = (commune_code, gee_geojson, center) + ((as_of,) if as_of is not None else ())
         try:
             return await asyncio.wait_for(
-                asyncio.to_thread(runner, commune_code, gee_geojson, center),
+                asyncio.to_thread(runner, *args),
                 timeout=_GEE_TIMEOUT_SECONDS,
             )
         except Exception as exc:  # noqa: BLE001 - timeouts included; callers degrade
@@ -432,12 +443,13 @@ class EarthEngineService:
         commune_code: str,
         gee_geojson: dict[str, Any] | None,
         center: dict[str, float] | None,
+        as_of: datetime | None = None,
     ) -> FloodThumbnails | None:
         import ee
         import httpx
 
         aoi = _aoi_geometry(ee, gee_geojson, center)
-        now = datetime.now(timezone.utc)
+        now = as_of or datetime.now(timezone.utc)
         recent_s1, sar_count, dry_s1, dry_label = self._sentinel1_inputs(ee, aoi, now)
         if sar_count == 0 or int(dry_s1.size().getInfo() or 0) == 0:
             return None
@@ -445,15 +457,39 @@ class EarthEngineService:
         recent_sorted = recent_s1.sort("system:time_start", False)
         recent_vv = recent_sorted.mosaic().focal_median(30, "circle", "meters")
         dry_vv = dry_s1.median().focal_median(30, "circle", "meters")
+        # 2 px yellow polygon border so the analyst focuses strictly inside the commune.
+        boundary_overlay = (
+            ee.Image()
+            .byte()
+            .paint(ee.FeatureCollection([ee.Feature(aoi)]), 1, 2)
+            .visualize(min=0, max=1, palette=["000000", "ffff00"])
+        )
         # Unclipped bounding box: masked (transparent) pixels would read as water.
+        baseline_img = (
+            ee.Image.cat([dry_vv, dry_vv, dry_vv])
+            .visualize(**_SAR_THUMB_VIS)
+            .blend(boundary_overlay)
+        )
+        recent_img = (
+            ee.Image.cat([recent_vv, recent_vv, recent_vv])
+            .visualize(**_SAR_THUMB_VIS)
+            .blend(boundary_overlay)
+        )
+        # Standard UNOSAT/ESA multi-temporal SAR RGB composite (R=dry, G=recent, B=recent):
+        # newly dark floodwater appears red; permanent water stays black; receding/crops cyan.
+        composite_img = (
+            ee.Image.cat([dry_vv, recent_vv, recent_vv])
+            .visualize(**_SAR_THUMB_VIS)
+            .blend(boundary_overlay)
+        )
         params = {
-            **_SAR_THUMB_VIS,
             "dimensions": _THUMBNAIL_DIMENSIONS,
             "region": aoi.bounds(),
             "format": "png",
         }
-        baseline_url = dry_vv.getThumbURL(params)
-        recent_url = recent_vv.getThumbURL(params)
+        baseline_url = baseline_img.getThumbURL(params)
+        recent_url = recent_img.getThumbURL(params)
+        composite_url = composite_img.getThumbURL(params)
         recent_date = _ms_to_iso_date(recent_sorted.first().get("system:time_start").getInfo())
 
         with httpx.Client(timeout=_GEE_TIMEOUT_SECONDS) as http:
@@ -461,6 +497,8 @@ class EarthEngineService:
             baseline.raise_for_status()
             recent = http.get(recent_url)
             recent.raise_for_status()
+            composite = http.get(composite_url)
+            composite.raise_for_status()
 
         log_event(
             log,
@@ -469,10 +507,12 @@ class EarthEngineService:
             sar_date=recent_date,
             baseline_bytes=len(baseline.content),
             recent_bytes=len(recent.content),
+            composite_bytes=len(composite.content),
         )
         return FloodThumbnails(
             baseline_png=baseline.content,
             recent_png=recent.content,
+            change_composite_png=composite.content,
             baseline_label=dry_label,
             recent_date=recent_date,
         )
@@ -482,11 +522,12 @@ class EarthEngineService:
         commune_code: str,
         gee_geojson: dict[str, Any] | None,
         center: dict[str, float] | None,
+        as_of: datetime | None = None,
     ) -> dict[str, Any]:
         import ee
 
         aoi = _aoi_geometry(ee, gee_geojson, center)
-        now = datetime.now(timezone.utc)
+        now = as_of or datetime.now(timezone.utc)
         end_str = (now + timedelta(days=1)).strftime("%Y-%m-%d")
 
         # --- 1. Sentinel-1 SAR flood detection (all-weather) --------------

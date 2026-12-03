@@ -314,3 +314,51 @@ async def test_postgres_audio_stamp_and_cap_lookup_sql():
         "CREATE INDEX IF NOT EXISTS idx_agent_runs_cap_identifier ON agent_runs(cap_identifier);"
         in SCHEMA_SQL
     )
+
+
+# ---- T-Exercise: `exercise` round-trips without a breaking migration ----------
+
+
+def test_agent_run_exercise_defaults_false_for_old_documents():
+    legacy_doc = _pending("old").model_dump(mode="json", exclude={"exercise"})
+    assert "exercise" not in legacy_doc
+    assert AgentRun.model_validate(legacy_doc).exercise is False
+    doc = _pending("ex").model_copy(update={"exercise": True}).model_dump(mode="json")
+    assert AgentRun.model_validate(doc).exercise is True
+
+
+async def test_memory_exercise_round_trip():
+    repo = MemoryRepository()
+    await repo.add_agent_run(_pending("ex").model_copy(update={"exercise": True}))
+    await repo.add_agent_run(_pending("pub"))
+    assert (await repo.get_agent_run("ex")).exercise is True
+    assert (await repo.get_agent_run("pub")).exercise is False
+
+
+async def test_postgres_exercise_column_is_additive_and_round_trips():
+    from mekong_shared.postgres_repo import SCHEMA_SQL, PostgresRepository, _agent_run_from_row
+
+    assert (
+        "ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS exercise boolean NOT NULL DEFAULT false;"
+        in SCHEMA_SQL
+    )
+    conn = _FakeConn(None)
+    repo = PostgresRepository("postgresql://unused")
+    repo._pool = _FakePool(conn)  # type: ignore[attr-defined]
+    run = _pending("ex").model_copy(update={"exercise": True})
+    await repo.add_agent_run(run)
+    await repo.update_agent_run(run)
+    insert_sql, insert_args = conn.executed[0]
+    update_sql, update_args = conn.executed[1]
+    assert "audio_sent_at, exercise)" in insert_sql and insert_args[-1] is True
+    assert "exercise=$23" in update_sql and update_args[-1] is True
+
+    row = {
+        **_pending("old").model_dump(exclude={"exercise", "tool_calls"}),
+        "tool_calls": "[]",
+        "current_tier": "WARNING",
+        "status": AgentRunStatus.PUBLISHED.value,
+        "previous_tier": None,
+    }
+    assert _agent_run_from_row(row).exercise is False  # pre-migration row
+    assert _agent_run_from_row({**row, "exercise": True}).exercise is True

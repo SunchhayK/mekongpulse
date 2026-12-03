@@ -266,3 +266,45 @@ async def test_hydrograph_rejects_out_of_bounds_hours(client):
 
     high_ok = await client.get("/api/v1/telemetry/hydrograph/020102", params={"hours": 720})
     assert high_ok.status_code == 200
+
+
+async def test_coverage_reports_scored_communes_and_offline_gauges(client, repo):
+    # Fixture readings are stamped at a fixed BASE_TIME; widen the freshness window.
+    state = client._transport.app.state
+    state.settings = state.settings.model_copy(update={"telemetry_stale_after_minutes": 10**7})
+    before = (await client.get("/api/v1/telemetry/coverage")).json()
+    assert before["stations_total"] == 11
+    assert before["stations_online"] == 0
+    assert len(before["offline_stations"]) == 11
+    assert before["offline_stations"][0]["last_recorded_at"] is None
+    assert before["scored_communes"] == 0
+    assert before["total_communes"] > 1000
+    assert before["withheld_communes"] == sum(
+        s["affected_communes"] for s in before["offline_stations"]
+    )
+    assert all(s["has_reading"] is False for s in before["offline_stations"])
+
+    assert (await client.post("/api/v1/telemetry/sync")).status_code == 200
+    after = (await client.get("/api/v1/telemetry/coverage")).json()
+    assert after["stations_online"] == 11 and after["offline_stations"] == []
+    assert after["scored_communes"] == 1661
+    assert after["withheld_communes"] == 0
+
+    stale = await repo.latest_observation("019802")
+    await repo.save_observation(stale.model_copy(update={"is_stale_fallback": True, "source": "cache"}))
+    degraded = (await client.get("/api/v1/telemetry/coverage")).json()
+    assert degraded["stations_online"] == 10
+    [offline] = degraded["offline_stations"]
+    assert offline["station_id"] == "019802" and offline["source"] == "cache"
+    assert offline["has_reading"] is True
+    assert offline["affected_communes"] > 0
+    # Cached/fallback stations are still scored, so withheld_communes stays 0.
+    assert degraded["withheld_communes"] == 0
+
+
+async def test_coverage_marks_old_live_readings_offline(client):
+    assert (await client.post("/api/v1/telemetry/sync")).status_code == 200
+    body = (await client.get("/api/v1/telemetry/coverage")).json()
+    # BASE_TIME readings are far older than the 120-minute default freshness window.
+    assert body["stations_online"] == 0
+    assert {s["source"] for s in body["offline_stations"]} == {"live"}

@@ -899,3 +899,90 @@ def test_tier_claims_keeps_non_zero_mentions(text, tier):
     from mekong_shared.advisor_guard import tier_claims
 
     assert tier in tier_claims(text)
+
+
+# ---- T1-Lite: what-if grounding (markdown zero rows + station overrides) -----
+
+
+def _kratie_scenario_call(delta: float = 2.5):
+    call = _zero_danger_scenario_call()
+    call.result = {
+        **call.result,
+        "station_overrides": [
+            {
+                "station_id": "014901",
+                "station_name": "Kratie",
+                "baseline_level_m": 11.20,
+                "delta_m": delta,
+                "scenario_level_m": round(11.20 + delta, 2),
+                "alarm_stage_m": 22.00,
+                "flood_stage_m": 23.00,
+            }
+        ],
+    }
+    return call
+
+
+async def test_simulate_basin_scenario_tool_reports_grounded_station_overrides(advisor_tools):
+    from mekong_shared.advisor_guard import check_grounding
+
+    result = await advisor_tools.simulate_basin_scenario(station_deltas_m={"014901": 2.5})
+    assert "error" not in result, result
+    [override] = result["station_overrides"]
+    assert override["station_id"] == "014901"
+    assert override["delta_m"] == 2.5
+    assert override["scenario_level_m"] == round(override["baseline_level_m"] + 2.5, 2)
+    margin = override["alarm_stage_m"] - override["scenario_level_m"]
+    reply = (
+        f"Kratie rises 2.5 m from {override['baseline_level_m']:.2f} m to "
+        f"{override['scenario_level_m']:.2f} m ({abs(margin):.2f} m from the "
+        f"{override['alarm_stage_m']:.2f} m alarm stage)."
+    )
+    call = types.SimpleNamespace(
+        name="simulate_basin_scenario", args={}, status="ok", result=result
+    )
+    assert check_grounding(reply, [call]) is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "| **Warning** | 0 | 0 |\n| **Danger** | 0 | 0 |",
+        "**Danger**: 0",
+        "Kratie rises 2.5 m from 11.20 m to 13.70 m (8.30 m below the 22.00 m alarm stage).",
+    ],
+)
+def test_guard_accepts_markdown_zero_rows_and_grounded_scenario_levels(reply):
+    from mekong_shared.advisor_guard import check_grounding
+
+    assert check_grounding(reply, [_kratie_scenario_call()]) is None
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        (
+            "| Danger | 0 | 0 |\nRight now Kandal communes are at DANGER level; evacuate.",
+            "tier",
+        ),
+        ("**Danger**: 0 → 3", "tier"),
+        ("| **Danger** | 0 | 2 |", "tier"),
+        ("**Warning**: 1 commune escalated.", "tier"),
+        ("គ្មានភ្លៀងទេ ប៉ុន្តែកោះធំស្ថិតក្នុងកម្រិតគ្រោះថ្នាក់។", "tier"),
+        ("Kratie reaches 19.45 m in this scenario.", "level"),
+    ],
+)
+def test_guard_still_rejects_adversarial_what_if_claims(reply, reason):
+    """Run against a Kratie +1.0 m scenario.
+
+    With +2.5 m, |22.00 alarm − 2.5 delta| = 19.50 m is a grounded difference
+    within the 0.05 m rounding tolerance, so 19.45 m would be (correctly) accepted.
+    """
+    from mekong_shared.advisor_guard import (
+        REASON_LEVEL_MISMATCH,
+        REASON_TIER_MISMATCH,
+        check_grounding,
+    )
+
+    expected = REASON_TIER_MISMATCH if reason == "tier" else REASON_LEVEL_MISMATCH
+    assert check_grounding(reply, [_kratie_scenario_call(delta=1.0)]) == expected

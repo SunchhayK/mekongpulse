@@ -95,7 +95,9 @@ async def test_satellite_endpoint_unknown_commune_returns_404_problem(client):
 # --- Gemini second opinion (GET /api/v1/communes/{code}/satellite/opinion) ----
 
 MISMATCH_VERDICT = {
-    "agreement": "more_water_than_predicted",
+    "visual_flood_extent": "widespread",
+    "estimated_new_water_band": "10-25%",
+    "visual_change_quadrants": ["east"],
     "observed_change_summary_en": "New dark water covers the eastern rice fields.",
     "observed_change_summary_kh": "ទឹកថ្មីគ្របដណ្តប់វាលស្រែខាងកើត។",
     "confidence": "high",
@@ -117,18 +119,24 @@ class _FakeModels:
         )
 
 
-def _opinion_app(repo, make_pipeline, settings, *, reply, task_queue, limit=15):
+def _opinion_app(
+    repo, make_pipeline, settings, *, reply, task_queue, limit=15, auto_watch=False
+):
     gemini_settings = settings.model_copy(
-        update={"gemini_api_key": "test-key", "satellite_rate_limit_per_min": limit}
+        update={
+            "gemini_api_key": "test-key",
+            "satellite_rate_limit_per_min": limit,
+            "satellite_mismatch_auto_watch": auto_watch,
+        }
     )
     store = InMemoryStateStore()
 
-    def fake_compute(code, geojson, center):
+    def fake_compute(code, geojson, center, as_of=None):
         return {
             "stats": SatelliteStats(
                 flooded_area_km2=4.0,
                 flooded_area_pct=16.0,
-                sar_scene_date="2026-11-27",
+                sar_scene_date=as_of.date().isoformat() if as_of else "2026-10-27",
                 sar_scene_count=1,
             ),
             "layers": [
@@ -141,7 +149,7 @@ def _opinion_app(repo, make_pipeline, settings, *, reply, task_queue, limit=15):
             ],
         }
 
-    def fake_thumbnails(code, geojson, center):
+    def fake_thumbnails(code, geojson, center, as_of=None):
         return FloodThumbnails(
             baseline_png=b"base", recent_png=b"recent", baseline_label="dry-season median"
         )
@@ -190,7 +198,12 @@ async def test_opinion_endpoint_returns_second_opinion_and_flags_mismatch_once(
     await _store_normal_risk(repo)
     queue = LocalTaskQueue()
     app, models = _opinion_app(
-        repo, make_pipeline, settings, reply=json.dumps(MISMATCH_VERDICT), task_queue=queue
+        repo,
+        make_pipeline,
+        settings,
+        reply=json.dumps(MISMATCH_VERDICT),
+        task_queue=queue,
+        auto_watch=True,
     )
 
     async with running_client(app) as client:
@@ -210,15 +223,17 @@ async def test_opinion_endpoint_returns_second_opinion_and_flags_mismatch_once(
     payload = queue.enqueued[0].payload
     assert payload["commune_code"] == COMMUNE
     assert payload["trigger"] == "satellite_mismatch"
-    assert "2026-11-27" in payload["dedup_key"]
+    assert "2026-10-27" in payload["dedup_key"]
     assert (await repo.get_commune_risk(COMMUNE)).tier is RiskTier.NORMAL
 
 
 async def test_opinion_endpoint_consistent_result_is_not_flagged(repo, make_pipeline, settings):
     await _store_normal_risk(repo)
     queue = LocalTaskQueue()
-    reply = json.dumps({**MISMATCH_VERDICT, "agreement": "consistent"})
-    app, _ = _opinion_app(repo, make_pipeline, settings, reply=reply, task_queue=queue)
+    reply = json.dumps({**MISMATCH_VERDICT, "visual_flood_extent": "localized"})
+    app, _ = _opinion_app(
+        repo, make_pipeline, settings, reply=reply, task_queue=queue, auto_watch=True
+    )
 
     async with running_client(app) as client:
         resp = await client.get(f"/api/v1/communes/{COMMUNE}/satellite/opinion")
@@ -259,3 +274,59 @@ async def test_opinion_endpoint_degrades_to_inconclusive_when_unconfigured(clien
 async def test_opinion_endpoint_unknown_commune_returns_404(client):
     resp = await client.get("/api/v1/communes/999999/satellite/opinion")
     assert resp.status_code == 404
+
+
+async def test_opinion_mismatch_is_not_auto_queued_by_default(repo, make_pipeline, settings):
+    await _store_normal_risk(repo)
+    queue = LocalTaskQueue()
+    app, _ = _opinion_app(
+        repo, make_pipeline, settings, reply=json.dumps(MISMATCH_VERDICT), task_queue=queue
+    )
+
+    async with running_client(app) as client:
+        resp = await client.get(f"/api/v1/communes/{COMMUNE}/satellite/opinion")
+
+    assert resp.json()["agreement"] == "more_water_than_predicted"
+    assert queue.enqueued == []
+
+
+async def test_opinion_replay_query_params_never_queue_a_watch_run(repo, make_pipeline, settings):
+    queue = LocalTaskQueue()
+    app, models = _opinion_app(
+        repo,
+        make_pipeline,
+        settings,
+        reply=json.dumps(MISMATCH_VERDICT),
+        task_queue=queue,
+        auto_watch=True,
+    )
+
+    async with running_client(app) as client:
+        resp = await client.get(
+            f"/api/v1/communes/{COMMUNE}/satellite/opinion",
+            params={"scene_date": "2024-09-20", "replay_tier": "NORMAL"},
+        )
+        recession = await client.get(
+            f"/api/v1/communes/{COMMUNE}/satellite/opinion",
+            params={"scene_date": "2024-12-05", "replay_tier": "ADVISORY"},
+        )
+        future = await client.get(
+            f"/api/v1/communes/{COMMUNE}/satellite/opinion",
+            params={"scene_date": "2999-01-01"},
+        )
+        bad_tier = await client.get(
+            f"/api/v1/communes/{COMMUNE}/satellite/opinion", params={"replay_tier": "LOUD"}
+        )
+
+    body = resp.json()
+    assert resp.status_code == 200
+    assert body["sar_scene_date"] == "2024-09-20"
+    assert body["official_risk_tier"] == "NORMAL"
+    assert body["agreement"] == "more_water_than_predicted"
+    assert body["blind_mode"] is True and body["visual_flood_extent"] == "widespread"
+    rec = recession.json()
+    assert rec["agreement"] == "inconclusive" and rec["seasonal_recession"] is True
+    assert future.status_code == 422
+    assert bad_tier.status_code == 422
+    assert queue.enqueued == []
+    assert models.calls == 2

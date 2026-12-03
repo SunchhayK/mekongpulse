@@ -224,6 +224,7 @@ ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audit_hash text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_url text;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_uri TEXT;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS audio_sent_at TIMESTAMPTZ;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS exercise boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS idx_agent_runs_cap_identifier ON agent_runs(cap_identifier);
 ALTER TABLE commune_subscriptions ADD COLUMN IF NOT EXISTS planting_date date;
 ALTER TABLE sentinel_alerts ADD COLUMN IF NOT EXISTS crop_type text;
@@ -805,9 +806,9 @@ class PostgresRepository:
                   draft_english, tool_calls, created_at, approved_at, approved_by,
                   rejected_at, published_at, published_message_id, published_text, error,
                   cap_xml, cap_valid, cap_identifier, evidence_hash, prev_audit_hash,
-                  audit_hash, audio_url, audio_uri, audio_sent_at)
+                  audit_hash, audio_url, audio_uri, audio_sent_at, exercise)
                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,$20,
-                  $21,$22,$23,$24,$25,$26,$27,$28,$29)
+                  $21,$22,$23,$24,$25,$26,$27,$28,$29,$30)
                 """,
                 run.id, run.commune_code, run.commune_name_kh, run.commune_name_en,
                 run.trigger,
@@ -818,7 +819,7 @@ class PostgresRepository:
                 run.published_message_id, run.published_text, run.error,
                 run.cap_xml, run.cap_valid, run.cap_identifier, run.evidence_hash,
                 run.prev_audit_hash, run.audit_hash, run.audio_url, run.audio_uri,
-                run.audio_sent_at,
+                run.audio_sent_at, run.exercise,
             )
         return run
 
@@ -1062,7 +1063,8 @@ async def _update_agent_run(conn, run: AgentRun) -> None:
           rejected_at=$9, published_at=$10, published_message_id=$11,
           published_text=$12, error=$13, cap_xml=$14, cap_valid=$15,
           cap_identifier=$16, evidence_hash=$17, prev_audit_hash=$18,
-          audit_hash=$19, audio_url=$20, audio_uri=$21, audio_sent_at=$22
+          audit_hash=$19, audio_url=$20, audio_uri=$21, audio_sent_at=$22,
+          exercise=$23
         WHERE id=$1
         """,
         run.id, run.status.value, run.rationale, run.draft_khmer,
@@ -1071,7 +1073,7 @@ async def _update_agent_run(conn, run: AgentRun) -> None:
         run.published_message_id, run.published_text, run.error,
         run.cap_xml, run.cap_valid, run.cap_identifier, run.evidence_hash,
         run.prev_audit_hash, run.audit_hash, run.audio_url, run.audio_uri,
-        run.audio_sent_at,
+        run.audio_sent_at, run.exercise,
     )
 
 
@@ -1101,6 +1103,7 @@ def _agent_run_from_row(row: asyncpg.Record) -> AgentRun:
         published_text=row["published_text"],
         error=row["error"],
         **{name: _optional_col(row, name) for name in _AGENT_RUN_AUDIT_COLUMNS},
+        exercise=bool(_optional_col(row, "exercise")),
     )
 
 

@@ -35,6 +35,7 @@ DEFAULT_MAX_RETRIES = 3
 DEFAULT_MAX_RETRY_DELAY_SECONDS = 30.0
 AUDIO_SEND_TIMEOUT_SECONDS = 20.0  # audio is a bonus; never hold the bulletin hostage
 AUDIO_TITLE = "MekongPulse Khmer Flood Alert"
+AUDIO_PERFORMER = "MekongPulse (មេគង្គភលស៍)"
 
 _T = TypeVar("_T")
 
@@ -45,6 +46,21 @@ _HTML_TOKEN_RE = re.compile(
 _PLAIN_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
 _PLAIN_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 _PLAIN_ITALIC_RE = re.compile(r"(^|[\s(>])_([^_\n]+)_(?=$|[\s).,!?:;<])", re.MULTILINE)
+
+
+def audio_upload(audio: bytes | str, commune_code: str) -> InputFile | str:
+    """Named .mp3 upload so Telegram shows an audio player, not application.octet-stream.
+
+    Raw bytes without a filename reach Telegram as an untyped document; https
+    URLs pass through unchanged.
+    """
+    if isinstance(audio, str):
+        return audio
+    return InputFile(BytesIO(audio), filename=f"mekongpulse-{commune_code}.mp3")
+
+
+def audio_title(commune_code: str, name_kh: str | None = None, name_en: str | None = None) -> str:
+    return f"MekongPulse · {name_kh or name_en or commune_code}"
 
 
 def _chat_id(value: str | int):
@@ -285,6 +301,7 @@ async def _send_audio_nonfatal(
     *,
     filename: str,
     caption_markdown: str | None,
+    title: str = AUDIO_TITLE,
 ):
     """Send a Khmer audio clip (bytes or https URL); return the message or None on any failure."""
     caption = _render_safe_telegram_html(caption_markdown, CAPTION_LIMIT) if caption_markdown else None
@@ -298,7 +315,8 @@ async def _send_audio_nonfatal(
                 lambda: bot.send_audio(
                     chat_id=resolved_chat,
                     audio=_payload(),
-                    title=AUDIO_TITLE,
+                    title=title,
+                    performer=AUDIO_PERFORMER,
                     caption=caption,
                     parse_mode="HTML" if caption else None,
                 ),
@@ -424,7 +442,8 @@ async def send_alert_to_chat(
             return
         data = cached_audio if cached_audio is not None else await _audio_bytes(pipeline, alert.audio_url)
         if data:
-            await _send_voice_with_text(lambda: BytesIO(data))
+            filename = f"mekongpulse-{alert.commune_id}.mp3"
+            await _send_voice_with_text(lambda: InputFile(BytesIO(data), filename=filename))
             return
     await _send_message_safe(
         bot,
@@ -640,13 +659,19 @@ def make_telegram_dispatcher(
                 elif alert.audio_url:
                     channel_audio = await _audio_bytes(pipeline, alert.audio_url)
                 if channel_audio:
+                    commune = pipeline.gazetteer.get(alert.commune_id)
                     await _send_audio_nonfatal(
                         bot,
                         _chat_id(channel),
                         channel_audio,
-                        filename="mekongpulse-khmer.mp3",
+                        filename=f"mekongpulse-{alert.commune_id}.mp3",
                         caption_markdown=bilingual_voice_caption(
                             alert.bulletin_text, alert.english_bulletin
+                        ),
+                        title=audio_title(
+                            alert.commune_id,
+                            getattr(commune, "name_kh", None),
+                            getattr(commune, "name_en", None),
                         ),
                     )
         return DispatchResult(

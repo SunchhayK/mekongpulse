@@ -79,10 +79,13 @@ _TIER_WORD = (
 )
 _ZERO = r"0+(?![\d.,]\d)(?!\d)"
 # An explicit zero count names a tier only to say no commune is in it
-# ("Warning: 0 → 0", "WARNING remains 0", "0 DANGER", "no DANGER", "ព្រមាន 0",
-# "គ្មាន...គ្រោះថ្នាក់"). It is not a tier claim, so it is stripped first.
+# ("Warning: 0 → 0", "**Danger**: 0", "WARNING remains 0", "0 DANGER", "no DANGER",
+# "ព្រមាន 0", "គ្មាន...គ្រោះថ្នាក់", or a markdown table row whose every count is
+# zero: "| **Danger** | 0 | 0 |"). It is not a tier claim, so it is stripped first.
+# "0 → 3" and "| Danger | 0 | 2 |" keep their tier: a non-zero count follows.
 _ZERO_COUNT = re.compile(
-    rf"{_TIER_WORD}\s*[:=]?\s*(?:\b(?:remains?|stays?|is|at)\b\s*){{0,2}}"
+    rf"\|\s*(?:\*\*)?{_TIER_WORD}(?:\*\*)?\s*\|(?:\s*{_ZERO}\s*\|)+(?!\s*\d)"
+    rf"|{_TIER_WORD}(?:\*\*)?\s*[:=\-–—(]?\s*(?:\b(?:remains?|stays?|is|at)\b\s*){{0,2}}"
     rf"(?:communes?\s*)?{_ZERO}(?:\s*(?:→|->|\bto\b)\s*{_ZERO}|(?!\s*(?:→|->|\bto\b)\s*\d))"
     rf"|(?<![\d.,]){_ZERO}\s+{_TIER_WORD}"
     rf"|\b(?:no|zero)\s+{_TIER_WORD}"

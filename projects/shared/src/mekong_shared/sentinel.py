@@ -303,7 +303,10 @@ class SentinelPatrol:
                         dispatched_at=datetime.now(timezone.utc),
                         recipients_count=0,
                     )
-                    dispatch_result = await self._dispatcher(alert, group, index == 0)
+                    post_to_channel = (
+                        index == 0 and self._settings.sentinel_auto_channel_broadcast
+                    )
+                    dispatch_result = await self._dispatcher(alert, group, post_to_channel)
                     delivered = int(dispatch_result)
                     delivered_ids = _delivered_chat_ids(dispatch_result, group)
 

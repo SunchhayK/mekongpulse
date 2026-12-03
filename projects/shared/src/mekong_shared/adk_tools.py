@@ -868,6 +868,19 @@ class AdvisorTools:
             "baseline_counts": result.baseline_counts,
             "scenario_counts": result.scenario_counts,
             "escalated_count": result.escalated_count,
+            # `*_m` keys let the grounding guard verify cited levels and margins.
+            "station_overrides": [
+                {
+                    "station_id": sid,
+                    "station_name": snapshots[sid].name,
+                    "baseline_level_m": round(snapshots[sid].level_m, 2),
+                    "delta_m": round(delta, 2),
+                    "scenario_level_m": round(snapshots[sid].level_m + delta, 2),
+                    "alarm_stage_m": snapshots[sid].alarm_stage_m,
+                    "flood_stage_m": snapshots[sid].flood_stage_m,
+                }
+                for sid, delta in canonical_stations.items()
+            ],
             "top_escalations": [
                 d.model_dump(mode="json") for d in result.top_escalations[:_TOOL_TOP_N]
             ],

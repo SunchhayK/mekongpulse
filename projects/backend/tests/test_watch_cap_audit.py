@@ -27,6 +27,19 @@ class FakeBot:
         return SimpleNamespace(message_id=43)
 
 
+def _assert_named_mp3(sent: dict, content: bytes, commune_code: str) -> None:
+    """Bytes go up as a named .mp3 InputFile, never as application.octet-stream."""
+    from telegram import InputFile
+
+    audio = sent["audio"]
+    assert isinstance(audio, InputFile)
+    assert audio.filename == f"mekongpulse-{commune_code}.mp3"
+    assert audio.mimetype == "audio/mpeg"
+    assert audio.input_file_content == content
+    assert sent["title"].startswith("MekongPulse · ")
+    assert sent["performer"] == "MekongPulse (មេគង្គភលស៍)"
+
+
 class FakeTelegramApp:
     def __init__(self) -> None:
         self.bot = FakeBot()
@@ -158,7 +171,7 @@ async def test_approve_sends_voice_note_when_cached(cap_client, monkeypatch, tmp
     run = await _create_and_approve(client)
     assert run["status"] == "published"
     assert len(telegram.bot.audio) == 1
-    assert telegram.bot.audio[0]["audio"] == b"ID3fake"
+    _assert_named_mp3(telegram.bot.audio[0], b"ID3fake", "030502")
     assert telegram.bot.audio[0]["chat_id"] == "-1001234567890"
 
 
@@ -180,7 +193,12 @@ async def test_channel_info_numeric_id_without_invite(cap_client):
     client, _, _ = cap_client
     resp = await client.get("/api/v1/watch/channel-info")
     assert resp.status_code == 200
-    assert resp.json() == {"configured": True, "channel_label": None, "join_url": None}
+    assert resp.json() == {
+        "configured": True,
+        "channel_label": None,
+        "join_url": None,
+        "exercise_channel_configured": False,
+    }
 
 
 async def test_channel_info_handle_and_invite(repo, settings, make_pipeline, make_app):
@@ -193,6 +211,7 @@ async def test_channel_info_handle_and_invite(repo, settings, make_pipeline, mak
         "configured": True,
         "channel_label": "@mekongpulse_alerts",
         "join_url": "https://t.me/mekongpulse_alerts",
+        "exercise_channel_configured": False,
     }
 
     app, _, _ = await _client(
@@ -317,7 +336,7 @@ async def test_audio_followup_uses_stored_audio_uri_and_stamps_sent_at(
     assert resp.json()["run"]["audio_sent_at"] is None  # follow-up is a background task
 
     assert len(telegram.bot.audio) == 1
-    assert telegram.bot.audio[0]["audio"] == b"ID3stored"
+    _assert_named_mp3(telegram.bot.audio[0], b"ID3stored", "030502")
     persisted = await repo.get_agent_run(run_id)
     assert persisted.audio_sent_at is not None
     assert persisted.status.value == "published"
@@ -394,6 +413,7 @@ async def test_channel_info_discovers_invite_link_for_bare_numeric_id(
         "configured": True,
         "channel_label": "Mekong Alerts",
         "join_url": "https://t.me/+Secret123",
+        "exercise_channel_configured": False,
     }
     assert second == first
     assert bot.lookups == ["4378634393", "-1004378634393"]  # cached after first hit
@@ -410,6 +430,7 @@ async def test_channel_info_discovers_public_username(repo, settings, make_pipel
         "configured": True,
         "channel_label": "@mekong_pulse",
         "join_url": "https://t.me/mekong_pulse",
+        "exercise_channel_configured": False,
     }
     assert bot.lookups == ["-1001234567890"]  # negative id: no -100 retry
 
@@ -421,7 +442,12 @@ async def test_channel_info_lookup_failure_is_non_fatal_and_cached(
     async with running_client(app) as client:
         body = (await client.get("/api/v1/watch/channel-info")).json()
         await client.get("/api/v1/watch/channel-info")
-    assert body == {"configured": True, "channel_label": None, "join_url": None}
+    assert body == {
+        "configured": True,
+        "channel_label": None,
+        "join_url": None,
+        "exercise_channel_configured": False,
+    }
     assert bot.lookups == ["4378634393", "-1004378634393"]
 
 
@@ -564,3 +590,125 @@ async def test_audio_followup_uses_targeted_audio_sent_stamp(cap_client, repo, m
     assert len(stamps) == 1
     assert stamps[0][0] == run.id
     assert stamps[0][1] is not None
+
+
+# --- T-Exercise: officer-only rehearsal channel -------------------------------------
+
+DEMO_CHANNEL = "-1009999999999"
+PUBLIC_CHANNEL = "-1001234567890"
+
+
+async def test_exercise_target_never_resolves_public_channel(
+    repo, settings, make_pipeline, make_app, monkeypatch, tmp_path
+):
+    from mekong_shared.audio_store import LocalAudioStore
+    from mekong_shared.models import AudioRef
+
+    import mekong_shared.watch as shared_watch
+
+    app, telegram, pipeline = await _client(
+        repo, settings, make_pipeline, make_app, telegram_demo_channel_id=DEMO_CHANNEL
+    )
+    pipeline.audio_store = LocalAudioStore(tmp_path / "voice", "http://testserver")
+    await pipeline.audio_store.put("030502/test.mp3", b"ID3fake", "audio/mpeg")
+
+    async def fake_probe(_pipeline, code, *, timeout=3.0):
+        return AudioRef(uri="local:030502/test.mp3", url="http://testserver/audio/030502/test.mp3")
+
+    monkeypatch.setattr(shared_watch, "cached_voice_note", fake_probe)
+    async with running_client(app) as client:
+        info = (await client.get("/api/v1/watch/channel-info")).json()
+        assert info["exercise_channel_configured"] is True
+
+        created = await client.post(
+            "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+        )
+        run_id = created.json()["run"]["id"]
+        resp = await client.post(
+            f"/api/v1/watch/runs/{run_id}/approve", json={"target": "exercise"}, headers=AUTH
+        )
+        assert resp.status_code == 200
+        run = resp.json()["run"]
+
+        # Text and voice note both land on the demo channel only, with visible EXERCISE banner.
+        assert [chat for chat, _ in telegram.bot.sent] == [DEMO_CHANNEL]
+        assert "EXERCISE / សមយុទ្ធ" in telegram.bot.sent[0][1]
+        assert [a["chat_id"] for a in telegram.bot.audio] == [DEMO_CHANNEL]
+        assert run["exercise"] is True
+        assert run["cap_valid"] is True
+        root = ET.fromstring(run["cap_xml"])
+        assert root.findtext(f"{{{CAP_NAMESPACE}}}status") == "Exercise"
+
+        chain = (await client.get("/api/v1/watch/audit-chain", headers=AUTH)).json()
+        assert chain["valid"] is True, chain["errors"]
+        assert chain["records"][-1]["exercise"] is True
+
+        # Officers can still inspect the exercise CAP; the public feed never lists it.
+        cap = await client.get(f"/api/v1/watch/runs/{run_id}/cap.xml", headers=AUTH)
+        assert cap.status_code == 200
+        feed = await client.get("/api/v1/cap/feed.xml")
+        assert run["cap_identifier"] not in feed.text
+        assert ET.fromstring(feed.text).findall("{http://www.w3.org/2005/Atom}entry") == []
+
+        # A normal approval afterwards still goes public, has no EXERCISE banner, and is listed.
+        public = await _create_and_approve(client)
+        assert public["exercise"] is False
+        assert telegram.bot.sent[-1][0] == PUBLIC_CHANNEL
+        assert "EXERCISE / សមយុទ្ធ" not in telegram.bot.sent[-1][1]
+        feed = await client.get("/api/v1/cap/feed.xml")
+        # CAP identifiers are second-resolution, so count entries rather than match ids.
+        assert len(ET.fromstring(feed.text).findall("{http://www.w3.org/2005/Atom}entry")) == 1
+        assert public["cap_identifier"] in feed.text
+
+
+async def test_exercise_target_rejects_same_channel_as_public(cap_client, repo):
+    client, telegram, _ = cap_client
+    state = client._transport.app.state
+    state.settings = state.settings.model_copy(
+        update={"telegram_demo_channel_id": state.settings.telegram_broadcast_channel_id}
+    )
+    created = await client.post(
+        "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+    )
+    run_id = created.json()["run"]["id"]
+    resp = await client.post(
+        f"/api/v1/watch/runs/{run_id}/approve", json={"target": "exercise"}, headers=AUTH
+    )
+    assert resp.status_code == 422
+    assert resp.json()["title"] == "Exercise channel matches public channel"
+    assert telegram.bot.sent == []
+    assert (await repo.get_agent_run(run_id)).status.value == "pending_approval"
+
+
+async def test_exercise_target_returns_503_when_unset(cap_client, repo):
+    client, telegram, _ = cap_client
+    assert (await client.get("/api/v1/watch/channel-info")).json()[
+        "exercise_channel_configured"
+    ] is False
+    created = await client.post(
+        "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+    )
+    run_id = created.json()["run"]["id"]
+
+    resp = await client.post(
+        f"/api/v1/watch/runs/{run_id}/approve", json={"target": "exercise"}, headers=AUTH
+    )
+    assert resp.status_code == 503
+    assert resp.json()["title"] == "Exercise channel is not configured"
+    assert telegram.bot.sent == []
+    assert telegram.bot.audio == []
+    stored = await repo.get_agent_run(run_id)
+    assert stored.status.value == "pending_approval"  # still approvable once configured
+
+
+async def test_approve_rejects_unknown_target(cap_client):
+    client, telegram, _ = cap_client
+    created = await client.post(
+        "/api/v1/watch/runs", json={"commune_code": "030502"}, headers=AUTH
+    )
+    run_id = created.json()["run"]["id"]
+    resp = await client.post(
+        f"/api/v1/watch/runs/{run_id}/approve", json={"target": "everyone"}, headers=AUTH
+    )
+    assert resp.status_code == 422
+    assert telegram.bot.sent == []

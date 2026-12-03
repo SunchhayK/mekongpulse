@@ -161,3 +161,40 @@ def test_rejects_malformed_hash():
             draft_khmer="x",
             evidence_hash="not-a-hash",
         )
+
+
+def _legacy_record_hash(rec: ApprovalAuditRecord) -> str:
+    """Hash exactly as computed before the `exercise` field existed."""
+    payload = rec.model_dump(exclude={"record_hash", "exercise"})
+    return canonical_sha256(payload)
+
+
+def test_exercise_false_keeps_legacy_record_hash():
+    """Existing production (Actual) audit records must keep their exact SHA-256."""
+    for rec in _chain(3):
+        assert rec.exercise is False
+        assert rec.record_hash == _legacy_record_hash(rec)
+    # A stored legacy record (no `exercise` key at all) still verifies.
+    legacy = [ApprovalAuditRecord(**r.model_dump(exclude={"exercise"})) for r in _chain(3)]
+    assert verify_audit_chain(legacy) == (True, [])
+
+
+def test_exercise_true_is_hashed_and_tamper_evident():
+    base = dict(
+        run_id="ex1",
+        commune_code="080404",
+        tier=RiskTier.WARNING,
+        approved_by="officer_sok",
+        approved_at=T0,
+        draft_khmer="សមយុទ្ធ",
+        evidence_hash=compute_evidence_hash("080404", _risk()),
+    )
+    actual = build_approval_audit(**base)
+    exercise = build_approval_audit(**base, exercise=True)
+    assert exercise.exercise is True
+    assert exercise.record_hash != actual.record_hash
+    assert verify_audit_chain([exercise]) == (True, [])
+    # Relabeling an exercise approval as a real one breaks the chain.
+    relabeled = exercise.model_copy(update={"exercise": False})
+    valid, errors = verify_audit_chain([relabeled])
+    assert valid is False and "tampered" in errors[0]

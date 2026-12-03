@@ -280,6 +280,7 @@ async def _build_cap(
     english: str,
     approved_by: str,
     now: datetime,
+    exercise: bool = False,
 ) -> tuple[str | None, bool | None, str | None]:
     """CAP 1.2 XML for an approved run; (None, None, None) when it cannot be built."""
     if commune is None or risk is None:
@@ -299,6 +300,7 @@ async def _build_cap(
             khmer,
             english or None,
             audio_url=run.audio_url,
+            status="Exercise" if exercise else "Actual",
             approved_by=approved_by,
             sent_at=now,
         )
@@ -325,6 +327,7 @@ async def publish_watch_run(
     khmer_text: str | None = None,
     english_text: str | None = None,
     on_publish_failed: Callable[[AgentRun, str], None] | None = None,
+    exercise: bool = False,
 ) -> WatchPublishOutcome:
     """Approve one pending run: claim, post, CAP export, audited persist.
 
@@ -346,7 +349,17 @@ async def publish_watch_run(
     english = (english_text or run.draft_english or "").strip()
     if not khmer:
         return WatchPublishOutcome(ok=False, run=run, error="the Khmer draft is empty")
-    text = format_bilingual_broadcast(khmer, english or None, limit=TELEGRAM_MESSAGE_LIMIT)
+    if exercise:
+        prefix = (
+            "🧪 **EXERCISE / សមយុទ្ធ** — Drill only, not a real flood alert / "
+            "សមយុទ្ធប៉ុណ្ណោះ មិនមែនជាការព្រមានពិតទេ\n\n"
+        )
+        body = format_bilingual_broadcast(
+            khmer, english or None, limit=TELEGRAM_MESSAGE_LIMIT - len(prefix)
+        )
+        text = prefix + body
+    else:
+        text = format_bilingual_broadcast(khmer, english or None, limit=TELEGRAM_MESSAGE_LIMIT)
 
     claimed = await repo.claim_agent_run_for_publish(run_id)
     if claimed is None:
@@ -387,7 +400,7 @@ async def publish_watch_run(
     except Exception as exc:  # noqa: BLE001
         log_event(log, "WATCH_CAP_BUILD_FAILED", run_id=claimed.id, error=str(exc)[:200])
     cap_xml, cap_valid, cap_identifier = await _build_cap(
-        pipeline, claimed, commune, risk, khmer, english, approved_by, now
+        pipeline, claimed, commune, risk, khmer, english, approved_by, now, exercise
     )
     evidence_hash = claimed.evidence_hash or compute_evidence_hash(
         claimed.commune_code, risk, tool_calls=claimed.tool_calls
@@ -407,6 +420,7 @@ async def publish_watch_run(
             evidence_hash=evidence_hash,
             prev_hash=prev_hash,
             cap_xml=cap_xml,
+            exercise=exercise,
         )
         return claimed.model_copy(
             update={
@@ -425,6 +439,7 @@ async def publish_watch_run(
                 "evidence_hash": evidence_hash,
                 "prev_audit_hash": prev_hash,
                 "audit_hash": audit.record_hash,
+                "exercise": exercise,
             }
         )
 
@@ -443,6 +458,7 @@ async def publish_watch_run(
                 "published_message_id": message_id,
                 "published_text": text,
                 "error": f"audit_persist_failed: {exc}"[:500],
+                "exercise": exercise,
             }
         )
         try:
@@ -465,5 +481,6 @@ async def publish_watch_run(
         message_id=published.published_message_id,
         cap_valid=cap_valid,
         audit_hash=(published.audit_hash or "")[:12],
+        exercise=exercise,
     )
     return WatchPublishOutcome(ok=True, run=published)

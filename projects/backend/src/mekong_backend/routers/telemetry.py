@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
@@ -60,6 +61,83 @@ async def latest(request: Request) -> list[StationTelemetry]:
             )
         )
     return out
+
+
+class OfflineStation(BaseModel):
+    station_id: str
+    name: str
+    last_recorded_at: str | None = None
+    source: str | None = None
+    affected_communes: int = 0
+    has_reading: bool = False
+
+
+class TelemetryCoverage(BaseModel):
+    total_communes: int
+    scored_communes: int
+    withheld_communes: int = 0
+    stations_total: int
+    stations_online: int
+    offline_stations: list[OfflineStation]
+
+
+@router.get("/coverage")
+async def coverage(request: Request) -> TelemetryCoverage:
+    """Commune scoring and gauge coverage for the dashboard's offline-gauge pill.
+
+    A station is online when its latest reading is live (not a stale/cache
+    fallback) and newer than TELEMETRY_STALE_AFTER_MINUTES. `withheld_communes`
+    counts communes mapped in the gazetteer to stations with no reading at all
+    (snapshot is None), never conflating stale-fallback stations or unmapped
+    communes.
+    """
+    settings = request.app.state.settings
+    repo = request.app.state.repo
+    roster = load_stations(str(settings.data_dir))
+    communes = request.app.state.pipeline.gazetteer.all_communes()
+    communes_by_station: dict[str, int] = {}
+    for commune in communes:
+        if commune.nearest_station_id:
+            communes_by_station[commune.nearest_station_id] = (
+                communes_by_station.get(commune.nearest_station_id, 0) + 1
+            )
+    stale_before = datetime.now(timezone.utc) - timedelta(
+        minutes=settings.telemetry_stale_after_minutes
+    )
+    offline: list[OfflineStation] = []
+    withheld_communes = 0
+    for station_id, config in roster.items():
+        snapshot = await repo.latest_observation(station_id)
+        if (
+            snapshot is not None
+            and not snapshot.is_stale_fallback
+            and snapshot.source != "cache"
+            and snapshot.recorded_at.replace(tzinfo=snapshot.recorded_at.tzinfo or timezone.utc)
+            >= stale_before
+        ):
+            continue
+        affected = communes_by_station.get(station_id, 0)
+        has_reading = snapshot is not None
+        if not has_reading:
+            withheld_communes += affected
+        offline.append(
+            OfflineStation(
+                station_id=station_id,
+                name=snapshot.name if snapshot is not None else config.name_en,
+                last_recorded_at=snapshot.recorded_at.isoformat() if snapshot else None,
+                source=snapshot.source if snapshot else None,
+                affected_communes=affected,
+                has_reading=has_reading,
+            )
+        )
+    return TelemetryCoverage(
+        total_communes=len(communes),
+        scored_communes=len(await repo.risk_map()),
+        withheld_communes=withheld_communes,
+        stations_total=len(roster),
+        stations_online=len(roster) - len(offline),
+        offline_stations=offline,
+    )
 
 
 def _anchor_forecast_series(

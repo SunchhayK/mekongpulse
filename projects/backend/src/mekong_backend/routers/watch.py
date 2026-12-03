@@ -10,6 +10,10 @@ record (`/audit-chain` re-verifies the whole chain). The chain head is read and
 the new link persisted atomically (`repo.publish_agent_run_audited`) so
 concurrent approvals cannot fork it. Published CAP alerts are also served
 publicly (read-only) under `/api/v1/cap/` as an Atom index plus per-alert XML.
+
+`target="exercise"` approvals are officer rehearsals: CAP status="Exercise",
+posted only to TELEGRAM_DEMO_CHANNEL_ID (503 when unset, never the public
+channel) and left out of the public Atom feed.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request, Response
 from mekong_shared.audit import (
@@ -30,6 +35,7 @@ from mekong_shared.cap import build_cap_atom_feed
 from mekong_shared.logging_utils import log_event
 from mekong_shared.models import AgentRun, AgentRunStatus
 from mekong_shared.telemetry import emit_watch_publish_failed
+from mekong_bot.dispatcher import AUDIO_PERFORMER, audio_title, audio_upload
 from mekong_shared.watch import (
     pick_watch_commune,
     publish_watch_run,
@@ -50,7 +56,7 @@ cap_router = APIRouter(prefix="/api/v1/cap", tags=["cap"])
 
 MAX_EDIT_CHARS = 3500
 EMPTY_KHMER_ERROR = "the Khmer draft is empty"  # matches publish_watch_run
-AUDIO_FOLLOWUP_TIMEOUT_S = 4.0
+AUDIO_FOLLOWUP_TIMEOUT_S = 10.0
 # Upper bound on published runs scanned for the audit chain head / verification.
 AUDIT_SCAN_LIMIT = 1000
 CAP_FEED_LIMIT = 25
@@ -66,6 +72,7 @@ class WatchRequest(BaseModel):
 class ApproveRequest(BaseModel):
     khmer_text: str | None = Field(default=None, max_length=MAX_EDIT_CHARS)
     english_text: str | None = Field(default=None, max_length=MAX_EDIT_CHARS)
+    target: Literal["public", "exercise"] = "public"
 
 
 async def _require_officer(request: Request) -> OfficerIdentity:
@@ -105,20 +112,27 @@ def _audit_record(run: AgentRun) -> ApprovalAuditRecord:
         evidence_hash=run.evidence_hash or GENESIS_HASH,
         prev_hash=run.prev_audit_hash or GENESIS_HASH,
         cap_xml=run.cap_xml,
+        exercise=run.exercise,
     )
     # Keep the stored record hash so verify_audit_chain detects any field drift.
     return rebuilt.model_copy(update={"record_hash": run.audit_hash})
 
 
-async def _send_audio_followup(app: FastAPI, run: AgentRun) -> None:
+async def _send_audio_followup(app: FastAPI, run: AgentRun, channel: str | None = None) -> None:
     """Best-effort Khmer voice note after the text post; bounded and non-fatal.
 
     Runs as a background task (takes the app, not the request) so approval
     returns as soon as the text post is stored. On success the run is stamped
-    with `audio_sent_at`.
+    with `audio_sent_at`. Without an explicit `channel`, exercise runs go to the
+    demo channel only, never the public one.
     """
     settings = app.state.settings
-    channel = settings.telegram_broadcast_channel_id
+    if channel is None:
+        channel = (
+            settings.telegram_demo_channel_id
+            if run.exercise
+            else settings.telegram_broadcast_channel_id
+        )
     telegram_app = getattr(app.state, "telegram_app", None)
     pipeline = app.state.pipeline
     if telegram_app is None or not channel:
@@ -132,9 +146,10 @@ async def _send_audio_followup(app: FastAPI, run: AgentRun) -> None:
         name = run.commune_name_en or run.commune_code
         await telegram_app.bot.send_audio(
             chat_id=channel,
-            audio=audio,
+            audio=audio_upload(audio, run.commune_code),
             caption=f"🔊 Voice bulletin · {name} · សារជាសំឡេង",
-            title=f"MekongPulse {name}",
+            title=audio_title(run.commune_code, run.commune_name_kh, run.commune_name_en),
+            performer=AUDIO_PERFORMER,
         )
         return True
 
@@ -193,7 +208,23 @@ async def approve_run(
 ) -> dict:
     identity = await _require_officer(request)
     trace_id = getattr(request.state, "trace_id", None)
-    publisher = _channel_publisher(request)
+    settings = request.app.state.settings
+    exercise = body.target == "exercise"
+    public_channel = (settings.telegram_broadcast_channel_id or "").strip()
+    channel = (
+        (settings.telegram_demo_channel_id or "").strip()
+        if exercise
+        else public_channel
+    )
+    if exercise and channel and public_channel and channel == public_channel:
+        return problem(
+            422,
+            "Exercise channel matches public channel",
+            "TELEGRAM_DEMO_CHANNEL_ID must be distinct from TELEGRAM_BROADCAST_CHANNEL_ID.",
+            type_suffix="exercise-channel-misconfigured",
+            trace_id=trace_id,
+        )
+    publisher = _channel_publisher(request, channel or "")
     if publisher is None:
         # Request errors (404/409/422) win over the missing-channel 503.
         existing: AgentRun | None = await request.app.state.repo.get_agent_run(run_id)
@@ -203,6 +234,14 @@ async def approve_run(
             raise HTTPException(status_code=409, detail=f"run is already {existing.status.value}")
         if not (body.khmer_text or existing.draft_khmer).strip():
             raise HTTPException(status_code=422, detail=EMPTY_KHMER_ERROR)
+        if exercise:
+            return problem(
+                503,
+                "Exercise channel is not configured",
+                "Set TELEGRAM_BOT_TOKEN and TELEGRAM_DEMO_CHANNEL_ID to approve exercise runs.",
+                type_suffix="exercise-channel-not-configured",
+                trace_id=trace_id,
+            )
         return problem(
             503,
             "Telegram channel not configured",
@@ -219,6 +258,7 @@ async def approve_run(
         khmer_text=body.khmer_text,
         english_text=body.english_text,
         on_publish_failed=lambda r, d: emit_watch_publish_failed(r.id, r.commune_code, d[:200]),
+        exercise=exercise,
     )
     if outcome.run is None:
         raise HTTPException(status_code=404, detail="watch run not found")
@@ -234,7 +274,7 @@ async def approve_run(
             type_suffix="publish-failed",
             trace_id=trace_id,
         )
-    background_tasks.add_task(_send_audio_followup, request.app, outcome.run)
+    background_tasks.add_task(_send_audio_followup, request.app, outcome.run, channel)
     return {"run": outcome.run.model_dump(mode="json")}
 
 
@@ -366,6 +406,7 @@ async def channel_info(request: Request) -> dict:
         "configured": bool(channel),
         "channel_label": channel_label,
         "join_url": join_url,
+        "exercise_channel_configured": bool((settings.telegram_demo_channel_id or "").strip()),
     }
 
 
@@ -382,7 +423,7 @@ async def cap_feed(request: Request) -> Response:
     )
     base_url = _public_base_url(request)
     xml = build_cap_atom_feed(
-        runs,
+        [run for run in runs if not run.exercise],  # rehearsals stay off the public feed
         base_url=base_url,
         feed_url=f"{base_url}/api/v1/cap/feed.xml",
         web_base_url=request.app.state.settings.web_base_url,

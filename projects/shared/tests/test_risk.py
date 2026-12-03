@@ -96,6 +96,36 @@ def test_above_alarm_is_warning(classifier):
     assert risk.tier is RiskTier.WARNING
 
 
+def test_dry_season_rapid_rise_far_below_alarm_caps_at_advisory(classifier):
+    """Neak Luong dry-season pulse: 4.5 m below alarm stays officer-only ADVISORY."""
+    risk = classifier.classify(
+        make_commune(),
+        make_station(2.99, alarm=7.5, flood=8.0, rate=0.15, station_id="019806"),
+        make_weather(),
+    )
+    assert risk.tier is RiskTier.ADVISORY
+    assert risk.reason is not FloodReason.RIVER_PULSE
+    assert any("capped at advisory" in d for d in risk.drivers)
+    assert any("4.51m below alarm" in d for d in risk.drivers)
+
+
+def test_rapid_rise_within_alarm_margin_reaches_warning(classifier):
+    """Koh Khel: 1.4 m below alarm with a 0.10 m/hr pulse still escalates to WARNING."""
+    risk = classifier.classify(
+        make_commune(),
+        make_station(6.5, alarm=7.9, flood=8.4, rate=0.10, station_id="033402"),
+        make_weather(),
+    )
+    assert risk.tier is RiskTier.WARNING
+    assert risk.reason is FloodReason.RIVER_PULSE
+
+
+def test_normal_tier_carries_no_lead_time(classifier):
+    risk = classifier.classify(make_commune(), make_station(8.0, rate=0.01), make_weather())
+    assert risk.tier is RiskTier.NORMAL
+    assert risk.lead_time_hours is None
+
+
 def test_above_alarm_with_pulse_is_danger(classifier):
     risk = classifier.classify(make_commune(), make_station(10.6, rate=0.10), make_weather())
     assert risk.tier is RiskTier.DANGER
