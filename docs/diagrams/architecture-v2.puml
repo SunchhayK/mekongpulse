@@ -1,4 +1,4 @@
-@startuml MekongPulse_System_Architecture_16x9
+@startuml architecture-v2
 
 ' ============================================================================
 ' MekongPulse — 16:9 Landscape System Architecture (Live GCP Production)
@@ -114,10 +114,10 @@ rectangle "Data Sources" <<group>> {
 ' COLUMN 2: GOOGLE CLOUD SERVERLESS CORE (asia-southeast1 · WORKLOAD IDENTITY)
 ' ----------------------------------------------------------------------------
 rectangle "Google Cloud · asia-southeast1 (Workload Identity · Zero SA Keys)" <<server_group>> {
-  card "<img:icons/googlecloud.png{scale=0.40}>\n<b>Cloud Scheduler (OIDC) & Cloud Tasks</b>\nEvery 15m Patrol · 07:00 ICT Digest · Stage Advance\nQueues: <i>mekongpulse-watch</i> · <i>telegram-fanout</i>" as Sched <<core>>
-  card "<img:icons/googlecloud.png{scale=0.40}> <img:icons/fastapi.png{scale=0.42}>\n<b>Cloud Run · FastAPI & Telegram Webhook</b>\n1 GiB / 2 vCPU · min=1 · max=3 · Cloud Trace\nDeterministic Risk Engine · CAP 1.2 · SHA-256 Audit" as Backend <<core>>
-  card "<img:icons/firebase.png{scale=0.38}> <img:icons/googlecloud.png{scale=0.40}>\n<b>Cloud Firestore Native + Cloud Storage</b>\nFirestore: 4 Indexes · 30s Write-Invalidated Cache\nGCS Bucket: Public Verbatim Khmer MP3 (v6 · CORS)" as DB <<core>>
-  card "<img:icons/googlecloud.png{scale=0.38}>\n<b>Secret Manager & Artifact Registry</b>\n6 Managed Secrets (Bot, Channel, Admin, Officer)\nCloud Build Docker Image · Zero Keys on Disk" as Sec <<core>>
+  card "<img:icons/gcp-cloud-scheduler.png{scale=0.40}> <img:icons/gcp-cloud-tasks.png{scale=0.40}>\n<b>Cloud Scheduler (OIDC) & Cloud Tasks</b>\nEvery 15m Patrol · 07:00 ICT Digest · Stage Advance\nQueues: <i>mekongpulse-watch</i> · <i>telegram-fanout</i>" as Sched <<core>>
+  card "<img:icons/gcp-cloud-run.png{scale=0.40}> <img:icons/fastapi.png{scale=0.40}>\n<b>Cloud Run · FastAPI & Telegram Webhook</b>\n1 GiB / 2 vCPU · min=1 · max=3 · Cloud Trace\nDeterministic Risk Engine · CAP 1.2 · SHA-256 Audit" as Backend <<core>>
+  card "<img:icons/gcp-firestore.png{scale=0.40}> <img:icons/gcp-cloud-storage.png{scale=0.40}>\n<b>Cloud Firestore Native + Cloud Storage</b>\nFirestore: 4 Indexes · 30s Write-Invalidated Cache\nGCS Bucket: Public Verbatim Khmer MP3 (v6 · CORS)" as DB <<core>>
+  card "<img:icons/gcp-secret-manager.png{scale=0.40}> <img:icons/gcp-artifact-registry.png{scale=0.40}>\n<b>Secret Manager & Artifact Registry</b>\n6 Managed Secrets (Bot, Channel, Admin, Officer)\nCloud Build Docker Image · Zero Keys on Disk" as Sec <<core>>
 }
 
 ' ----------------------------------------------------------------------------
