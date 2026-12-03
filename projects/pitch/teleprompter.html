@@ -298,7 +298,7 @@
       </div>
       <div class="metrics">
         <span class="pill" id="micPill"><span class="dot" id="micDot"></span><span id="micLabel">Mic off</span></span>
-        <span class="pill ok" id="timerPill">00:00 / 03:40</span>
+        <span class="pill ok" id="timerPill">00:00 / 10:00</span>
         <span class="pill" id="pacePill">Ready</span>
       </div>
     </div>
@@ -323,53 +323,93 @@
   </footer>
 
   <script>
-    const TARGET_TOTAL_SEC = 220; // 3:40 target, 4:00 hard cap
+    const TARGET_TOTAL_SEC = 600; // 10:00 table / stage slot (Q&A comes after)
 
     const SECTIONS = [
       {
-        cue: "Tab 1: Live map",
-        targetTime: "0:00 - 0:18",
-        text: "Hi, we're Byte Lab from Cambodia, and this is MekongPulse. This September, floods hit 73,922 Cambodian households across 255 communes. The river data is already out there, published in meters. The problem is a rice farmer can't read a hydrograph and know what to do tomorrow morning. MekongPulse turns live river gauges and satellite radar into spoken Khmer farm advice, checked by a provincial officer and relayed through commune chiefs."
+        cue: "Slide 2: Problem statement",
+        targetTime: "0:00 - 0:40",
+        text: "Hi, we're Byte Lab from Cambodia, and this is MekongPulse. Picture a rice farmer by the Mekong. The water is coming. Does she harvest early? Hold back the 150 dollars a hectare she was about to spend on fertilizer? Move her seed and livestock? Today nobody answers that question, in her language, in time. And only 17 of 400 surveyed Cambodian farmers can install and use an agriculture app. Almost half prefer a voice call."
+      },
+      {
+        cue: "Slide 3: 2022 + 2026 numbers",
+        targetTime: "0:40 - 1:15",
+        text: "This is not hypothetical. In 2022, floods hit 152,386 hectares of Cambodian farmland and 85,482 households. This September, another 255 communes and 73,922 households. The river data already exists, published in meters. But in our 2026 backtest, waiting for the official alarm stage caught zero of 369 communes that satellites saw flood."
+      },
+      {
+        cue: "Slide 4: Brief about the idea",
+        targetTime: "1:15 - 1:45",
+        text: "MekongPulse turns live river gauges, rain forecasts and satellite radar into one thing a farmer can use: her commune's flood risk, her crop stage, and the next action, spoken in Khmer. One safety boundary runs through everything. Published hydrological rules set the risk level, and a provincial officer approves every broadcast. Let me show you."
+      },
+      {
+        cue: "Tab 1: Live map -> point at the coverage pill (read today's numbers off screen)",
+        targetTime: "1:45 - 2:05",
+        text: "This is the live basin, running on Cloud Run in Singapore, synced every 15 minutes from 11 river gauges. Tonight it's dry season, so live Danger is zero, and that is the correct answer. This pill matters too: when a gauge goes offline, we withhold its communes instead of guessing."
       },
       {
         cue: "Click Replay 2026 flood season -> Aug 22",
-        targetTime: "0:18 - 0:34",
-        text: "Tonight it's dry season here, so live Danger is zero. Let's switch to our 2026 flood replay to see what happened during the real monsoon. By August twenty-second, 71 communes are already in Danger, even while gauges like Koh Khel are still below their official alarm level."
+        targetTime: "2:05 - 2:25",
+        text: "So let's replay the real 2026 monsoon. By August twenty-second, 71 communes are already in Danger, even while gauges like Koh Khel are still below their official alarm level."
       },
       {
         cue: "Click Sep 13 -> Sep 28 -> Scroll to Harvest-window triage -> Back to live",
-        targetTime: "0:34 - 1:02",
-        text: "Jump to September thirteenth and 100 communes hit Danger. By September twenty-eighth, Sentinel-1 satellite truth logs 45 early hits. Across the season, when we called Danger, radar confirmed floodwater 94 times in 100, and 45 of those communes got warned a median 10 days early, with a 6% false-alarm ratio. Waiting for official alarm stage alone caught zero of 369. And down here, harvest-window triage ranks which ripening rice communes need to harvest first."
+        targetTime: "2:25 - 2:55",
+        text: "Jump to September thirteenth and 100 communes hit Danger. By September twenty-eighth, Sentinel-1 satellite truth logs 45 early hits. And down here, harvest-window triage ranks which ripening rice communes need to harvest first."
       },
       {
         cue: "Tab 2: Kaoh Kaev 080604 (Ripening) -> Click Listen in Khmer -> Play 5 s audio",
-        targetTime: "1:02 - 1:34",
-        text: "Now let's look at a live Watch commune tonight, Kaoh Kaev in Kandal, for a farmer whose rice is ripening. Only 17 of 400 surveyed Cambodian farmers can install and use an agriculture app, so we kept this simple: one tap shows a clear action pictogram and plays cached pure-Khmer Gemini Flash-Lite audio in 25 milliseconds, built to keep working on rural 3G."
+        targetTime: "2:55 - 3:30",
+        text: "Now a live Watch commune tonight, Kaoh Kaev in Kandal, for a farmer whose rice is ripening. We kept this simple on purpose: one tap shows a clear action pictogram and plays cached pure-Khmer Gemini audio in 25 milliseconds, built to keep working on rural 3G."
       },
       {
-        cue: "Scroll down to Satellite & flood extent + Gemini second opinion -> Toggle Surface water (AI)",
-        targetTime: "1:34 - 2:00",
-        text: "If an officer wants to double-check what's happening on the ground, Google Earth Engine clips the latest Sentinel-1 radar pass right below the bulletin. Vertex AI Gemini compares it to the dry-season baseline and gives a structured second opinion: radar agrees with the forecast, high confidence. Gemini never overrides our risk rules, though. If the radar ever spots water we didn't expect, it simply queues a human review."
+        cue: "Scroll to Satellite & flood extent + Gemini second opinion -> READ THE VERDICT OFF SCREEN",
+        targetTime: "3:30 - 4:00",
+        text: "If an officer wants to check the ground, Google Earth Engine clips the latest Sentinel-1 radar pass right below the bulletin. Vertex AI Gemini reads it blind. It is never told our risk level, so it cannot just agree with us. Here is its verdict. It is advisory only. If the radar sees water we didn't expect, it queues a human review. It never changes the tier."
       },
       {
-        cue: "Scroll down to 7-day forecast + click How we know this",
-        targetTime: "2:00 - 2:14",
+        cue: "Scroll to 7-day forecast + click How we know this",
+        targetTime: "4:00 - 4:15",
         text: "Keep scrolling and every piece of evidence is open to inspect: the 7-day hydrograph with P25 to P75 uncertainty bands, sensor quality checks, and cross-checks against GloFAS and Google Flood Hub."
       },
       {
-        cue: "Tab 3: Assistant Chat -> Tap mic (Khmer what-if) -> Click Data checked -> Click Open on map",
-        targetTime: "2:14 - 2:54",
-        text: "Now let's step into the provincial officer's seat. She can tap the mic and ask a what-if question in Khmer using Gemini speech-to-text. Google ADK runs our deterministic simulation through Gemini 3.8 Flash, and a grounding guard blocks any risk tier or water level that didn't come from a tool. In live Vertex testing, 23 of 23 numbers matched. One click pushes that scenario straight back onto the map and reorders harvest triage across 1,648 communes."
+        cue: "Tab 3: Assistant Chat -> Tap mic, say in Khmer: ប្រសិនបើទឹកនៅអ្នកលឿងឡើង ៦ ម៉ែត្រ និងកោះខែលឡើង ៥ ម៉ែត្រ តើឃុំណាខ្លះត្រូវប្រមូលផលមុនគេ? (fallback: type the English version) -> Click Data checked -> Click Open on map",
+        targetTime: "4:15 - 4:55",
+        text: "Now the provincial officer's seat. She taps the mic and asks in Khmer: what if Neak Luong rises six metres and Koh Khel five? Google ADK runs our deterministic simulation through Gemini 3.8 Flash, and a grounding guard blocks any risk tier or water level that didn't come from a tool. One click pushes that scenario straight back onto the map and reorders harvest triage across the basin."
       },
       {
-        cue: "Tab 3: Watch inbox -> Show Kaoh Kaev draft -> Click Approve and publish -> Show SHA-256 & CAP 1.2 XML",
-        targetTime: "2:54 - 3:18",
-        text: "When a commune needs an alert, our watch agent pulls the evidence, prepares a bilingual draft in the Watch inbox, and stops. It can't publish on its own. Once the officer clicks Approve, MekongPulse writes a tamper-evident SHA-256 audit record and generates a CAP 1.2 XML export, the same alert format Cambodia's national EWS1294 already uses."
+        cue: "Tab 3: Watch inbox -> Kaoh Kaev draft -> show tool list -> Click APPROVE -> EXERCISE (never Approve and publish) -> Show SHA-256 & CAP 1.2 XML",
+        targetTime: "4:55 - 5:25",
+        text: "When a commune needs an alert, our watch agent pulls the evidence, writes a bilingual draft, shows every tool it called, and stops. It cannot publish on its own. For this demo I approve it as an exercise, the way disaster agencies run drills, so no real alert reaches the public. MekongPulse writes a tamper-evident SHA-256 audit record and a CAP 1.2 export, the same alert format Cambodia's national EWS1294 system already uses."
       },
       {
-        cue: "Phone: Telegram channel buzz (3 s audio) -> @MekongPulseBot GPS pin 11.437225, 105.222873 (3 s audio)",
-        targetTime: "3:18 - 3:40",
-        text: "Right away, the commune chief's phone buzzes on Telegram with the Khmer voice note, ready to play over a village loudspeaker. Or anyone can drop a GPS pin in our bot and get their commune's voice bulletin back in under a second. That's our rule for AI in disaster safety: fixed rules set the risk, Gemini listens, reasons, checks the radar, and speaks Khmer, and a human approves every alert. Forecasters publish meters. We tell farmers what to do next."
+        cue: "Phone: exercise-channel buzz (3 s audio) -> HAND THE JUROR THE PHONE: @MekongPulseBot GPS pin 11.437225, 105.222873 (stage: B drops the pin)",
+        targetTime: "5:25 - 6:10",
+        text: "And there's the buzz. The Khmer voice note lands on Telegram, ready to play over a village loudspeaker. Now try it yourself. Drop a pin anywhere in Cambodia in our bot. It finds your commune and answers with that commune's voice bulletin, in Khmer."
+      },
+      {
+        cue: "Slide 9: What Gemini does, and what it never does",
+        targetTime: "6:10 - 7:00",
+        text: "So what does Gemini actually do? It explains. It turns a rule-based risk level and a crop stage into one plain action. It speaks and listens in Khmer, voice notes out and voice questions in. It checks the radar blind. And it drafts the officer's alert. What it never does matters just as much. It never scores the risk, published rules do. It never publishes, an officer approves. And it never says a number that didn't come from a tool. A grounding guard enforces that, and in our 28-question Vertex test, 23 of 23 numbers matched."
+      },
+      {
+        cue: "Slides 13 -> 14: Benchmarks (point at one bar, don't read the chart)",
+        targetTime: "7:00 - 7:50",
+        text: "Does it work? We replayed the whole 2026 wet season against Sentinel-1 satellite truth. When we call Danger, radar confirms floodwater 94 times in 100, and 45 communes were warned a median 10 days before the water arrived. To be honest about the limit, that is 12 percent of all flooded communes, because we chose precision first. A false alarm teaches farmers to ignore you. The official alarm stage alone caught zero. And the blind radar check went from 4 to 6 out of 10 when we improved the imagery, which is exactly why Gemini advises and never decides."
+      },
+      {
+        cue: "Slide 7: Architecture -> Slide 11: Cost",
+        targetTime: "7:50 - 8:40",
+        text: "All of this is live on Google Cloud in Singapore. Cloud Run for the API and the Telegram webhook, Firestore and Cloud Storage for data and voice notes, Cloud Scheduler for the 15-minute patrol, Vertex AI Gemini, Earth Engine, and Firebase Hosting for the dashboard. No new sensors. A 30-commune pilot runs on about 75 dollars a month, roughly four cents per household per season."
+      },
+      {
+        cue: "Slide 15: Impact & next 90 days (the ask)",
+        targetTime: "8:40 - 9:30",
+        text: "What does that mean for one farmer? Ten days of warning lets Bopha hold back about 255 dollars of fertilizer on her 1.7 hectares. Our ask is concrete. One provincial disaster committee, 30 communes, next flood season. That reaches about 10,000 farming households through the people they already trust: commune chiefs, extension officers and co-op loudspeakers. We are not replacing EWS1294. We feed it, with officer-approved Khmer bulletins in the CAP format it already speaks."
+      },
+      {
+        cue: "Close (stay on slide 15)",
+        targetTime: "9:30 - 10:00",
+        text: "Fixed rules set the risk. Gemini listens, explains, checks the radar and speaks Khmer. A human approves every alert. Forecasters publish meters. We tell farmers what to do next. Thank you, we'd love your questions."
       }
     ];
 
@@ -408,7 +448,14 @@
       "sentinel1": ["sentinel", "1", "one"],
       "flashlite": ["flash", "lite", "light"],
       "whatif": ["what", "if"],
-      "gps": ["gps", "pin"]
+      "gps": ["gps", "pin"],
+      "28": ["28", "twenty", "eight"],
+      "30": ["30", "thirty"],
+      "75": ["75", "seventy", "five"],
+      "150": ["150", "hundred", "fifty"],
+      "152386": ["152386", "152", "thousand", "hundred", "fifty"],
+      "85482": ["85482", "85", "thousand", "eighty"],
+      "10000": ["10000", "ten", "thousand"]
     };
 
     function cleanWord(raw) {

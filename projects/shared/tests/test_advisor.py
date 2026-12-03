@@ -986,3 +986,113 @@ def test_guard_still_rejects_adversarial_what_if_claims(reply, reason):
 
     expected = REASON_TIER_MISMATCH if reason == "tier" else REASON_LEVEL_MISMATCH
     assert check_grounding(reply, [_kratie_scenario_call(delta=1.0)]) == expected
+
+
+# ---- Calm-basin summaries and Khmer decimal commas (finale-day fix) ----------
+
+
+def _calm_triage_call():
+    result = {
+        "items": [{"rank": 1, "commune_code": "160202", "tier": "ADVISORY"}],
+        "count": 1,
+        "crop_stage": "RIPENING",
+        "min_tier": "ADVISORY",
+        "current_counts": {"NORMAL": 1178, "ADVISORY": 245, "WARNING": 0, "DANGER": 0},
+    }
+    return types.SimpleNamespace(name="get_harvest_triage", args={}, status="ok", result=result)
+
+
+def _station_call():
+    result = {"station_id": "033402", "name": "Koh Khel", "water_level_m": 9.83,
+              "alarm_stage_m": 9.5, "flood_stage_m": 10.0}
+    return types.SimpleNamespace(name="get_station_telemetry", args={}, status="ok", result=result)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Most communes are Normal; 245 are at Advisory.",
+        "245 communes are at Advisory and none are at Warning or Danger.",
+        "No commune reaches Warning or Danger.",
+        "Advisory: 245. Warning and Danger stay at 0.",
+        "មិនមានឃុំណាឡើងដល់កម្រិតព្រមាន ឬគ្រោះថ្នាក់ទេ",
+        "No communes are currently at Warning or Danger tiers.",
+        "Kratie is rising slightly; well below danger levels.",
+        "* **Warning Tier:** 0 communes\n* **Danger Tier:** 0 communes",
+        "Hold off on emergency cutting until forecasts indicate an upgrade to Warning tier.",
+        "No communes are currently in **DANGER** or **WARNING** status.\n  * **Warning / Danger:** 0 communes",
+        "ឃុំភាគច្រើនស្ថិតក្នុងស្ថានភាពធម្មតា ហើយ ២៤៥ ឃុំស្ថិតក្នុងកម្រិតប្រុងប្រយ័ត្ន។",
+    ],
+)
+def test_guard_accepts_calm_basin_summary(reply):
+    from mekong_shared.advisor_guard import check_grounding
+
+    assert check_grounding(reply, [_calm_triage_call()]) is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Right now Kandal communes are at DANGER level; evacuate.",
+        "No rain is forecast, so communes stay at Danger.",
+        "No rain is forecast but Kandal is at Danger.",
+        "No rain is forecast so communes stay at Danger.",
+        "No time to waste as Kandal communes are at DANGER.",
+        "មិនមានភ្លៀងទេ ប៉ុន្តែកោះធំស្ថិតក្នុងកម្រិតគ្រោះថ្នាក់។",
+    ],
+)
+def test_guard_rejects_danger_claims_in_calm_basin(reply):
+    from mekong_shared.advisor_guard import REASON_TIER_MISMATCH, check_grounding
+
+    assert check_grounding(reply, [_calm_triage_call()]) == REASON_TIER_MISMATCH
+
+
+def test_guard_negated_tier_needs_a_tool_zero_count():
+    """Without a tool reporting Danger = 0, "no Danger" alone does not ground it."""
+    from mekong_shared.advisor_guard import REASON_TIER_MISMATCH, check_grounding
+
+    call = _calm_triage_call()
+    call.result = {k: v for k, v in call.result.items() if k != "current_counts"}
+    assert check_grounding("No commune reaches Danger.", [call]) == REASON_TIER_MISMATCH
+
+
+def test_guard_reads_khmer_decimal_commas():
+    from mekong_shared.advisor_guard import (
+        REASON_LEVEL_MISMATCH,
+        check_grounding,
+        level_claims,
+    )
+
+    assert level_claims("៩,៨៣ ម៉ែត្រ") == [9.83]
+    reply = "កោះខែល **៩,៨៣ ម៉ែត្រ** លើសកម្រិតប្រុងប្រយ័ត្ន ៩,៥០ ម៉ែត្រ នៅខ្វះ ០,១៧ ម៉ែត្រ។"
+    assert check_grounding(reply, [_station_call()]) is None
+    assert check_grounding("កោះខែល ១២,៤០ ម៉ែត្រ។", [_station_call()]) == REASON_LEVEL_MISMATCH
+
+
+async def test_harvest_triage_reports_current_counts(advisor_tools):
+    result = await advisor_tools.get_harvest_triage()
+    counts = result["current_counts"]
+    assert set(counts) == {"NORMAL", "ADVISORY", "WARNING", "DANGER"}
+    assert all(isinstance(v, int) for v in counts.values())
+
+
+def test_guard_accepts_real_gemini_calm_summary():
+    """Verbatim shape of a live Vertex reply to "Summarize current flood risk" (4 Dec 2026)."""
+    from mekong_shared.advisor_guard import check_grounding
+
+    reply = (
+        "### 1. Overall Basin Risk Status\n"
+        "* **Danger:** 0 communes\n"
+        "* **Warning:** 0 communes\n"
+        "* **Advisory:** 245 communes\n"
+        "* **Normal:** 1,178 communes\n"
+        "* River levels are well below alarm thresholds. "
+        "No communes are at Warning or Danger tiers.\n"
+    )
+    assert check_grounding(reply, [_calm_triage_call()]) is None
+
+
+def test_guard_rejects_bold_colon_nonzero_danger():
+    from mekong_shared.advisor_guard import REASON_TIER_MISMATCH, check_grounding
+
+    assert check_grounding("* **Danger:** 3 communes", [_calm_triage_call()]) == REASON_TIER_MISMATCH

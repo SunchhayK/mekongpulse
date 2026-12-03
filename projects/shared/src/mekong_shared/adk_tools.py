@@ -903,9 +903,10 @@ class AdvisorTools:
             tier = RiskTier(str(min_tier or "ADVISORY").strip().upper())
         except ValueError as exc:
             return {"error": str(exc)}
+        risks = await self._ctx.repo.risk_map()
         items = build_harvest_triage(
             self._ctx.gazetteer.all_communes(),
-            await self._ctx.repo.risk_map(),
+            risks,
             crop_stage=stage,
             min_tier=tier,
             limit=max(1, min(int(limit or 10), 50)),
@@ -915,4 +916,8 @@ class AdvisorTools:
             "count": len(items),
             "crop_stage": stage.value,
             "min_tier": tier.value,
+            # Basin-wide stored tiers, so a summary can cite "N communes Normal".
+            "current_counts": {
+                t.value: sum(1 for r in risks if r.tier == t) for t in RiskTier
+            },
         }
