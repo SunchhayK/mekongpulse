@@ -33,6 +33,7 @@ _CLI_CLOUD_TASKS_DISPATCH_QUEUE="${CLOUD_TASKS_DISPATCH_QUEUE:-}"
 _CLI_SCHEDULER_SA_NAME="${SCHEDULER_SA_NAME:-}"
 _CLI_SCHEDULER_SERVICE_ACCOUNT_EMAIL="${SCHEDULER_SERVICE_ACCOUNT_EMAIL:-}"
 _CLI_MIN_INSTANCES="${MIN_INSTANCES:-}"
+_CLI_CPU_THROTTLING="${CPU_THROTTLING:-}"
 
 # All env vars that must always be redacted from printed commands.
 REDACT_VARS=(
@@ -107,8 +108,18 @@ CLOUD_TASKS_QUEUE="${_CLI_CLOUD_TASKS_QUEUE:-${CLOUD_TASKS_QUEUE:-mekongpulse-wa
 CLOUD_TASKS_DISPATCH_QUEUE="${_CLI_CLOUD_TASKS_DISPATCH_QUEUE:-${CLOUD_TASKS_DISPATCH_QUEUE:-mekongpulse-telegram-fanout}}"
 SCHEDULER_SA_NAME="${_CLI_SCHEDULER_SA_NAME:-${SCHEDULER_SA_NAME:-mekongpulse-scheduler}}"
 SCHEDULER_SA_EMAIL="${_CLI_SCHEDULER_SERVICE_ACCOUNT_EMAIL:-${SCHEDULER_SERVICE_ACCOUNT_EMAIL:-${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com}}"
-# Cloud Run warm instances (default 1 keeps Approve/TTS fast for demos; 0 = scale to zero).
-MIN_INSTANCES="${_CLI_MIN_INSTANCES:-${MIN_INSTANCES:-1}}"
+# Cloud Run scaling: default 0 scales to zero with request-based CPU throttling.
+# Set MIN_INSTANCES=1 (and optionally CPU_THROTTLING=0) for warm demos.
+MIN_INSTANCES="${_CLI_MIN_INSTANCES:-${MIN_INSTANCES:-0}}"
+if [[ -n "${_CLI_CPU_THROTTLING}" ]]; then
+  CPU_THROTTLING="${_CLI_CPU_THROTTLING}"
+elif [[ -n "${CPU_THROTTLING:-}" ]]; then
+  CPU_THROTTLING="${CPU_THROTTLING}"
+elif [[ "${MIN_INSTANCES}" == "0" ]]; then
+  CPU_THROTTLING="1"
+else
+  CPU_THROTTLING="0"
+fi
 IMAGE_BASE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}"
 AUDIO_BUCKET="${GCS_BUCKET:-mekongpulse-audio}"
 
@@ -225,12 +236,17 @@ else
   BASE_ENV="${BASE_ENV}|FIRESTORE_PROJECT=${PROJECT_ID}"
 fi
 
+CPU_THROTTLE_FLAG="--cpu-throttling"
+if [[ "${CPU_THROTTLING}" == "0" ]]; then
+  CPU_THROTTLE_FLAG="--no-cpu-throttling"
+fi
+
 DEPLOY_ARGS=(
   gcloud run deploy "$BACKEND_SERVICE"
   --project "$PROJECT_ID" --region "$REGION"
   --image "${IMAGE_BASE}/backend:latest"
   --allow-unauthenticated --port 8080 --memory 512Mi --cpu 1
-  --no-cpu-throttling
+  "${CPU_THROTTLE_FLAG}"
   --min-instances "${MIN_INSTANCES}" --max-instances 3 --timeout 300
   --set-env-vars "$BASE_ENV"
 )

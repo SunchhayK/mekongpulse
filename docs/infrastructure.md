@@ -24,7 +24,7 @@ flowchart TB
     end
 
     subgraph GoogleCloud["Google Cloud · ai-builder-cup-mekong-pulse (asia-southeast1 · Workload Identity)"]
-        CloudRun["Cloud Run (mekongpulse-backend)\n1 GiB / 2 vCPU · min=1 · max=3\nFastAPI + Risk Engine + Telegram Webhook"]
+        CloudRun["Cloud Run (mekongpulse-backend)\n1 GiB / 2 vCPU · min=0 · max=3\nFastAPI + Risk Engine + Telegram Webhook"]
         Scheduler["Cloud Scheduler (OIDC)\n• */15m /patrol/run\n• 07:00 ICT /digest/send\n• Mon 08:00 /stage-advance"]
         Tasks["Cloud Tasks\n• mekongpulse-watch\n• mekongpulse-telegram-fanout"]
         Firestore["Cloud Firestore Native\n1,661 Communes · 4 Indexes\n30s Write-Invalidated Cache"]
@@ -68,7 +68,7 @@ flowchart TB
 
 | Google Product / API | Service / Resource | Where Used in Codebase | Auth / Config |
 | :-- | :-- | :-- | :-- |
-| **Cloud Run** | `mekongpulse-backend` (`asia-southeast1`, `https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`) | `projects/backend/`, `projects/bot/` (webhook) | Native Workload Identity (`mekongpulse-runtime@ai-builder-cup-mekong-pulse.iam.gserviceaccount.com`), `1 GiB` / `2 vCPU`, `min-instances=1`, `--no-cpu-throttling` |
+| **Cloud Run** | `mekongpulse-backend` (`asia-southeast1`, `https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`) | `projects/backend/`, `projects/bot/` (webhook) | Native Workload Identity (`mekongpulse-runtime@ai-builder-cup-mekong-pulse.iam.gserviceaccount.com`), `1 GiB` / `2 vCPU`, `min-instances=0`, `--cpu-throttling` |
 | **Cloud Firestore (Native)** | `(default)` in `asia-southeast1` + 4 composite indexes | `projects/shared/src/mekong_shared/firestore_repo.py` | Workload Identity (`ENVIRONMENT=production`, `FIRESTORE_PROJECT=ai-builder-cup-mekong-pulse`) |
 | **Cloud Storage (GCS)** | `gs://mekongpulse-audio-385039572446` (`asia-southeast1`, public read + CORS) | `projects/shared/src/mekong_shared/audio_store.py` (`GCSAudioStore`) | Workload Identity (`AUDIO_CACHE_VERSION=v6`, immutable MP3 cache) |
 | **Cloud Scheduler (OIDC)** | `mekongpulse-sentinel-patrol`, `mekongpulse-daily-digest`, `mekongpulse-stage-advance` | `projects/backend/src/mekong_backend/routers/patrol.py`, `digest.py` | Short-lived OIDC tokens (`OIDC_AUDIENCE`, `SCHEDULER_SERVICE_ACCOUNT_EMAIL`) |

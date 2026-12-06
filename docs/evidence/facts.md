@@ -38,7 +38,7 @@ Labels: **measured** (we ran it), **counted** (from repo data), **cited** (exter
 | New Khmer voice note (TTS, `v6`) | **3.85–6.47 s** cold synthesis + GCS upload on Cloud Run `asia-southeast1` (`0.37 s` cached repeat; 0 Latin words confirmed by STT at `d68d0db`). Earlier 18 Oct 58.6 s clip on Flash-Lite took 35.9 s first time / 25 ms server-side cache hit | measured | Live Cloud Run + GCS verification (3 Dec 2026) & `projects/BENCHMARKS.md` |
 | Dashboard | LCP 491 ms, TTFB 191 ms | measured | `projects/BENCHMARKS.md` |
 | Gemini models | Text `gemini-3.8-flash` with fallbacks 3.7 / 3.6 / 3.5-flash-lite; TTS `gemini-3.8-flash-lite-tts` | counted | `config.py` defaults |
-| Where it runs (updated 3 Dec 2026) | **100% Google Cloud (`asia-southeast1` Singapore):** Cloud Run (`mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, 1 GiB / 2 vCPU, `min-instances=1`, Workload Identity — zero SA keys), Cloud Firestore Native (4 composite indexes), Cloud Storage (`gs://mekongpulse-audio-385039572446`), Cloud Scheduler (3 OIDC jobs), Cloud Tasks (2 queues), Secret Manager (6 secrets), Vertex AI (`global`), Google Earth Engine, Telegram Webhook, and Firebase Hosting (`ai-builder-cup-9f8cd.web.app`). Self-hosted `labyrinth` Postgres/backend remains up as warm standby rollback | measured | Live GCP deployment & E2E verification, 3 Dec 2026 |
+| Where it runs (updated 6 Dec 2026) | **100% Google Cloud (`asia-southeast1` Singapore):** Cloud Run (`mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, 1 GiB / 2 vCPU, `min-instances=0`, `--cpu-throttling`, Workload Identity, zero SA keys), Cloud Firestore Native (4 composite indexes), Cloud Storage (`gs://mekongpulse-audio-385039572446`), Cloud Scheduler (3 OIDC jobs), Cloud Tasks (2 queues), Secret Manager (6 secrets), Vertex AI (`global`), Google Earth Engine, Telegram Webhook, and Firebase Hosting (`ai-builder-cup-9f8cd.web.app`). Self-hosted `labyrinth` Postgres/backend remains up as warm standby rollback | measured | Live GCP deployment & scale-to-zero verification, 6 Dec 2026 |
 
 ## Evidence of accuracy
 
@@ -73,7 +73,7 @@ Labels: **measured** (we ran it), **counted** (from repo data), **cited** (exter
 
 | Fact | Value | Label | Source |
 | --- | --- | --- | --- |
-| Hosting cost today (3 Dec 2026) | Live on **Google Cloud Run (`asia-southeast1`, `min-instances=1`, `2 vCPU`, `--no-cpu-throttling`) + Firestore + GCS** funded by GCP hackathon credits (always-on demo config is roughly tens of USD to ~$100/mo at list price; Firebase Hosting on free Spark tier) | estimate | Live Cloud Run deployment (`ai-builder-cup-mekong-pulse`), 3 Dec 2026 |
+| Hosting cost today (6 Dec 2026) | Live on **Google Cloud Run (`asia-southeast1`, `min-instances=0`, `2 vCPU`, `--cpu-throttling`) + Firestore + GCS** on GCP credits (scaled to zero post-finale with request-based billing; Firebase Hosting on free Spark tier) | estimate | Live Cloud Run deployment (`ai-builder-cup-mekong-pulse`), 6 Dec 2026 |
 | Pilot Cloud Run target (`min-instances=0`) | US$20 to 25 per month (scale-to-zero between 15-min patrol ticks) | assumption | team estimate on slide 10 |
 | Gemini cost per alert or per turn | Not measured. No billing export in the repo | gap | the old "$0.08 per 1,000 alerts" and "< $0.002 per batch" have no computation behind them; drop them |
 | Pilot technology budget | US$75 per month: $25 hosting + $50 Gemini | assumption | product report §1.6 impact model |

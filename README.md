@@ -1,6 +1,8 @@
 # MekongPulse (មេគង្គភលស៍)
 
 > Autonomous, commune-level flood early warning and crop-specific agricultural advisory system for Cambodia across the Mekong, Bassac, Tonle Sap, Sekong, and western tributary basins (monorepo v0.24.0).
+>
+> **Winner, Most Impactful Solution** at the **Google Cloud AI Builder Cup 2026 Grand Finale** (Singapore, 4 Dec 2026, Team ByteLab, Cambodia, selected from the top 50 finalists).
 
 ---
 
@@ -68,7 +70,7 @@
 
 ## How we use Google Cloud
 
-- **Cloud Run (`asia-southeast1`, Singapore):** Live production FastAPI backend & Telegram webhook (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, `1 GiB` / `2 vCPU`, `min-instances=1`, `--no-cpu-throttling`, native **Workload Identity** with zero service-account key files).
+- **Cloud Run (`asia-southeast1`, Singapore):** Live production FastAPI backend & Telegram webhook (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, `1 GiB` / `2 vCPU`, `min-instances=0`, request-based `--cpu-throttling`, native **Workload Identity** with zero service-account key files).
 - **Cloud Firestore Native & Cloud Storage:** Live document persistence in `asia-southeast1` (4 composite indexes + 30 s write-invalidated `risk_map` cache in [`firestore_repo.py`](projects/shared/src/mekong_shared/firestore_repo.py)) and public CORS-enabled GCS Khmer MP3 bucket (`gs://mekongpulse-audio-385039572446`).
 - **Cloud Scheduler (OIDC), Cloud Tasks & Secret Manager:** Three OIDC-authenticated scheduled jobs (15-min patrol, 07:00 ICT daily digest, weekly stage-advance), durable watch/fan-out queues, and 6 managed runtime secrets.
 - **Vertex AI Gemini (`global`):** Text reasoning (`gemini-3.8-flash` with fallback chain), ADK / native ReAct agent tool-calling with runtime grounding guard, verbatim pure-Khmer TTS (`gemini-3.8-flash-lite-tts`), Khmer/English STT, and the multimodal Sentinel-1 radar second opinion.
@@ -165,7 +167,7 @@ docker compose -f projects/docker-compose.yml up --build
 
 ### 3. Production Deployment (Live on Google Cloud + Firebase)
 
-> **Live production (`asia-southeast1`, Singapore):** The backend API and Telegram webhook (`@mekongpulse_bot`) run live on **Google Cloud Run** (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, project `ai-builder-cup-mekong-pulse`, `1 GiB` / `2 vCPU`, `min-instances=1`, native Workload Identity) backed by **Cloud Firestore Native**, **Cloud Storage**, **Secret Manager**, **Cloud Tasks**, and **Cloud Scheduler (OIDC)**. The static Next.js 14 PWA runs on **Firebase Hosting** (`https://ai-builder-cup-9f8cd.web.app`). See section 5 for the warm self-hosted standby (`labyrinth.ts`).
+> **Live production (`asia-southeast1`, Singapore):** The backend API and Telegram webhook (`@mekongpulse_bot`) run live on **Google Cloud Run** (`https://mekongpulse-backend-bjaa3dcqpa-as.a.run.app`, project `ai-builder-cup-mekong-pulse`, `1 GiB` / `2 vCPU`, `min-instances=0`, `--cpu-throttling`, native Workload Identity) backed by **Cloud Firestore Native**, **Cloud Storage**, **Secret Manager**, **Cloud Tasks**, and **Cloud Scheduler (OIDC)**. The static Next.js 14 PWA runs on **Firebase Hosting** (`https://ai-builder-cup-9f8cd.web.app`). See section 5 for the warm self-hosted standby (`labyrinth.ts`).
 
 The backend, scheduler jobs, and secrets deploy to Google Cloud; the dashboard deploys to Firebase Hosting. Both scripts are dry-run by default — they print every command for review before anything executes:
 
